@@ -183,3 +183,5 @@ Desktop.ini
 /integrations/classisland-bridge/obj/
 /integrations/classisland-bridge/dist/
 /packages/center/data/
+/promo/
+.qoder-credits/
