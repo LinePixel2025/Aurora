@@ -527,43 +527,54 @@ function filterHistory(automationId: string): void {
 
 <template>
   <section class="page auto-page" data-panel="automations-page">
-    <header class="auto-head">
-      <div class="auto-head-text">
+    <!-- 刊物「日程版」刊头：版本眉题 / 设备与动作 / 题名与导语 / 双线收口 -->
+    <header class="auto-masthead">
+      <div class="auto-masthead-bar">
+        <p class="ed-eyebrow auto-edition">Automations · 日程版</p>
+        <div class="auto-head-actions">
+          <select
+            class="ui-input auto-device"
+            data-field="automations.client-select"
+            :value="clientId"
+            aria-label="选择客户端"
+            @change="selectClient(($event.target as HTMLSelectElement).value)"
+          >
+            <option
+              v-for="entry in clientsSorted"
+              :key="entry.client.clientId"
+              :value="entry.client.clientId"
+            >
+              {{ entry.client.name }}{{ entry.client.online ? '' : '（离线）' }}
+            </option>
+          </select>
+          <button
+            class="ui-btn ui-btn--ghost"
+            type="button"
+            :disabled="loading || !online"
+            @click="load"
+          >
+            刷新
+          </button>
+          <button class="ui-btn ui-btn--primary" type="button" :disabled="!online" @click="openNew">
+            <Plus :size="14" :stroke-width="1.9" aria-hidden="true" />
+            新建自动化
+          </button>
+        </div>
+      </div>
+
+      <div class="auto-masthead-title">
         <h1 class="page-title auto-title">
           <Workflow :size="18" :stroke-width="1.8" aria-hidden="true" />
           自动化
         </h1>
-        <p class="page-sub">远程管理客户端的自动化任务：定时与课堂条件触发（docs/13）。</p>
+        <p class="page-sub auto-deck">远程管理客户端的自动化任务：定时与课堂条件触发。</p>
       </div>
-      <div class="auto-head-actions">
-        <select
-          class="ui-input auto-device"
-          data-field="automations.client-select"
-          :value="clientId"
-          aria-label="选择客户端"
-          @change="selectClient(($event.target as HTMLSelectElement).value)"
-        >
-          <option
-            v-for="entry in clientsSorted"
-            :key="entry.client.clientId"
-            :value="entry.client.clientId"
-          >
-            {{ entry.client.name }}{{ entry.client.online ? '' : '（离线）' }}
-          </option>
-        </select>
-        <button
-          class="ui-btn ui-btn--ghost"
-          type="button"
-          :disabled="loading || !online"
-          @click="load"
-        >
-          刷新
-        </button>
-        <button class="ui-btn ui-btn--primary" type="button" :disabled="!online" @click="openNew">
-          <Plus :size="14" :stroke-width="1.9" aria-hidden="true" />
-          新建自动化
-        </button>
-      </div>
+
+      <p class="auto-masthead-meta">
+        <span class="ed-folio">{{ agentDefs.length + normalDefs.length }} 条自定义</span>
+        <span class="auto-meta-dot" aria-hidden="true">·</span>
+        <span class="ed-folio">{{ automations.builtin.length }} 条内置</span>
+      </p>
     </header>
 
     <p v-if="!clientId" class="ui-card auto-empty">暂无客户端——先在控制台添加设备。</p>
@@ -578,11 +589,15 @@ function filterHistory(automationId: string): void {
 
       <template v-else>
         <div class="auto-groups" data-panel="automations-list">
-          <!-- Agent Mode -->
+          <!-- 01 / Agent Mode -->
           <section class="ui-card auto-group">
             <header class="auto-group-head">
-              <span class="auto-group-title">Agent Mode</span>
-              <span class="auto-group-sub">触发后跑一次完整 Agent 会话</span>
+              <span class="auto-group-no ed-folio">01</span>
+              <div class="auto-group-heading">
+                <h2 class="auto-group-title ed-serif">Agent Mode</h2>
+                <p class="auto-group-sub">触发后跑一次完整 Agent 会话</p>
+              </div>
+              <span class="auto-group-count ed-folio">{{ agentDefs.length }} 项</span>
             </header>
             <p v-if="agentDefs.length === 0" class="auto-group-empty">暂无 Agent 模式自动化。</p>
             <ul v-else class="auto-list">
@@ -594,7 +609,7 @@ function filterHistory(automationId: string): void {
               >
                 <div class="auto-main">
                   <div class="auto-name-row">
-                    <span class="auto-name">{{ def.name }}</span>
+                    <span class="auto-name ed-serif">{{ def.name }}</span>
                     <span v-if="!def.enabled" class="ui-chip ui-chip--muted">已停用</span>
                     <span
                       v-if="hasRunLimit(def)"
@@ -672,11 +687,15 @@ function filterHistory(automationId: string): void {
             </ul>
           </section>
 
-          <!-- Normal Mode -->
+          <!-- 02 / Normal Mode -->
           <section class="ui-card auto-group">
             <header class="auto-group-head">
-              <span class="auto-group-title">Normal Mode</span>
-              <span class="auto-group-sub">触发后顺序执行预设操作组件</span>
+              <span class="auto-group-no ed-folio">02</span>
+              <div class="auto-group-heading">
+                <h2 class="auto-group-title ed-serif">Normal Mode</h2>
+                <p class="auto-group-sub">触发后顺序执行预设操作组件</p>
+              </div>
+              <span class="auto-group-count ed-folio">{{ normalDefs.length }} 项</span>
             </header>
             <p v-if="normalDefs.length === 0" class="auto-group-empty">暂无普通模式自动化。</p>
             <ul v-else class="auto-list">
@@ -688,7 +707,7 @@ function filterHistory(automationId: string): void {
               >
                 <div class="auto-main">
                   <div class="auto-name-row">
-                    <span class="auto-name">{{ def.name }}</span>
+                    <span class="auto-name ed-serif">{{ def.name }}</span>
                     <span v-if="!def.enabled" class="ui-chip ui-chip--muted">已停用</span>
                     <span
                       v-if="hasRunLimit(def)"
@@ -764,83 +783,92 @@ function filterHistory(automationId: string): void {
                 </div>
               </li>
             </ul>
+          </section>
 
-            <!-- 内置自动化：引擎承接的既有自动操作，不可增删 -->
-            <template v-if="automations.builtin.length > 0">
-              <header class="auto-group-head auto-builtin-head">
-                <span class="auto-group-title">内置</span>
-                <span class="auto-group-sub">启停请在客户端设置页操作</span>
-              </header>
-              <ul class="auto-list">
-                <li
-                  v-for="def in automations.builtin"
-                  :key="def.id"
-                  class="auto-card"
-                  data-field="automations.builtin-card"
-                >
-                  <div class="auto-main">
-                    <div class="auto-name-row">
-                      <span class="auto-name">{{ def.name }}</span>
-                      <span class="ui-chip ui-chip--accent">内置</span>
-                      <span class="ui-chip" :class="def.enabled ? 'ui-chip--ok' : 'ui-chip--muted'">
-                        {{ def.enabled ? '启用中' : '已停用' }}
-                      </span>
-                    </div>
-                    <span class="auto-trigger">
-                      {{ conditionLabel(def.trigger.kind) }} · {{ describeTrigger(def) }}
+          <!-- 03 / 内置：引擎承接的既有自动操作，不可增删 -->
+          <section v-if="automations.builtin.length > 0" class="ui-card auto-group">
+            <header class="auto-group-head">
+              <span class="auto-group-no ed-folio">03</span>
+              <div class="auto-group-heading">
+                <h2 class="auto-group-title ed-serif">内置</h2>
+                <p class="auto-group-sub">引擎内置，启停请在客户端设置页操作</p>
+              </div>
+              <span class="auto-group-count ed-folio">{{ automations.builtin.length }} 项</span>
+            </header>
+            <ul class="auto-list">
+              <li
+                v-for="def in automations.builtin"
+                :key="def.id"
+                class="auto-card"
+                data-field="automations.builtin-card"
+              >
+                <div class="auto-main">
+                  <div class="auto-name-row">
+                    <span class="auto-name ed-serif">{{ def.name }}</span>
+                    <span class="ui-chip ui-chip--accent">内置</span>
+                    <span class="ui-chip" :class="def.enabled ? 'ui-chip--ok' : 'ui-chip--muted'">
+                      {{ def.enabled ? '启用中' : '已停用' }}
                     </span>
                   </div>
-                  <div class="auto-actions">
-                    <button
-                      class="ui-btn ui-btn--ghost"
-                      type="button"
-                      data-action="automations.run"
-                      :disabled="!online"
-                      @click="onRun(def)"
-                    >
-                      <Play :size="13" :stroke-width="1.8" aria-hidden="true" />
-                      立即运行
-                    </button>
-                    <button
-                      class="ui-btn ui-btn--ghost auto-filter"
-                      :class="{ 'auto-filter--active': historyFilter === def.id }"
-                      type="button"
-                      data-action="automations.history"
-                      @click="filterHistory(def.id)"
-                    >
-                      <History :size="13" :stroke-width="1.8" aria-hidden="true" />
-                      历史
-                    </button>
-                  </div>
-                </li>
-              </ul>
-            </template>
+                  <span class="auto-trigger">
+                    {{ conditionLabel(def.trigger.kind) }} · {{ describeTrigger(def) }}
+                  </span>
+                </div>
+                <div class="auto-actions">
+                  <button
+                    class="ui-btn ui-btn--ghost"
+                    type="button"
+                    data-action="automations.run"
+                    :disabled="!online"
+                    @click="onRun(def)"
+                  >
+                    <Play :size="13" :stroke-width="1.8" aria-hidden="true" />
+                    立即运行
+                  </button>
+                  <button
+                    class="ui-btn ui-btn--ghost auto-filter"
+                    :class="{ 'auto-filter--active': historyFilter === def.id }"
+                    type="button"
+                    data-action="automations.history"
+                    @click="filterHistory(def.id)"
+                  >
+                    <History :size="13" :stroke-width="1.8" aria-hidden="true" />
+                    历史
+                  </button>
+                </div>
+              </li>
+            </ul>
           </section>
         </div>
 
-        <!-- 运行历史 -->
-        <section class="ui-card auto-group">
+        <!-- 04 / 运行年鉴：触发时间、自动化、状态、耗时与结果合成一张账本 -->
+        <section class="ui-card auto-group auto-ledger">
           <header class="auto-group-head">
-            <span class="auto-group-title">运行历史</span>
-            <span class="auto-group-sub">
-              {{ historyFilter === '' ? `最近 ${historyRuns.length} 条` : '已按自动化筛选' }}
-            </span>
-            <button
-              v-if="historyFilter !== ''"
-              class="ui-btn ui-btn--ghost"
-              type="button"
-              @click="filterHistory(historyFilter)"
-            >
-              取消筛选
-            </button>
-            <button
-              class="ui-btn ui-btn--ghost"
-              type="button"
-              :disabled="!online"
-              @click="refreshHistory"
-            >
-              刷新
-            </button>
+            <span class="auto-group-no ed-folio">04</span>
+            <div class="auto-group-heading">
+              <h2 class="auto-group-title ed-serif">运行历史</h2>
+              <p class="auto-group-sub">
+                {{ historyFilter === '' ? `最近 ${historyRuns.length} 条` : '已按自动化筛选' }}
+              </p>
+            </div>
+            <div class="auto-group-tools">
+              <button
+                v-if="historyFilter !== ''"
+                class="ui-btn ui-btn--ghost"
+                type="button"
+                @click="filterHistory(historyFilter)"
+              >
+                取消筛选
+              </button>
+              <button
+                class="ui-btn ui-btn--ghost"
+                type="button"
+                :disabled="!online"
+                @click="refreshHistory"
+              >
+                刷新
+              </button>
+            </div>
           </header>
 
           <p v-if="loading" class="auto-group-empty">加载中…</p>
@@ -928,259 +956,257 @@ function filterHistory(automationId: string): void {
       </template>
     </template>
 
-    <!-- 新建 / 编辑弹层（遮罩淡入淡出，本轮：弹层是「挡住了别处」的强信号，硬切太跳） -->
-    <Transition name="fade">
-      <div v-if="editorOpen" class="auto-mask" @click.self="editorOpen = false">
-        <div
-          class="auto-editor glass-panel"
-          role="dialog"
-          aria-modal="true"
-          aria-label="编辑自动化"
-          data-panel="automation-editor"
-        >
-          <header class="auto-editor-head">
-            <span class="auto-editor-title">{{
+    <!-- 新建 / 编辑弹层：遮罩立即就位，纸面本体只做位移入场（不做透明度渐入） -->
+    <div v-if="editorOpen" class="auto-mask" @click.self="editorOpen = false">
+      <div
+        class="auto-editor"
+        role="dialog"
+        aria-modal="true"
+        aria-label="编辑自动化"
+        data-panel="automation-editor"
+      >
+        <header class="auto-editor-head">
+          <div class="auto-editor-heading">
+            <p class="ed-eyebrow auto-editor-eyebrow">Automation Editor</p>
+            <span class="auto-editor-title ed-serif">{{
               editingOriginal ? '编辑自动化' : '新建自动化'
             }}</span>
-            <button
-              class="auto-icon-btn"
-              type="button"
-              aria-label="关闭"
-              data-action="automation.close"
-              @click="editorOpen = false"
+          </div>
+          <button
+            class="auto-icon-btn"
+            type="button"
+            aria-label="关闭"
+            data-action="automation.close"
+            @click="editorOpen = false"
+          >
+            <X :size="16" :stroke-width="1.8" aria-hidden="true" />
+          </button>
+        </header>
+
+        <div class="auto-editor-body">
+          <label class="auto-field">
+            <span class="auto-field-label">名称</span>
+            <input v-model="editor.name" class="ui-input" type="text" placeholder="自动化名称" />
+          </label>
+
+          <div class="auto-field">
+            <span class="auto-field-label">模式</span>
+            <div class="auto-modes">
+              <label class="auto-mode">
+                <input v-model="editor.mode" type="radio" value="agent" />
+                <span>Agent Mode（跑一次 Agent 会话）</span>
+              </label>
+              <label class="auto-mode">
+                <input v-model="editor.mode" type="radio" value="normal" />
+                <span>Normal Mode（执行操作组件）</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="auto-field">
+            <span class="auto-field-label">调用次数上限</span>
+            <div class="auto-runs">
+              <input
+                v-model="editor.maxRuns"
+                class="ui-input auto-runs-input"
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+                placeholder="0"
+                aria-label="调用次数上限"
+              />
+              <template v-if="editingOriginal">
+                <span class="auto-dim auto-runs-current">当前已调用 {{ editor.runCount }} 次</span>
+                <button
+                  class="ui-btn ui-btn--ghost"
+                  type="button"
+                  :disabled="editor.runCount === 0"
+                  title="把已调用次数清零后随本次保存一起回传"
+                  @click="editor.runCount = 0"
+                >
+                  重置计数
+                </button>
+              </template>
+            </div>
+            <p class="auto-field-hint">0 = 不限；用满后自动停用。</p>
+            <p v-if="editingOriginal && runsExhausted(editingOriginal)" class="auto-field-hint">
+              该自动化已用尽次数并被引擎自动停用：提高上限或重置计数后，还需重新启用。
+            </p>
+          </div>
+
+          <div class="auto-field">
+            <span class="auto-field-label">触发器</span>
+            <select
+              class="ui-input"
+              :value="editor.triggerKind"
+              @change="onTriggerKindChange($event)"
             >
-              <X :size="16" :stroke-width="1.8" aria-hidden="true" />
-            </button>
-          </header>
+              <option
+                v-for="condition in catalog.conditions"
+                :key="condition.kind"
+                :value="condition.kind"
+              >
+                {{ condition.label }}{{ condition.requiresSchedule ? '（依赖课程表）' : '' }}
+              </option>
+            </select>
+            <p v-if="editingCondition" class="auto-field-hint">
+              {{ editingCondition.description }}
+            </p>
+            <AutomationFields
+              :fields="editingCondition?.fields ?? []"
+              :model-value="editor.params"
+              @update:model-value="editor.params = $event"
+            />
+          </div>
 
-          <div class="auto-editor-body">
-            <label class="auto-field">
-              <span class="auto-field-label">名称</span>
-              <input v-model="editor.name" class="ui-input" type="text" placeholder="自动化名称" />
-            </label>
+          <label v-if="editor.mode === 'agent'" class="auto-field">
+            <span class="auto-field-label">任务指令</span>
+            <textarea
+              v-model="editor.prompt"
+              class="ui-input auto-prompt"
+              rows="4"
+              placeholder="触发后 Agent 要做什么"
+            ></textarea>
+          </label>
 
-            <div class="auto-field">
-              <span class="auto-field-label">模式</span>
-              <div class="auto-modes">
-                <label class="auto-mode">
-                  <input v-model="editor.mode" type="radio" value="agent" />
-                  <span>Agent Mode（跑一次 Agent 会话）</span>
-                </label>
-                <label class="auto-mode">
-                  <input v-model="editor.mode" type="radio" value="normal" />
-                  <span>Normal Mode（执行操作组件）</span>
-                </label>
-              </div>
-            </div>
-
-            <div class="auto-field">
-              <span class="auto-field-label">调用次数上限</span>
-              <div class="auto-runs">
-                <input
-                  v-model="editor.maxRuns"
-                  class="ui-input auto-runs-input"
-                  type="number"
-                  min="0"
-                  step="1"
-                  inputmode="numeric"
-                  placeholder="0"
-                  aria-label="调用次数上限"
-                />
-                <template v-if="editingOriginal">
-                  <span class="auto-dim auto-runs-current"
-                    >当前已调用 {{ editor.runCount }} 次</span
-                  >
-                  <button
-                    class="ui-btn ui-btn--ghost"
-                    type="button"
-                    :disabled="editor.runCount === 0"
-                    title="把已调用次数清零后随本次保存一起回传"
-                    @click="editor.runCount = 0"
-                  >
-                    重置计数
-                  </button>
-                </template>
-              </div>
-              <p class="auto-field-hint">0 = 不限；用满后自动停用。</p>
-              <p v-if="editingOriginal && runsExhausted(editingOriginal)" class="auto-field-hint">
-                该自动化已用尽次数并被引擎自动停用：提高上限或重置计数后，还需重新启用。
-              </p>
-            </div>
-
-            <div class="auto-field">
-              <span class="auto-field-label">触发器</span>
+          <div v-else class="auto-field">
+            <span class="auto-field-label">操作组件（顺序执行）</span>
+            <div v-for="(action, index) in editor.actions" :key="index" class="auto-action-row">
               <select
                 class="ui-input"
-                :value="editor.triggerKind"
-                @change="onTriggerKindChange($event)"
+                :value="action.kind"
+                @change="onActionKindChange(index, $event)"
               >
                 <option
-                  v-for="condition in catalog.conditions"
-                  :key="condition.kind"
-                  :value="condition.kind"
+                  v-for="descriptor in catalog.actions"
+                  :key="descriptor.kind"
+                  :value="descriptor.kind"
+                  :disabled="!descriptor.available"
                 >
-                  {{ condition.label }}{{ condition.requiresSchedule ? '（依赖课程表）' : '' }}
+                  {{ descriptor.label }}{{ descriptor.available ? '' : '（不可用）' }}
                 </option>
               </select>
-              <p v-if="editingCondition" class="auto-field-hint">
-                {{ editingCondition.description }}
-              </p>
               <AutomationFields
-                :fields="editingCondition?.fields ?? []"
-                :model-value="editor.params"
-                @update:model-value="editor.params = $event"
+                class="auto-action-fields"
+                :fields="catalog.actions.find((item) => item.kind === action.kind)?.fields ?? []"
+                :model-value="action.params"
+                @update:model-value="onActionParams(index, $event)"
               />
-            </div>
-
-            <label v-if="editor.mode === 'agent'" class="auto-field">
-              <span class="auto-field-label">任务指令</span>
-              <textarea
-                v-model="editor.prompt"
-                class="ui-input auto-prompt"
-                rows="4"
-                placeholder="触发后 Agent 要做什么"
-              ></textarea>
-            </label>
-
-            <div v-else class="auto-field">
-              <span class="auto-field-label">操作组件（顺序执行）</span>
-              <div v-for="(action, index) in editor.actions" :key="index" class="auto-action-row">
-                <select
-                  class="ui-input"
-                  :value="action.kind"
-                  @change="onActionKindChange(index, $event)"
-                >
-                  <option
-                    v-for="descriptor in catalog.actions"
-                    :key="descriptor.kind"
-                    :value="descriptor.kind"
-                    :disabled="!descriptor.available"
-                  >
-                    {{ descriptor.label }}{{ descriptor.available ? '' : '（不可用）' }}
-                  </option>
-                </select>
-                <AutomationFields
-                  class="auto-action-fields"
-                  :fields="catalog.actions.find((item) => item.kind === action.kind)?.fields ?? []"
-                  :model-value="action.params"
-                  @update:model-value="onActionParams(index, $event)"
-                />
-                <button class="ui-btn ui-btn--danger" type="button" @click="removeAction(index)">
-                  移除
-                </button>
-              </div>
-              <button
-                class="ui-btn ui-btn--ghost auto-action-add"
-                type="button"
-                :disabled="availableActions.length === 0 || editor.actions.length >= 10"
-                @click="addAction"
-              >
-                <Plus :size="13" :stroke-width="1.9" aria-hidden="true" />
-                添加操作
+              <button class="ui-btn ui-btn--danger" type="button" @click="removeAction(index)">
+                移除
               </button>
             </div>
+            <button
+              class="ui-btn ui-btn--ghost auto-action-add"
+              type="button"
+              :disabled="availableActions.length === 0 || editor.actions.length >= 10"
+              @click="addAction"
+            >
+              <Plus :size="13" :stroke-width="1.9" aria-hidden="true" />
+              添加操作
+            </button>
           </div>
-
-          <footer class="auto-editor-foot">
-            <p v-if="editorError" class="ui-error auto-editor-error">{{ editorError }}</p>
-            <button
-              class="ui-btn ui-btn--ghost"
-              type="button"
-              data-action="automation.cancel"
-              @click="editorOpen = false"
-            >
-              取消
-            </button>
-            <button
-              class="ui-btn ui-btn--primary"
-              type="button"
-              data-action="automation.save"
-              :disabled="!canSubmit || editorSaving"
-              @click="submitEditor"
-            >
-              {{ editorSaving ? '保存中…' : '保存' }}
-            </button>
-          </footer>
         </div>
+
+        <footer class="auto-editor-foot">
+          <p v-if="editorError" class="ui-error auto-editor-error">{{ editorError }}</p>
+          <button
+            class="ui-btn ui-btn--ghost"
+            type="button"
+            data-action="automation.cancel"
+            @click="editorOpen = false"
+          >
+            取消
+          </button>
+          <button
+            class="ui-btn ui-btn--primary"
+            type="button"
+            data-action="automation.save"
+            :disabled="!canSubmit || editorSaving"
+            @click="submitEditor"
+          >
+            {{ editorSaving ? '保存中…' : '保存' }}
+          </button>
+        </footer>
       </div>
-    </Transition>
+    </div>
 
     <!-- 运行明细弹层：Agent 复用会话消息流回放对话，Normal 列逐个操作组件的结果 -->
-    <Transition name="fade">
-      <div v-if="historyDetail !== null" class="auto-mask" @click.self="closeRunDetail">
-        <div
-          class="auto-editor auto-detail glass-panel"
-          role="dialog"
-          aria-modal="true"
-          aria-label="运行明细"
-          data-panel="automation-run-detail"
-        >
-          <header class="auto-editor-head">
-            <span class="auto-editor-title">{{ historyDetail.automationName }}</span>
-            <button
-              class="auto-icon-btn"
-              type="button"
-              aria-label="关闭"
-              data-action="automation.detail-close"
-              @click="closeRunDetail"
-            >
-              <X :size="16" :stroke-width="1.8" aria-hidden="true" />
-            </button>
-          </header>
-
-          <div class="auto-editor-body">
-            <p class="auto-detail-meta auto-dim">
-              {{ formatTime(historyDetail.triggeredAt) }} ·
-              {{ statusLabel(historyDetail.status) }}
-              <template v-if="historyDetail.durationMs !== undefined">
-                · {{ formatDuration(historyDetail.durationMs) }}</template
-              >
-              <template v-if="historyDetail.triggerDetail">
-                · {{ historyDetail.triggerDetail }}</template
-              >
-            </p>
-            <p v-if="historyDetail.error !== undefined" class="auto-error auto-detail-error">
-              {{ historyDetail.error }}
-            </p>
-
-            <template v-if="historyDetail.mode === 'agent'">
-              <p v-if="historyDetailLoading" class="auto-group-empty">加载对话…</p>
-              <p v-else-if="historyDetailError !== ''" class="auto-error">
-                {{ historyDetailError }}
-              </p>
-              <div
-                v-else-if="historyDetailSession !== null && historyDetailEntry !== null"
-                class="auto-transcript"
-                data-field="automation.replay"
-              >
-                <MessageStream
-                  :session="historyDetailSession"
-                  :entry="historyDetailEntry"
-                  :following="false"
-                />
-              </div>
-              <p v-else class="auto-group-empty">这次运行没有可回放的对话（会话可能已删除）。</p>
-            </template>
-
-            <ol
-              v-else-if="historyDetail.steps !== undefined && historyDetail.steps.length > 0"
-              class="auto-steps"
-            >
-              <li v-for="(step, index) in historyDetail.steps" :key="index" class="auto-step">
-                <span class="ui-chip" :class="step.ok ? 'ui-chip--ok' : 'ui-chip--danger'">
-                  {{ step.ok ? '成功' : '失败' }}
-                </span>
-                <span class="auto-step-label">{{ index + 1 }}. {{ step.label }}</span>
-                <span class="auto-dim auto-step-result">{{
-                  step.summary ?? step.error ?? ''
-                }}</span>
-              </li>
-            </ol>
-            <p v-else class="auto-group-empty">这次运行没有记录到操作明细。</p>
+    <div v-if="historyDetail !== null" class="auto-mask" @click.self="closeRunDetail">
+      <div
+        class="auto-editor auto-detail"
+        role="dialog"
+        aria-modal="true"
+        aria-label="运行明细"
+        data-panel="automation-run-detail"
+      >
+        <header class="auto-editor-head">
+          <div class="auto-editor-heading">
+            <p class="ed-eyebrow auto-editor-eyebrow">Run · 运行明细</p>
+            <span class="auto-editor-title ed-serif">{{ historyDetail.automationName }}</span>
           </div>
+          <button
+            class="auto-icon-btn"
+            type="button"
+            aria-label="关闭"
+            data-action="automation.detail-close"
+            @click="closeRunDetail"
+          >
+            <X :size="16" :stroke-width="1.8" aria-hidden="true" />
+          </button>
+        </header>
+
+        <div class="auto-editor-body">
+          <p class="auto-detail-meta auto-dim">
+            {{ formatTime(historyDetail.triggeredAt) }} ·
+            {{ statusLabel(historyDetail.status) }}
+            <template v-if="historyDetail.durationMs !== undefined">
+              · {{ formatDuration(historyDetail.durationMs) }}</template
+            >
+            <template v-if="historyDetail.triggerDetail">
+              · {{ historyDetail.triggerDetail }}</template
+            >
+          </p>
+          <p v-if="historyDetail.error !== undefined" class="auto-error auto-detail-error">
+            {{ historyDetail.error }}
+          </p>
+
+          <template v-if="historyDetail.mode === 'agent'">
+            <p v-if="historyDetailLoading" class="auto-group-empty">加载对话…</p>
+            <p v-else-if="historyDetailError !== ''" class="auto-error">
+              {{ historyDetailError }}
+            </p>
+            <div
+              v-else-if="historyDetailSession !== null && historyDetailEntry !== null"
+              class="auto-transcript"
+              data-field="automation.replay"
+            >
+              <MessageStream
+                :session="historyDetailSession"
+                :entry="historyDetailEntry"
+                :following="false"
+              />
+            </div>
+            <p v-else class="auto-group-empty">这次运行没有可回放的对话（会话可能已删除）。</p>
+          </template>
+
+          <ol
+            v-else-if="historyDetail.steps !== undefined && historyDetail.steps.length > 0"
+            class="auto-steps"
+          >
+            <li v-for="(step, index) in historyDetail.steps" :key="index" class="auto-step">
+              <span class="ui-chip" :class="step.ok ? 'ui-chip--ok' : 'ui-chip--danger'">
+                {{ step.ok ? '成功' : '失败' }}
+              </span>
+              <span class="auto-step-label">{{ index + 1 }}. {{ step.label }}</span>
+              <span class="auto-dim auto-step-result">{{ step.summary ?? step.error ?? '' }}</span>
+            </li>
+          </ol>
+          <p v-else class="auto-group-empty">这次运行没有记录到操作明细。</p>
         </div>
       </div>
-    </Transition>
+    </div>
   </section>
 </template>
 
@@ -1188,6 +1214,18 @@ function filterHistory(automationId: string): void {
 /* 外壳（App.vue 的 main.page）已提供页面留白时不再叠加一层内边距 */
 .page .page {
   padding: 0;
+}
+
+@keyframes auto-rise {
+  from {
+    transform: translateY(8px);
+  }
+}
+
+@keyframes auto-sheet-in {
+  from {
+    transform: translateY(-6px);
+  }
 }
 
 /* ───────── 基础件（本页自持，样式单源在 @aurora/shared/browser/theme.css 的令牌） ───────── */
@@ -1200,7 +1238,7 @@ function filterHistory(automationId: string): void {
   height: var(--control-h-sm);
   padding: 0 var(--space-3);
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: 2px;
   background: transparent;
   color: var(--text-primary);
   font: inherit;
@@ -1218,7 +1256,7 @@ function filterHistory(automationId: string): void {
 }
 
 .ui-btn:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.98);
 }
 
 .ui-btn:disabled {
@@ -1227,24 +1265,22 @@ function filterHistory(automationId: string): void {
 }
 
 .ui-btn--primary {
-  background: var(--aurora-blue);
+  background: var(--center-signal);
   color: var(--on-accent);
 }
 
-.ui-btn--primary:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-
 .ui-btn--ghost {
-  border-color: var(--border-subtle);
+  border-color: var(--ed-rule-strong);
+  color: var(--text-secondary);
 }
 
 .ui-btn--ghost:hover:not(:disabled) {
   background: var(--fill-2);
+  color: var(--text-primary);
 }
 
 .ui-btn--danger {
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
 .ui-btn--danger:hover:not(:disabled) {
@@ -1257,8 +1293,8 @@ function filterHistory(automationId: string): void {
   height: var(--control-h-sm);
   min-width: 0;
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
   background: var(--fill-1);
   color: var(--text-primary);
   font: inherit;
@@ -1275,38 +1311,44 @@ function filterHistory(automationId: string): void {
 }
 
 .ui-input:focus {
-  border-color: var(--aurora-blue);
-  box-shadow: 0 0 0 3px var(--accent-ring);
+  border-color: var(--center-signal);
+  box-shadow: 0 0 0 1px var(--accent-ring);
 }
 
 select.ui-input {
   cursor: pointer;
 }
 
+/* 徽章收成「小标签」：方角 + 细边框 + 字距，不做药丸 */
 .ui-chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--fill-1);
+  padding: 1px 7px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
   color: var(--text-secondary);
-  font-size: var(--text-xs);
-  line-height: var(--leading-normal);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  line-height: 1.5;
   white-space: nowrap;
 }
 
 .ui-chip--ok {
+  border-color: color-mix(in srgb, var(--status-ok) 42%, transparent);
   background: var(--ok-fill);
   color: var(--ok-text);
 }
 
 .ui-chip--danger {
+  border-color: var(--danger-border);
   background: var(--danger-fill);
   color: var(--danger-text);
 }
 
 .ui-chip--accent {
-  background: var(--fill-1);
+  border-color: color-mix(in srgb, var(--center-signal) 45%, transparent);
+  background: var(--ed-accent-soft);
   color: var(--accent-text);
 }
 
@@ -1315,16 +1357,17 @@ select.ui-input {
 }
 
 .ui-card {
-  background: var(--glass-surface);
-  border: 1px solid var(--glass-border-soft);
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  background: var(--center-card);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  box-shadow: none;
 }
 
 .ui-error {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
+  border-left: 2px solid var(--danger-border);
+  border-radius: 0;
   background: var(--error-fill);
   color: var(--error-text);
   font-size: var(--text-sm);
@@ -1334,7 +1377,7 @@ select.ui-input {
   width: 20px;
   height: 20px;
   border: 2px solid var(--fill-3);
-  border-top-color: var(--aurora-blue);
+  border-top-color: var(--center-signal);
   border-radius: var(--radius-pill);
 }
 
@@ -1346,7 +1389,7 @@ select.ui-input {
 
 .ui-table th {
   padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--ed-rule-strong);
   color: var(--text-muted);
   font-size: var(--text-xs);
   font-weight: var(--weight-medium);
@@ -1355,8 +1398,8 @@ select.ui-input {
 }
 
 .ui-table td {
-  padding: var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 10px var(--space-3);
+  border-bottom: 1px solid var(--ed-rule);
   vertical-align: middle;
 }
 
@@ -1365,24 +1408,75 @@ select.ui-input {
 }
 
 .ui-table tbody tr:hover {
-  background: var(--fill-2);
+  background: var(--center-card-hover);
 }
 
 .ui-table tbody tr:last-child td {
   border-bottom: 0;
 }
 
-/* ───────── 本页布局（在基础件之后声明，便于就地覆盖宽度 / 高度等） ───────── */
+/* 覆盖全局基件里带 #app 前缀的那几条（否则药丸角与强调色会被压回去） */
+#app .auto-page .ui-btn {
+  border-radius: 2px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+}
 
-.auto-head {
+#app .auto-page .ui-btn--primary {
+  border-color: var(--center-signal);
+  background: var(--center-signal);
+  color: var(--center-signal-ink);
+}
+
+#app .auto-page .ui-btn--primary:hover:not(:disabled) {
+  border-color: var(--center-signal-hover);
+  background: var(--center-signal-hover);
+}
+
+#app .auto-page .ui-input {
+  border-radius: 2px;
+  border-color: var(--ed-rule-strong);
+}
+
+#app .auto-page .ui-input:focus {
+  border-color: var(--center-signal);
+  box-shadow: 0 0 0 1px var(--accent-ring);
+}
+
+#app .auto-page .ui-table th {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--ed-rule-strong);
+}
+
+/* ───────── 刊头 ───────── */
+
+.auto-page {
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.auto-masthead {
+  display: grid;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 3px double var(--ed-rule-strong);
+}
+
+.auto-masthead-bar {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   flex-wrap: wrap;
 }
 
-.auto-head-text {
+.auto-edition {
+  margin: 0;
+  letter-spacing: 0.26em;
+}
+
+.auto-masthead-title {
   display: grid;
   gap: var(--space-1);
   min-width: 0;
@@ -1392,6 +1486,29 @@ select.ui-input {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+.auto-title svg {
+  color: var(--center-signal);
+}
+
+.auto-deck {
+  margin: 0;
+  font-size: 13px;
+}
+
+.auto-masthead-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+}
+
+.auto-meta-dot {
+  color: var(--ed-rule-strong);
 }
 
 .auto-head-actions {
@@ -1408,6 +1525,9 @@ select.ui-input {
 }
 
 .auto-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   color: var(--ok-text);
   font-size: var(--text-sm);
@@ -1434,48 +1554,88 @@ select.ui-input {
   min-height: 160px;
 }
 
+/* ───────── 分组（编辑部章节） ───────── */
+
 .auto-groups {
   display: grid;
   gap: var(--space-4);
 }
 
-.auto-group {
+#app .auto-group {
   display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-2);
   align-content: start;
+  background: var(--ed-paper-raised);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  box-shadow: none;
+  animation: auto-rise var(--ed-dur-page) var(--ed-ease-page) both;
+}
+
+.auto-groups > .auto-group:nth-child(2) {
+  animation-delay: var(--ed-dur-stagger);
+}
+
+.auto-groups > .auto-group:nth-child(3) {
+  animation-delay: calc(var(--ed-dur-stagger) * 2);
 }
 
 .auto-group-head {
   display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  align-items: baseline;
+  gap: var(--space-2);
   flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ed-rule-strong);
+}
+
+.auto-group-no {
+  color: var(--center-signal);
+  font-size: 11.5px;
+  letter-spacing: 0.16em;
+}
+
+.auto-group-heading {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
 }
 
 .auto-group-title {
-  font-size: var(--text-lg);
-  font-weight: var(--weight-semibold);
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
   letter-spacing: var(--tracking-display);
 }
 
 .auto-group-sub {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.auto-group-count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.auto-group-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-wrap: wrap;
 }
 
 .auto-group-empty {
   margin: 0;
-  color: var(--text-secondary);
+  padding: var(--space-2) 0;
+  color: var(--text-muted);
   font-size: var(--text-sm);
-}
-
-.auto-builtin-head {
-  margin-top: var(--space-1);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
 }
 
 .auto-list {
@@ -1483,7 +1643,6 @@ select.ui-input {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: var(--space-2);
 }
 
 .auto-card {
@@ -1492,22 +1651,22 @@ select.ui-input {
   justify-content: space-between;
   gap: var(--space-3);
   flex-wrap: wrap;
-  padding: var(--space-3);
-  background: var(--fill-1);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  transition:
-    background var(--transition-fast),
-    border-color var(--transition-fast);
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--ed-rule);
+  transition: background var(--transition-fast);
+}
+
+.auto-card:last-child {
+  border-bottom: 0;
 }
 
 .auto-card:hover {
-  background: var(--fill-2);
+  background: var(--center-card-hover);
 }
 
 .auto-main {
   display: grid;
-  gap: var(--space-1);
+  gap: 3px;
   flex: 1;
   min-width: 0;
 }
@@ -1520,20 +1679,33 @@ select.ui-input {
 }
 
 .auto-name {
-  font-size: var(--text-base);
-  font-weight: var(--weight-medium);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .auto-trigger {
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
+  display: block;
+  max-width: 34ch;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--font-ui);
+  font-variant-numeric: var(--num-tabular);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .auto-actions {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
   flex-wrap: wrap;
+}
+
+#app .auto-page .auto-actions .ui-btn {
+  padding: 0 10px;
+  font-size: 11.5px;
 }
 
 /* 启停开关：原生 checkbox 改外观，仍是可点 / 可键盘操作的同一个元素 */
@@ -1541,43 +1713,47 @@ select.ui-input {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
+  color: var(--text-muted);
+  font-size: 11.5px;
   cursor: pointer;
 }
 
 .auto-switch input {
   appearance: none;
   flex: none;
-  width: 34px;
-  height: 20px;
+  width: 32px;
+  height: 18px;
   margin: 0;
   padding: 0;
+  border: 1px solid var(--ed-rule-strong);
   border-radius: var(--radius-pill);
-  background: var(--fill-3);
+  background: transparent;
   cursor: pointer;
-  transition: background var(--transition-fast);
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast);
 }
 
 .auto-switch input::after {
   content: '';
   display: block;
-  width: 16px;
-  height: 16px;
+  width: 12px;
+  height: 12px;
   margin: 2px;
   border-radius: var(--radius-pill);
-  background: var(--text-secondary);
+  background: var(--text-muted);
   transition:
     transform var(--transition-fast),
     background var(--transition-fast);
 }
 
 .auto-switch input:checked {
-  background: var(--aurora-blue);
+  border-color: var(--center-signal);
+  background: var(--center-signal);
 }
 
 .auto-switch input:checked::after {
-  background: var(--on-accent);
+  background: var(--center-signal-ink);
   transform: translateX(14px);
 }
 
@@ -1587,11 +1763,12 @@ select.ui-input {
 }
 
 .auto-filter--active {
-  background: var(--fill-3);
-  color: var(--text-primary);
+  border-color: var(--center-signal);
+  color: var(--center-signal);
 }
 
-/* 运行历史 */
+/* ───────── 运行历史（账本） ───────── */
+
 .auto-scroll {
   overflow-x: auto;
 }
@@ -1606,40 +1783,33 @@ select.ui-input {
 }
 
 .auto-link {
-  padding: 0;
+  padding: 0 0 1px;
   border: 0;
+  border-bottom: 1px solid var(--ed-rule-strong);
   background: none;
-  color: var(--accent-text);
+  color: var(--text-primary);
   font: inherit;
-  font-size: var(--text-sm);
+  font-family: var(--font-display);
+  font-size: 13px;
   cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast);
 }
 
 .auto-link:hover {
-  text-decoration: underline;
+  border-color: var(--center-signal);
+  color: var(--center-signal);
 }
 
 .auto-error {
   display: inline-block;
   max-width: 260px;
   overflow: hidden;
+  color: var(--danger-text);
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--text-xs);
-}
-
-/* 运行历史：触发上下文与结果摘要都是「略读层」的小字 */
-.auto-trigger {
-  display: block;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-}
-
-.auto-open-detail {
-  margin-top: var(--space-1);
 }
 
 .auto-result {
@@ -1652,15 +1822,225 @@ select.ui-input {
   font-size: var(--text-xs);
 }
 
+.auto-open-detail {
+  margin-top: 4px;
+}
+
+.auto-more {
+  justify-self: start;
+  margin-top: var(--space-2);
+}
+
+/* ───────── 纸面弹层（编辑器 / 运行明细） ───────── */
+
+.auto-mask {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: var(--space-6) var(--space-4);
+  overflow-y: auto;
+  background: var(--overlay-scrim);
+}
+
+.auto-editor {
+  width: 640px;
+  max-width: 100%;
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  background: var(--ed-paper-raised);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  box-shadow: var(--shadow-3);
+  animation: auto-sheet-in var(--ed-dur-page) var(--ed-ease-page) both;
+}
+
+.auto-editor-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: 10px;
+  border-bottom: 3px double var(--ed-rule-strong);
+}
+
+.auto-editor-heading {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.auto-editor-eyebrow {
+  margin: 0;
+  letter-spacing: 0.24em;
+}
+
+.auto-editor-title {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.auto-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.auto-icon-btn:hover {
+  border-color: var(--ed-rule-strong);
+  background: var(--fill-2);
+  color: var(--text-primary);
+}
+
+.auto-editor-body {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.auto-editor-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--ed-rule-strong);
+}
+
+.auto-editor-error {
+  flex: 1;
+  min-width: 160px;
+}
+
+/* 表格式表单：衬线小字标签占左栏，控件与提示一律右栏 */
+.auto-field {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--space-3);
+  row-gap: 6px;
+  padding: 11px 0;
+}
+
+.auto-field + .auto-field {
+  border-top: 1px solid var(--ed-rule);
+}
+
+.auto-field-label {
+  padding-top: 8px;
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-style: italic;
+  letter-spacing: 0.02em;
+}
+
+.auto-field > :not(.auto-field-label) {
+  grid-column: 2;
+}
+
+.auto-field-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: var(--leading-normal);
+}
+
+.auto-modes {
+  display: grid;
+  gap: 6px;
+}
+
+.auto-mode {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.auto-mode input {
+  accent-color: var(--center-signal);
+}
+
+.auto-runs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.auto-runs-input {
+  width: 120px;
+  flex: none;
+}
+
+.auto-runs-current {
+  font-size: 11.5px;
+}
+
+.auto-prompt {
+  height: auto;
+  min-height: 92px;
+  padding: var(--space-2) var(--space-3);
+  line-height: var(--leading-normal);
+  resize: vertical;
+}
+
+.auto-action-row {
+  display: grid;
+  grid-template-columns: minmax(0, 168px) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: start;
+  padding: 10px 12px;
+  border: 1px solid var(--ed-rule);
+  border-left: 2px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ed-paper) 55%, transparent);
+}
+
+.auto-action-fields {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.auto-action-add {
+  justify-self: start;
+}
+
+/* ───────── 运行明细 ───────── */
+
 .auto-detail {
-  width: 720px;
-  max-height: 86vh;
+  width: 760px;
+  max-height: 88vh;
   overflow-y: auto;
 }
 
 .auto-detail-meta {
   margin: 0;
-  font-size: var(--text-xs);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--ed-rule);
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.02em;
 }
 
 /* 弹层里的失败原因不参与表格单元格的单行截断 */
@@ -1684,7 +2064,6 @@ select.ui-input {
 
 .auto-steps {
   display: grid;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1694,11 +2073,19 @@ select.ui-input {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
+  padding: 9px 0;
+  border-bottom: 1px solid var(--ed-rule);
   font-size: var(--text-sm);
+}
+
+.auto-step:last-child {
+  border-bottom: 0;
 }
 
 .auto-step-label {
   flex: 0 0 auto;
+  font-family: var(--font-display);
+  letter-spacing: 0.01em;
 }
 
 .auto-step-result {
@@ -1709,167 +2096,15 @@ select.ui-input {
   font-size: var(--text-xs);
 }
 
-.auto-more {
-  margin-top: var(--space-3);
-}
-
-.auto-error {
-  color: var(--danger-text);
-}
-
-/* 编辑弹层 */
-.auto-mask {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-popover);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: var(--space-6) var(--space-4);
-  overflow-y: auto;
-  background: var(--overlay-scrim);
-}
-
-.auto-editor {
-  width: 560px;
-  max-width: 100%;
-  display: grid;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-5);
-  background: var(--glass-panel);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-3);
-  animation: aurora-pop-in var(--dur-base) var(--ease-spring) both;
-}
-
-.auto-editor-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.auto-editor-title {
-  font-size: var(--text-lg);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-display);
-}
-
-.auto-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--control-h-sm);
-  height: var(--control-h-sm);
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition:
-    background var(--transition-fast),
-    color var(--transition-fast);
-}
-
-.auto-icon-btn:hover {
-  background: var(--fill-2);
-  color: var(--text-primary);
-}
-
-.auto-editor-body {
-  display: grid;
-  gap: var(--space-4);
-}
-
-.auto-editor-foot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.auto-editor-error {
-  flex: 1;
-  min-width: 160px;
-}
-
-.auto-field {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.auto-field-label {
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-}
-
-.auto-field-hint {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-}
-
-.auto-modes {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.auto-mode {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  cursor: pointer;
-}
-
-.auto-runs {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.auto-runs-input {
-  width: 120px;
-  flex: none;
-}
-
-.auto-runs-current {
-  font-size: var(--text-xs);
-}
-
-.auto-prompt {
-  height: auto;
-  min-height: 96px;
-  padding: var(--space-2) var(--space-3);
-  line-height: var(--leading-normal);
-  resize: vertical;
-}
-
-.auto-action-row {
-  display: grid;
-  grid-template-columns: minmax(140px, 180px) 1fr auto;
-  gap: var(--space-2);
-  align-items: start;
-  padding: var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
-}
-
-.auto-action-fields {
-  grid-column: 2;
-  min-width: 0;
-}
-
-.auto-action-add {
-  justify-self: start;
+@media (prefers-reduced-motion: reduce) {
+  #app .auto-group,
+  .auto-editor {
+    animation: none;
+  }
 }
 
 @media (max-width: 720px) {
-  .auto-head {
+  .auto-masthead-bar {
     align-items: stretch;
   }
 
@@ -1882,7 +2117,7 @@ select.ui-input {
     flex: 1 1 160px;
   }
 
-  .auto-group {
+  #app .auto-group {
     padding: var(--space-3);
   }
 
@@ -1895,12 +2130,32 @@ select.ui-input {
     justify-content: flex-start;
   }
 
+  .auto-trigger {
+    max-width: none;
+  }
+
+  .auto-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .auto-field-label {
+    padding-top: 0;
+  }
+
+  .auto-field > :not(.auto-field-label) {
+    grid-column: 1;
+  }
+
   .auto-action-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .auto-action-fields {
     grid-column: 1;
+  }
+
+  .auto-editor {
+    padding: var(--space-4);
   }
 
   .ui-btn,

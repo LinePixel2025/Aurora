@@ -131,47 +131,77 @@ function onWeekdayToggle(key: string, day: number, event: Event): void {
 </template>
 
 <style scoped>
+/* 表格式字段：衬线小字标签占左栏，控件与提示统一右栏（与编辑器的字段排版同源） */
 .af {
   display: grid;
-  gap: var(--space-3);
+  gap: 0;
 }
 
 .af-field {
   display: grid;
-  gap: var(--space-1);
+  grid-template-columns: minmax(60px, 88px) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-2);
+  row-gap: 4px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--ed-rule);
+}
+
+.af-field:last-child {
+  border-bottom: 0;
 }
 
 .af-label {
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-style: italic;
+  letter-spacing: 0.02em;
+}
+
+.af-field > :not(.af-label) {
+  grid-column: 2;
 }
 
 .af-hint {
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-size: 11px;
+  line-height: var(--leading-normal);
 }
 
 .af-weekdays {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
+  gap: 4px 6px;
 }
 
 .af-weekday {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-xs);
+  gap: 4px;
+  padding: 1px 7px 1px 5px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
   cursor: pointer;
+  transition:
+    border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.af-weekday:hover {
+  border-color: var(--ed-rule-strong);
+  color: var(--text-primary);
 }
 
 .af-weekday input {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   margin: 0;
   cursor: pointer;
-  accent-color: var(--aurora-blue);
+  accent-color: var(--center-signal);
 }
 
 /* ───────── 基础件（本页自持，样式单源在 @aurora/shared/browser/theme.css 的令牌） ───────── */
@@ -181,8 +211,8 @@ function onWeekdayToggle(key: string, day: number, event: Event): void {
   height: var(--control-h-sm);
   min-width: 0;
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
   background: var(--fill-1);
   color: var(--text-primary);
   font: inherit;
@@ -198,9 +228,15 @@ function onWeekdayToggle(key: string, day: number, event: Event): void {
   color: var(--text-muted);
 }
 
-.ui-input:focus {
-  border-color: var(--aurora-blue);
-  box-shadow: 0 0 0 3px var(--accent-ring);
+/* 全局 `#app .ui-input` 带 id 前缀会压回圆角与强调色，这里用更高的选择器夺回 */
+#app .af .ui-input {
+  border-radius: 2px;
+  border-color: var(--ed-rule-strong);
+}
+
+#app .af .ui-input:focus {
+  border-color: var(--center-signal);
+  box-shadow: 0 0 0 1px var(--accent-ring);
 }
 
 select.ui-input {
@@ -208,6 +244,14 @@ select.ui-input {
 }
 
 @media (max-width: 720px) {
+  .af-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .af-field > :not(.af-label) {
+    grid-column: 1;
+  }
+
   .ui-input {
     min-height: var(--hit-target);
   }

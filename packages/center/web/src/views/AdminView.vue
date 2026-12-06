@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 管理端（role=admin）：用户管理 / 全部客户端。
+ * 管理端（role=admin）：官方能力 / 发布 / 用户管理 / 全部客户端。
  *
  * **客户端列表的在线状态来自 WebSocket 推送**（2026-09-29 修复）：`api.admin.clients()` 是
  * 一次性 REST 快照，页面停留期间不会再变 —— 管理员盯着这张表时，设备上线 / 下线永远看不到变化
@@ -10,6 +10,7 @@
  * 用户管理仍是纯 REST（用户增删改没有推送通道，也不需要）。
  */
 import { computed, onMounted, ref } from 'vue'
+import { motion } from 'motion-v'
 import type { ClientInfo } from '@aurora/shared'
 import { Plus } from '@aurora/shared/browser'
 import { api, type AdminUser } from '../lib/api'
@@ -149,9 +150,10 @@ onMounted(() => void loadAll())
 <template>
   <section class="page admin" data-panel="admin-page">
     <header class="admin-head">
+      <span class="ed-eyebrow">Aurora Center / 编辑部后台</span>
       <h1 class="page-title">管理</h1>
-      <p class="page-sub">
-        用户与客户端：普通用户只能看到自己名下的客户端，管理员可见并控制全部设备。
+      <p class="page-sub admin-deck">
+        账号、设备与官方能力共用一处后台，解绑与权限调整都在这里完成。
       </p>
     </header>
 
@@ -161,16 +163,41 @@ onMounted(() => void loadAll())
     </div>
 
     <template v-else>
-      <OfficialModelsAdmin />
-      <ReleaseAdmin />
+      <!-- 官方模型 / 发布：编号由各自组件头部持有（01 / 02），这里只做入场 -->
+      <motion.div
+        class="admin-block"
+        :initial="{ opacity: 1, y: 12 }"
+        :animate="{ opacity: 1, y: 0 }"
+        :transition="{ duration: 0.32, ease: [0.16, 0.84, 0.3, 1] }"
+      >
+        <OfficialModelsAdmin />
+      </motion.div>
+
+      <motion.div
+        class="admin-block"
+        :initial="{ opacity: 1, y: 12 }"
+        :animate="{ opacity: 1, y: 0 }"
+        :transition="{ duration: 0.32, delay: 0.06, ease: [0.16, 0.84, 0.3, 1] }"
+      >
+        <ReleaseAdmin />
+      </motion.div>
 
       <!-- 用户管理 -->
-      <section class="ui-card admin-section">
-        <header class="admin-section-head">
-          <h2 class="admin-section-title">用户管理</h2>
-          <p class="admin-section-sub">
-            管理员可见并控制所有客户端；普通用户只能看到自己名下的客户端。
-          </p>
+      <motion.section
+        class="admin-sec"
+        aria-labelledby="admin-users-title"
+        :initial="{ opacity: 1, y: 12 }"
+        :animate="{ opacity: 1, y: 0 }"
+        :transition="{ duration: 0.32, delay: 0.12, ease: [0.16, 0.84, 0.3, 1] }"
+      >
+        <header class="admin-sec-head">
+          <span class="admin-sec-no ed-folio" aria-hidden="true">03</span>
+          <div class="admin-sec-copy">
+            <h2 id="admin-users-title" class="admin-sec-title">用户管理</h2>
+            <p class="admin-sec-sub">
+              管理员可见并控制所有客户端；普通用户只能看到自己名下的客户端。
+            </p>
+          </div>
         </header>
 
         <div class="admin-form">
@@ -206,7 +233,7 @@ onMounted(() => void loadAll())
         <p v-if="userError" class="ui-error">{{ userError }}</p>
 
         <div class="admin-scroll">
-          <table class="ui-table ui-table--cards" data-panel="admin-users">
+          <table class="ui-table ui-table--cards admin-ledger" data-panel="admin-users">
             <thead>
               <tr>
                 <th>用户名</th>
@@ -240,7 +267,7 @@ onMounted(() => void loadAll())
                 </tr>
                 <tr v-if="resetId === user.id" class="admin-sub-row">
                   <td colspan="4">
-                    <div class="admin-form">
+                    <div class="admin-form admin-form--reset">
                       <input
                         v-model="resetPassword"
                         class="ui-input"
@@ -266,19 +293,28 @@ onMounted(() => void loadAll())
             </tbody>
           </table>
         </div>
-      </section>
+      </motion.section>
 
       <!-- 全部客户端 -->
-      <section class="ui-card admin-section">
-        <header class="admin-section-head">
-          <h2 class="admin-section-title">全部客户端</h2>
-          <p class="admin-section-sub">解除登记后客户端需要重新用账号登录才能接入。</p>
+      <motion.section
+        class="admin-sec"
+        aria-labelledby="admin-clients-title"
+        :initial="{ opacity: 1, y: 12 }"
+        :animate="{ opacity: 1, y: 0 }"
+        :transition="{ duration: 0.32, delay: 0.18, ease: [0.16, 0.84, 0.3, 1] }"
+      >
+        <header class="admin-sec-head">
+          <span class="admin-sec-no ed-folio" aria-hidden="true">04</span>
+          <div class="admin-sec-copy">
+            <h2 id="admin-clients-title" class="admin-sec-title">全部客户端</h2>
+            <p class="admin-sec-sub">解除登记后客户端需要重新用账号登录才能接入。</p>
+          </div>
         </header>
 
         <p v-if="clientError" class="ui-error">{{ clientError }}</p>
 
         <div class="admin-scroll">
-          <table class="ui-table ui-table--cards" data-panel="admin-clients">
+          <table class="ui-table ui-table--cards admin-ledger" data-panel="admin-clients">
             <thead>
               <tr>
                 <th>名称</th>
@@ -294,14 +330,7 @@ onMounted(() => void loadAll())
             <tbody>
               <tr v-for="client in clientRows" :key="client.clientId" data-field="admin.client-row">
                 <td data-label="名称">
-                  <span class="admin-client">
-                    <span
-                      class="admin-dot"
-                      :class="{ 'admin-dot--on': client.online }"
-                      aria-hidden="true"
-                    ></span>
-                    <span class="admin-name">{{ client.name }}</span>
-                  </span>
+                  <span class="admin-name">{{ client.name }}</span>
                 </td>
                 <td data-label="属主">{{ client.ownerUsername }}</td>
                 <td class="admin-dim" data-label="平台">{{ platformLabel(client.platform) }}</td>
@@ -309,10 +338,15 @@ onMounted(() => void loadAll())
                 <td class="admin-dim" data-label="模式">{{ modeLabel(client.mode) }}</td>
                 <td data-label="在线">
                   <span
-                    class="ui-chip"
-                    :class="client.online ? 'ui-chip--ok' : 'ui-chip--muted'"
+                    class="admin-online"
+                    :class="{ 'admin-online--on': client.online }"
                     data-field="admin.client-online"
                   >
+                    <i
+                      class="admin-dot"
+                      :class="{ 'admin-dot--on': client.online }"
+                      aria-hidden="true"
+                    ></i>
                     {{ client.online ? '在线' : '离线' }}
                   </span>
                 </td>
@@ -336,20 +370,34 @@ onMounted(() => void loadAll())
             </tbody>
           </table>
         </div>
-      </section>
+      </motion.section>
     </template>
   </section>
 </template>
 
 <style scoped>
-/* 外壳（App.vue 的 main.page）已提供页面留白时不再叠加一层内边距 */
 .page .page {
   padding: 0;
 }
 
+.admin {
+  display: grid;
+  gap: var(--space-4);
+}
+
 .admin-head {
   display: grid;
-  gap: var(--space-1);
+  gap: 10px;
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--ed-rule-strong);
+}
+
+.admin-head .page-title {
+  margin: 0;
+}
+
+.admin-deck {
+  margin: 0;
 }
 
 .admin-loading {
@@ -359,35 +407,70 @@ onMounted(() => void loadAll())
   min-height: 200px;
 }
 
-.admin-section {
+.admin-block {
+  min-width: 0;
+}
+
+/* ── 分节：大编号 + 衬线标题，节间一条细线 ── */
+
+.admin-sec {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--ed-rule-strong);
 }
 
-.admin-section-head {
+.admin-sec-head {
   display: grid;
-  gap: var(--space-1);
+  grid-template-columns: 2.6rem minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
 }
 
-.admin-section-title {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-display);
+.admin-sec-no {
+  color: var(--center-signal);
+  font-size: clamp(24px, 2.4vw, 34px);
+  letter-spacing: 0;
+  line-height: 0.95;
 }
 
-.admin-section-sub {
+.admin-sec-copy {
+  display: grid;
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.admin-sec-title {
   margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(20px, 1.9vw, 25px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.admin-sec-sub {
+  margin: 0;
+  max-width: var(--ed-measure);
   color: var(--text-secondary);
   font-size: var(--text-sm);
+  line-height: 1.7;
 }
+
+/* ── 新建用户：一条带上下细线的投递行 ── */
 
 .admin-form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  padding: 10px 0;
+  border-top: 1px solid var(--ed-rule);
+  border-bottom: 1px solid var(--ed-rule);
+}
+
+.admin-form--reset {
+  padding: 0;
+  border: 0;
 }
 
 .admin-form .ui-input {
@@ -400,6 +483,32 @@ onMounted(() => void loadAll())
 
 .admin-scroll {
   overflow-x: auto;
+}
+
+/* ── 账本表：细线、等宽数字、行内极轻的纸面抬升 ── */
+
+.admin-ledger {
+  width: 100%;
+}
+
+.admin-ledger th {
+  padding: 8px 12px;
+  font-size: 10.5px;
+}
+
+.admin-ledger td {
+  padding: 11px 12px;
+  font-size: var(--text-sm);
+}
+
+.admin-ledger th:first-child,
+.admin-ledger td:first-child {
+  padding-left: 0;
+}
+
+.admin-ledger th:last-child,
+.admin-ledger td:last-child {
+  padding-right: 0;
 }
 
 .admin-name {
@@ -416,23 +525,46 @@ onMounted(() => void loadAll())
   white-space: nowrap;
 }
 
-.admin-client {
+.ui-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.ui-chip--accent {
+  border-color: var(--ed-rule-strong);
+  color: var(--center-signal);
+}
+
+.admin-online {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+  font-variant-numeric: var(--num-tabular);
+  white-space: nowrap;
+}
+
+.admin-online--on {
+  color: var(--text-primary);
 }
 
 .admin-dot {
   flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-pill);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
   background: var(--status-idle);
 }
 
 .admin-dot--on {
-  background: var(--status-ok);
+  background: var(--center-signal);
 }
 
 .admin-actions {
@@ -447,14 +579,16 @@ onMounted(() => void loadAll())
   text-align: right;
 }
 
-.admin-empty {
+.admin-ledger td.admin-empty {
   padding: var(--space-4) 0;
   color: var(--text-secondary);
   text-align: center;
 }
 
 .admin-sub-row td {
-  background: var(--fill-2);
+  padding: 12px 0 12px var(--space-3);
+  background: var(--ed-paper-raised);
+  box-shadow: inset 2px 0 0 var(--center-signal);
 }
 
 /* ───────── 基础件（本页自持，样式单源在 @aurora/shared/browser/theme.css 的令牌） ───────── */
@@ -467,7 +601,6 @@ onMounted(() => void loadAll())
   height: var(--control-h-sm);
   padding: 0 var(--space-3);
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-primary);
   font: inherit;
@@ -524,7 +657,6 @@ onMounted(() => void loadAll())
   min-width: 0;
   padding: 0 var(--space-3);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
   background: var(--fill-1);
   color: var(--text-primary);
   font: inherit;
@@ -549,43 +681,10 @@ select.ui-input {
   cursor: pointer;
 }
 
-.ui-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--fill-1);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  line-height: var(--leading-normal);
-  white-space: nowrap;
-}
-
-.ui-chip--ok {
-  background: var(--ok-fill);
-  color: var(--ok-text);
-}
-
-.ui-chip--accent {
-  background: var(--fill-1);
-  color: var(--accent-text);
-}
-
-.ui-chip--muted {
-  color: var(--text-muted);
-}
-
-.ui-card {
-  background: var(--glass-surface);
-  border: 1px solid var(--glass-border-soft);
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
-}
-
 .ui-error {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   background: var(--error-fill);
   color: var(--error-text);
   font-size: var(--text-sm);
@@ -599,43 +698,14 @@ select.ui-input {
   border-radius: var(--radius-pill);
 }
 
-.ui-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-
-.ui-table th {
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.ui-table td {
-  padding: var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
-  vertical-align: middle;
-}
-
-.ui-table tbody tr {
-  transition: background var(--transition-fast);
-}
-
-.ui-table tbody tr:hover {
-  background: var(--fill-2);
-}
-
-.ui-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
 @media (max-width: 720px) {
-  .admin-section {
-    padding: var(--space-3);
+  .admin-sec-head {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+
+  .admin-sec-no {
+    font-size: 24px;
   }
 
   .ui-btn,
