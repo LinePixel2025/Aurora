@@ -122,7 +122,7 @@ import {
 import { TerminalService } from './terminal-service.js'
 import { SessionTitleService } from './session-title.js'
 import { SubagentDraftService } from './subagent-draft.js'
-import type { ProactiveLike, SettingsStoreLike } from './contracts.js'
+import type { ProactiveLike } from './contracts.js'
 import { isQuietHour, ProactiveScheduler } from './proactive.js'
 import { EdgeBarScheduler } from './edge-bar-scheduler.js'
 import { shouldShowAwarenessGlow } from './awareness-glow.js'
@@ -2308,7 +2308,7 @@ async function bootstrap(): Promise<void> {
     perceptionSummary: () => perception?.contextSummary() ?? Promise.resolve(''),
     // 长上下文摘要（docs/06 §4）：被截断的旧消息交给当前 provider 压成一段摘要。
     // 装配层实现、内核只接受注入 —— agent-core 保持不依赖网络与 Electron。
-    summarize: createSummarizer(settings, logger.child('summary')),
+    summarize: createSummarizer(agentProvider),
     // 快速会话上下文只带最近 5 分钟，防旧上下文污染（docs/06 §4 滑动窗口）
     quickContextWindowMs: 5 * 60_000,
     confirmTool,
@@ -3175,7 +3175,7 @@ async function bootstrap(): Promise<void> {
         notifications: { ...settings!.get().notifications, smartWindow: null },
       })
     },
-    summarize: createSmartReminderSummarizer(logger.child('smart-reminder')),
+    summarize: createSmartReminderSummarizer(agentProvider, logger.child('smart-reminder')),
     deliverDigest: (text) => {
       notifications?.notifyDigest({
         title: '免打扰期间的提醒摘要',
@@ -3267,8 +3267,9 @@ async function bootstrap(): Promise<void> {
   classification = new ClassificationService({
     getSettings: () => settings!.get(),
     extract: (input) => extractPool!.extract(input),
-    // 复用 Agent 的 provider 工厂：模型 / Key 改动后分类立即跟着变
-    providerFactory: createClassifyFactory(createProviderFactory(settings, logger.child('llm'))),
+    // 复用 Agent 共享的 provider 工厂：与对话同一套默认模型解析（含 Center 官方模型）、
+    // 代理、启动自愈与本机用量计量；每次请求现读设置，改模型 / Key 后立即生效。
+    providerFactory: createClassifyFactory(agentProvider),
     history: classificationHistory,
     notifications: notifications,
     fs: {
@@ -7220,19 +7221,18 @@ function currentScheduleProvider(): IScheduleProvider {
 /**
  * 长上下文摘要器（docs/06 §4）。
  *
- * 复用当前 provider：摘要是一次普通的非流式对话请求，因此天然继承
- * 用户配置的模型 / 代理 / 重试策略。失败向上抛，由 `compressHistory`
- * 退回纯截断 —— 摘要失败绝不能拖垮用户这次提问。
+ * 复用 Agent 共享的 provider 工厂：摘要是一次普通的非流式对话请求，天然继承
+ * 用户配置的默认模型（含 Center 官方模型）/ 代理 / 重试策略与启动自愈。
+ * 失败向上抛，由 `compressHistory` 退回纯截断 —— 摘要失败绝不能拖垮用户这次提问。
  */
 function createSummarizer(
-  store: SettingsStoreLike,
-  log: Logger,
+  provider: AgentProviderFactory,
 ): (input: {
   dropped: Array<{ role: string; content: string }>
   previousSummary?: string
 }) => Promise<string> {
   return async (input) => {
-    const config = createProviderFactory(store, log, () => netFetch).create()
+    const config = provider.create()
     if (config === undefined) throw new Error('尚无可用模型配置，跳过摘要')
     const transcript = input.dropped
       .map((message) => `${message.role === 'user' ? '用户' : '助手'}：${message.content}`)
@@ -7265,15 +7265,18 @@ function createSummarizer(
  * 智慧提醒汇总器（v40，docs/07 §4）。
  *
  * 与 `createSummarizer` 同款裸 `provider.chat`：一次普通的非流式请求，
- * 不进会话、不落 job、不污染历史。提示词首行带 `SMART_DIGEST_PROMPT_MARKER`
- * （离线桩模型据此分流，见 smart-reminder.ts）。无可用模型 / 失败时返回 `null` ——
- * `SmartReminderService` 会回落为逐条纯文本投递（不丢提醒），因此这里不重试。
+ * 不进会话、不落 job、不污染历史。模型来自 Agent 共享 provider 工厂
+ * （全局默认模型，含 Center 官方模型 / 代理 / 启动自愈 / 用量计量）。
+ * 提示词首行带 `SMART_DIGEST_PROMPT_MARKER`（离线桩模型据此分流，见 smart-reminder.ts）。
+ * 无可用模型 / 失败时返回 `null` —— `SmartReminderService` 会回落为逐条纯文本投递
+ * （不丢提醒），因此这里不重试。
  */
 function createSmartReminderSummarizer(
+  provider: AgentProviderFactory,
   log: Logger,
 ): (entries: readonly SmartReminderEntry[]) => Promise<string | null> {
   return async (entries) => {
-    const config = createProviderFactory(settings!, log, () => netFetch).create()
+    const config = provider.create()
     if (config === undefined) {
       log.info('尚无可用模型配置，免打扰期汇总按纯文本回落')
       return null
@@ -7896,12 +7899,12 @@ function createNotificationPresenter(): (request: NotificationRequest) => boolea
 }
 
 /**
- * 把 Agent 的 provider 工厂适配成分类管线需要的形状（docs/05 §3.2 ②）。
+ * 把 Agent 共享的 provider 工厂适配成分类管线需要的形状（docs/05 §3.2 ②）。
+ * 必须传 `agentProvider`（默认模型含 Center 官方 / 代理 / 启动自愈 / 用量计量），
+ * **不要**在装配处另建 `createProviderFactory(...)`。
  * `OpenAiCompatProvider.chat()` 已满足 `ClassifyProvider`，这里只做结构收窄。
  */
-function createClassifyFactory(
-  factory: ReturnType<typeof createProviderFactory>,
-): ClassifyProviderFactory {
+function createClassifyFactory(factory: AgentProviderFactory): ClassifyProviderFactory {
   return {
     create: () => {
       const config = factory.create()
