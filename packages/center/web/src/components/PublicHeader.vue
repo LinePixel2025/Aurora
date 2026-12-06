@@ -40,6 +40,7 @@ function scrollTo(id: string): void {
       <span class="public-brand-name">Aurora</span>
       <span class="public-brand-sub">Center</span>
     </button>
+    <span class="public-issue ed-eyebrow">Vol. 01 · Windows</span>
 
     <nav v-if="!props.compact" class="public-nav" aria-label="官网导航">
       <button type="button" @click="scrollTo('capabilities')">能力</button>
@@ -100,10 +101,10 @@ function scrollTo(id: string): void {
   gap: var(--space-4);
   min-height: 64px;
   padding: 0 clamp(20px, 4vw, 64px);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--ed-rule-strong);
   background: var(--center-header-glass);
-  -webkit-backdrop-filter: blur(22px) saturate(1.4);
-  backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
   box-shadow: inset 0 -1px 0 var(--glass-highlight);
 }
 
@@ -128,12 +129,12 @@ function scrollTo(id: string): void {
 .public-brand-mark {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: 2px;
 }
 
 .public-brand-name {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.02em;
 }
@@ -143,18 +144,25 @@ function scrollTo(id: string): void {
   font-size: 12px;
 }
 
+.public-issue {
+  padding-left: 14px;
+  border-left: 1px solid var(--ed-rule);
+  font-size: 9.5px;
+  letter-spacing: 0.18em;
+}
+
 .public-nav {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   margin-left: 18px;
 }
 
 .public-nav button {
-  min-height: 36px;
+  min-height: 34px;
   padding: 0 12px;
   border: none;
-  border-radius: 7px;
+  border-radius: 2px;
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
@@ -182,7 +190,7 @@ function scrollTo(id: string): void {
   gap: 7px;
   min-height: 36px;
   padding: 0 14px;
-  border-radius: 7px;
+  border-radius: 2px;
   font-size: var(--text-sm);
   text-decoration: none;
   white-space: nowrap;
@@ -194,14 +202,15 @@ function scrollTo(id: string): void {
 }
 
 .public-header-download {
-  border: none;
-  background: var(--center-signal);
-  color: var(--center-signal-ink);
+  border: 1px solid var(--center-signal);
+  background: transparent;
+  color: var(--center-signal);
   font-weight: 600;
 }
 
 .public-header-download:hover {
-  background: var(--center-signal-hover);
+  background: var(--center-signal);
+  color: var(--center-signal-ink);
 }
 
 .public-header-login {
@@ -222,7 +231,8 @@ function scrollTo(id: string): void {
   }
 
   .public-nav,
-  .public-header-download {
+  .public-header-download,
+  .public-issue {
     display: none;
   }
 

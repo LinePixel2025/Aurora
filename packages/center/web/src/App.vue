@@ -4,7 +4,8 @@
  *
  * 所有非首屏视图走动态 import，避免官网首包带上 ECharts、管理端和 Markdown 渲染器。
  */
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { MotionConfig, motion } from 'motion-v'
 import {
   actionNotice,
   boot,
@@ -18,23 +19,53 @@ import {
 import { navigate, route } from './router'
 import PublicHeader from './components/PublicHeader.vue'
 import WorkbenchSidebar from './components/WorkbenchSidebar.vue'
-import { PanelLeft } from '@aurora/shared/browser'
+import CommandPalette from './components/CommandPalette.vue'
+import { Command, PanelLeft } from '@aurora/shared/browser'
 import { WORKBENCH_NAV, buildPluginNav, type PluginNavItem } from './lib/nav'
+import { ROUTE_LOADERS, preloadRoute } from './lib/route-loaders'
 
-const LandingView = defineAsyncComponent(() => import('./views/LandingView.vue'))
-const LoginView = defineAsyncComponent(() => import('./views/LoginView.vue'))
-const DeviceView = defineAsyncComponent(() => import('./views/DeviceView.vue'))
-const ConsoleView = defineAsyncComponent(() => import('./views/ConsoleView.vue'))
-const UsageView = defineAsyncComponent(() => import('./views/UsageView.vue'))
-const AutomationsView = defineAsyncComponent(() => import('./views/AutomationsView.vue'))
-const FilesView = defineAsyncComponent(() => import('./views/FilesView.vue'))
-const AdminView = defineAsyncComponent(() => import('./views/AdminView.vue'))
-const MarketplaceView = defineAsyncComponent(() => import('./views/MarketplaceView.vue'))
-const PluginsAdminView = defineAsyncComponent(() => import('./views/PluginsAdminView.vue'))
-const PluginPanelView = defineAsyncComponent(() => import('./views/PluginPanelView.vue'))
+const LandingView = defineAsyncComponent(ROUTE_LOADERS.home)
+const LoginView = defineAsyncComponent(ROUTE_LOADERS.login)
+const DeviceView = defineAsyncComponent(ROUTE_LOADERS.device)
+const ConsoleView = defineAsyncComponent(ROUTE_LOADERS.console)
+const UsageView = defineAsyncComponent(ROUTE_LOADERS.usage)
+const AutomationsView = defineAsyncComponent(ROUTE_LOADERS.automations)
+const FilesView = defineAsyncComponent(ROUTE_LOADERS.files)
+const AdminView = defineAsyncComponent(ROUTE_LOADERS.admin)
+const MarketplaceView = defineAsyncComponent(ROUTE_LOADERS.marketplace)
+const PluginsAdminView = defineAsyncComponent(ROUTE_LOADERS.pluginsAdmin)
+const PluginPanelView = defineAsyncComponent(ROUTE_LOADERS.plugin)
+
+const paletteOpen = ref(false)
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  const node = target as HTMLElement | null
+  if (node === null) return false
+  const tag = node.tagName
+  return (
+    tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || node.isContentEditable === true
+  )
+}
+
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    paletteOpen.value = !paletteOpen.value
+    return
+  }
+  if (event.key === '?' && !paletteOpen.value && !isTypingTarget(event.target)) {
+    event.preventDefault()
+    paletteOpen.value = true
+  }
+}
 
 onMounted(() => {
   void boot()
+  window.addEventListener('keydown', onGlobalKeydown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown)
 })
 
 /** 未登录时仍可访问的路由（官网、登录页与设备授权页） */
@@ -150,6 +181,7 @@ const pageTitle = computed(() => {
 /** 打开插件面板：多设备时默认第一台在线设备，页内可再切换 */
 function onOpenPlugin(item: PluginNavItem): void {
   mobileNavOpen.value = false
+  preloadRoute('plugin')
   navigate('plugin', {
     client: item.clientIds[0] ?? '',
     plugin: item.pluginId,
@@ -159,6 +191,7 @@ function onOpenPlugin(item: PluginNavItem): void {
 
 function onNavigate(name: Parameters<typeof navigate>[0]): void {
   mobileNavOpen.value = false
+  preloadRoute(name)
   navigate(name)
 }
 
@@ -178,111 +211,143 @@ const bottomNavItems = computed(() =>
 </script>
 
 <template>
-  <div v-if="!booted" class="boot" data-panel="boot">
-    <span class="spinner" aria-label="正在加载" />
-  </div>
+  <MotionConfig reduced-motion="user">
+    <div v-if="!booted" class="boot" data-panel="boot">
+      <span class="spinner" aria-label="正在加载" />
+    </div>
 
-  <div v-else class="app-shell" :class="{ 'app-shell--public': isPublicShell }">
-    <template v-if="isPublicShell">
-      <PublicHeader :compact="compactPublicHeader" />
-      <main
-        class="public-main"
-        :class="{ 'public-main--device': isDeviceRoute }"
-        data-panel="public-shell"
-      >
-        <Suspense>
-          <component :is="activeView" :key="route.name" />
-          <template #fallback>
-            <div class="route-loading"><span class="spinner" /></div>
-          </template>
-        </Suspense>
-      </main>
-    </template>
-
-    <template v-else>
-      <WorkbenchSidebar
-        :class="{ 'mobile-open': mobileNavOpen }"
-        :route-name="route.name"
-        :user="currentUser"
-        :online-count="onlineCount"
-        :total-count="state.clients.size"
-        :plugin-items="pluginItems"
-        :active-plugin-key="activePluginKey"
-        @navigate="onNavigate"
-        @open-plugin="onOpenPlugin"
-        @logout="onLogout"
-      />
-      <Transition name="fade">
-        <button
-          v-if="mobileNavOpen"
-          type="button"
-          class="sidebar-scrim"
-          aria-label="关闭导航"
-          @click="mobileNavOpen = false"
-        />
-      </Transition>
-
-      <div class="workbench">
-        <header class="workbench-head">
-          <button
-            type="button"
-            class="mobile-nav-toggle"
-            aria-label="打开导航"
-            data-action="shell.open-nav"
-            @click="mobileNavOpen = true"
-          >
-            <PanelLeft :size="18" :stroke-width="1.8" aria-hidden="true" />
-          </button>
-          <div class="workbench-heading">
-            <span>AURORA /</span>
-            <strong>{{ pageTitle }}</strong>
-          </div>
-          <span class="grow" />
-          <span class="head-status" data-field="shell.ws">
-            <i :class="`ws-${wsStatus}`" aria-hidden="true" />
-            {{ wsLabel }}
-          </span>
-          <span class="head-status head-status--devices">
-            {{ onlineCount }} / {{ state.clients.size }} 台在线
-          </span>
-        </header>
-
-        <main class="workbench-main" :data-route="route.name">
+    <div v-else class="app-shell" :class="{ 'app-shell--public': isPublicShell }">
+      <template v-if="isPublicShell">
+        <PublicHeader :compact="compactPublicHeader" />
+        <main
+          class="public-main"
+          :class="{ 'public-main--device': isDeviceRoute }"
+          data-panel="public-shell"
+        >
           <Suspense>
-            <component :is="activeView" :key="viewKey" />
+            <motion.div
+              :key="route.name"
+              class="view-frame view-frame--public"
+              :initial="{ opacity: 1, y: 10 }"
+              :animate="{ opacity: 1, y: 0 }"
+              :transition="{ duration: 0.34, ease: [0.16, 0.84, 0.3, 1] }"
+            >
+              <component :is="activeView" />
+            </motion.div>
             <template #fallback>
               <div class="route-loading"><span class="spinner" /></div>
             </template>
           </Suspense>
         </main>
+      </template>
 
-        <nav v-if="!isConsoleRoute" class="wb-bottom-nav" aria-label="快捷导航">
+      <template v-else>
+        <WorkbenchSidebar
+          :class="{ 'mobile-open': mobileNavOpen }"
+          :route-name="route.name"
+          :user="currentUser"
+          :online-count="onlineCount"
+          :total-count="state.clients.size"
+          :plugin-items="pluginItems"
+          :active-plugin-key="activePluginKey"
+          @navigate="onNavigate"
+          @open-plugin="onOpenPlugin"
+          @open-palette="paletteOpen = true"
+          @logout="onLogout"
+        />
+        <Transition name="fade">
           <button
-            v-for="item in bottomNavItems"
-            :key="item.name"
+            v-if="mobileNavOpen"
             type="button"
-            class="wb-bottom-item"
-            :class="{ active: route.name === item.name }"
-            @click="onNavigate(item.name)"
-          >
-            <component :is="item.icon" :size="19" :stroke-width="1.75" aria-hidden="true" />
-            <span>{{ item.label }}</span>
-          </button>
-        </nav>
-      </div>
-    </template>
+            class="sidebar-scrim"
+            aria-label="关闭导航"
+            @click="mobileNavOpen = false"
+          />
+        </Transition>
 
-    <Transition name="rise">
-      <p
-        v-if="actionNotice !== ''"
-        class="notice glass-panel"
-        data-field="shell.notice"
-        role="status"
-      >
-        {{ actionNotice }}
-      </p>
-    </Transition>
-  </div>
+        <div class="workbench">
+          <header class="workbench-head">
+            <button
+              type="button"
+              class="mobile-nav-toggle"
+              aria-label="打开导航"
+              data-action="shell.open-nav"
+              @click="mobileNavOpen = true"
+            >
+              <PanelLeft :size="18" :stroke-width="1.8" aria-hidden="true" />
+            </button>
+            <div class="workbench-heading">
+              <span class="head-kicker">AURORA /</span>
+              <strong>{{ pageTitle }}</strong>
+            </div>
+            <span class="grow" />
+            <button
+              type="button"
+              class="head-index"
+              aria-label="打开功能索引"
+              data-action="shell.open-palette"
+              @click="paletteOpen = true"
+            >
+              <Command :size="13" :stroke-width="1.9" aria-hidden="true" />
+              <span>功能索引</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            <span class="head-status" data-field="shell.ws">
+              <i :class="`ws-${wsStatus}`" aria-hidden="true" />
+              {{ wsLabel }}
+            </span>
+            <span class="head-status head-status--devices">
+              {{ onlineCount }} / {{ state.clients.size }} 台在线
+            </span>
+          </header>
+
+          <main class="workbench-main" :data-route="route.name">
+            <Suspense>
+              <motion.div
+                :key="viewKey"
+                class="view-frame"
+                :initial="{ opacity: 1, y: 10 }"
+                :animate="{ opacity: 1, y: 0 }"
+                :transition="{ duration: 0.34, ease: [0.16, 0.84, 0.3, 1] }"
+              >
+                <component :is="activeView" />
+              </motion.div>
+              <template #fallback>
+                <div class="route-loading"><span class="spinner" /></div>
+              </template>
+            </Suspense>
+          </main>
+
+          <nav v-if="!isConsoleRoute" class="wb-bottom-nav" aria-label="快捷导航">
+            <button
+              v-for="item in bottomNavItems"
+              :key="item.name"
+              type="button"
+              class="wb-bottom-item"
+              :class="{ active: route.name === item.name }"
+              @click="onNavigate(item.name)"
+            >
+              <component :is="item.icon" :size="19" :stroke-width="1.75" aria-hidden="true" />
+              <span>{{ item.label }}</span>
+            </button>
+          </nav>
+        </div>
+      </template>
+
+      <Transition name="rise">
+        <p
+          v-if="actionNotice !== ''"
+          class="notice glass-panel"
+          data-field="shell.notice"
+          role="status"
+        >
+          {{ actionNotice }}
+        </p>
+      </Transition>
+
+      <CommandPalette v-if="!isPublicShell" v-model:open="paletteOpen" />
+    </div>
+  </MotionConfig>
 </template>
 
 <style scoped>
@@ -316,18 +381,13 @@ const bottomNavItems = computed(() =>
   background:
     radial-gradient(
       52rem 30rem at 8% -6%,
-      color-mix(in srgb, var(--center-signal) 9%, transparent),
+      color-mix(in srgb, var(--center-signal) 7%, transparent),
       transparent 62%
     ),
     radial-gradient(
       46rem 28rem at 98% 10%,
-      color-mix(in srgb, var(--aurora-blue) 8%, transparent),
+      color-mix(in srgb, var(--ed-ink) 3%, transparent),
       transparent 64%
-    ),
-    radial-gradient(
-      40rem 26rem at 50% 110%,
-      color-mix(in srgb, var(--center-signal) 6%, transparent),
-      transparent 60%
     ),
     var(--center-workspace);
 }
@@ -336,6 +396,22 @@ const bottomNavItems = computed(() =>
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+}
+
+.view-frame {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.view-frame--public {
+  width: 100%;
+}
+
+.view-frame > * {
+  min-width: 0;
 }
 
 .public-main--device {
@@ -357,7 +433,7 @@ const bottomNavItems = computed(() =>
   gap: 12px;
   min-height: 58px;
   padding: 0 22px;
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--ed-rule-strong);
   /* 玻璃顶栏：与官网顶栏同款配方（半透明 + blur + saturate），不支持时回落实底 */
   background: var(--center-wb-glass);
   -webkit-backdrop-filter: var(--center-glass-blur);
@@ -373,21 +449,54 @@ const bottomNavItems = computed(() =>
 .workbench-heading {
   display: inline-flex;
   align-items: baseline;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
 }
 
-.workbench-heading span {
+.workbench-heading .head-kicker {
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 10px;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.14em;
 }
 
 .workbench-heading strong {
   color: var(--text-primary);
-  font-size: var(--text-base);
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.head-index {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    background var(--transition-fast);
+}
+
+.head-index:hover {
+  border-color: var(--ed-rule-strong);
+  background: var(--center-card);
+  color: var(--text-primary);
+}
+
+.head-index kbd {
+  padding: 0 4px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
 }
 
 .grow {
@@ -398,6 +507,9 @@ const bottomNavItems = computed(() =>
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  padding: 3px 9px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 999px;
   color: var(--text-muted);
   font-size: var(--text-xs);
   white-space: nowrap;
@@ -542,6 +654,10 @@ const bottomNavItems = computed(() =>
 
   /* 窄屏顶栏只留页面名：AURORA 前缀与设备数状态都是装饰 */
   .workbench-heading span {
+    display: none;
+  }
+
+  .head-index {
     display: none;
   }
 

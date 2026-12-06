@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 登录后的固定导航：状态、页面入口与账号动作集中在同一条控制轨上。 */
-import { LogOut, pluginPanelIcon } from '@aurora/shared/browser'
+import { Command, LogOut, pluginPanelIcon } from '@aurora/shared/browser'
 import { WORKBENCH_NAV, type PluginNavItem } from '../lib/nav'
 import type { RouteName } from '../router'
 import type { Me } from '../lib/api'
@@ -19,14 +19,21 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'navigate', name: RouteName): void
   (event: 'openPlugin', item: PluginNavItem): void
+  (event: 'open-palette'): void
   (event: 'logout'): void
 }>()
 
 const navItems = WORKBENCH_NAV
 
+const visibleNav = navItems.filter((entry) => !entry.admin || props.user?.role === 'admin')
+
 /** `data-action` 里避免出现 `::`（截图 / 验收选择器直接按属性值匹配） */
 function actionOf(key: string): string {
   return `nav.plugin.${key.replace(/[^a-zA-Z0-9._-]+/g, '-')}`
+}
+
+function folio(index: number): string {
+  return String(index + 1).padStart(2, '0')
 }
 </script>
 
@@ -36,8 +43,19 @@ function actionOf(key: string): string {
       <span class="sidebar-mark aurora-mark" aria-hidden="true" />
       <span class="sidebar-brand-copy">
         <strong>Aurora</strong>
-        <small>Center</small>
+        <small>Center · Vol. 01</small>
       </span>
+    </button>
+
+    <button
+      type="button"
+      class="sidebar-index"
+      data-action="nav.index"
+      @click="emit('open-palette')"
+    >
+      <Command :size="14" :stroke-width="1.9" aria-hidden="true" />
+      <span>功能索引</span>
+      <kbd>Ctrl K</kbd>
     </button>
 
     <div class="sidebar-status" data-field="shell.client-count">
@@ -46,9 +64,10 @@ function actionOf(key: string): string {
     </div>
 
     <div class="sidebar-scroll">
-      <nav class="sidebar-nav">
+      <nav class="sidebar-nav" aria-label="工作台页面">
+        <div class="sidebar-kicker ed-eyebrow">Index</div>
         <button
-          v-for="item in navItems.filter((entry) => !entry.admin || props.user?.role === 'admin')"
+          v-for="(item, index) in visibleNav"
           :key="item.name"
           type="button"
           class="sidebar-nav-item"
@@ -56,7 +75,8 @@ function actionOf(key: string): string {
           :data-action="`nav.${item.name}`"
           @click="emit('navigate', item.name)"
         >
-          <component :is="item.icon" :size="17" :stroke-width="1.75" aria-hidden="true" />
+          <span class="nav-folio ed-folio">{{ folio(index) }}</span>
+          <component :is="item.icon" :size="16" :stroke-width="1.75" aria-hidden="true" />
           <span>{{ item.label }}</span>
         </button>
       </nav>
@@ -66,7 +86,7 @@ function actionOf(key: string): string {
         class="sidebar-nav sidebar-plugins"
         aria-label="插件面板"
       >
-        <div class="sidebar-section-label">插件</div>
+        <div class="sidebar-section-label ed-eyebrow">插件</div>
         <button
           v-for="item in props.pluginItems"
           :key="item.key"
@@ -78,7 +98,7 @@ function actionOf(key: string): string {
         >
           <component
             :is="pluginPanelIcon(item.icon)"
-            :size="17"
+            :size="16"
             :stroke-width="1.75"
             aria-hidden="true"
           />
@@ -113,10 +133,10 @@ function actionOf(key: string): string {
 .workbench-sidebar {
   display: flex;
   flex-direction: column;
-  width: 220px;
+  width: 224px;
   min-height: 0;
   padding: 18px 14px 14px;
-  border-right: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--ed-rule-strong);
   /* 桌面玻璃：磨砂磨的是壳层氛围光斑（App.vue 的 ::before）；只换底色与 blur，
      不动 border（材质层不得改变布局占位）。不支持 backdrop-filter 时回落实底。 */
   background: var(--center-wb-glass);
@@ -146,7 +166,7 @@ function actionOf(key: string): string {
 .sidebar-mark {
   width: 30px;
   height: 30px;
-  border-radius: 7px;
+  border-radius: 3px;
 }
 
 .sidebar-brand-copy {
@@ -156,15 +176,50 @@ function actionOf(key: string): string {
 
 .sidebar-brand-copy strong {
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 18px;
+  font-weight: 600;
   line-height: 1.1;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
 }
 
 .sidebar-brand-copy small {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
   line-height: 1;
+}
+
+.sidebar-index {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin: 14px 8px 0;
+  padding: 0 9px;
+  border: 1px dashed var(--ed-rule-strong);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition:
+    color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.sidebar-index:hover {
+  border-color: var(--center-signal);
+  color: var(--text-primary);
+}
+
+.sidebar-index kbd {
+  margin-left: auto;
+  padding: 0 4px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  font-family: var(--font-mono);
+  font-size: 9px;
 }
 
 .sidebar-status {
@@ -172,11 +227,11 @@ function actionOf(key: string): string {
   align-items: center;
   gap: 8px;
   min-height: 34px;
-  margin: 16px 8px 18px;
+  margin: 12px 8px 18px;
   padding: 0 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: var(--center-card);
   color: var(--text-secondary);
   font-size: var(--text-xs);
   font-variant-numeric: var(--num-tabular);
@@ -208,11 +263,16 @@ function actionOf(key: string): string {
   gap: 4px;
 }
 
-.sidebar-section-label {
-  padding: 0 11px 4px;
+.sidebar-section-label,
+.sidebar-kicker {
+  padding: 2px 11px 6px;
   color: var(--text-muted);
-  font-size: 11px;
-  letter-spacing: 0.04em;
+  font-size: 9.5px;
+  letter-spacing: 0.2em;
+}
+
+.sidebar-kicker {
+  padding-top: 0;
 }
 
 .sidebar-plugin-label {
@@ -221,14 +281,20 @@ function actionOf(key: string): string {
   white-space: nowrap;
 }
 
+.nav-folio {
+  flex: 0 0 18px;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
 .sidebar-nav-item {
   display: flex;
   align-items: center;
-  gap: 11px;
-  min-height: 40px;
-  padding: 0 11px;
+  gap: 9px;
+  min-height: 38px;
+  padding: 0 10px;
   border: none;
-  border-radius: 7px;
+  border-radius: 2px;
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
@@ -247,6 +313,7 @@ function actionOf(key: string): string {
 
 .sidebar-nav-item.active {
   background: var(--center-active);
+  box-shadow: inset 2px 0 0 var(--center-signal);
   color: var(--text-primary);
 }
 
@@ -260,8 +327,8 @@ function actionOf(key: string): string {
   gap: 9px;
   min-height: 48px;
   margin-top: auto;
-  padding: 7px 8px;
-  border-top: 1px solid var(--border-subtle);
+  padding: 10px 8px 4px;
+  border-top: 1px solid var(--ed-rule-strong);
 }
 
 .account-avatar {
@@ -270,9 +337,11 @@ function actionOf(key: string): string {
   flex: 0 0 auto;
   width: 30px;
   height: 30px;
-  border-radius: 7px;
-  background: var(--center-active);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: var(--center-card);
   color: var(--center-signal);
+  font-family: var(--font-display);
   font-size: var(--text-sm);
   font-weight: 600;
 }
@@ -304,7 +373,7 @@ function actionOf(key: string): string {
   height: 32px;
   margin-left: auto;
   border: none;
-  border-radius: 7px;
+  border-radius: 2px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;

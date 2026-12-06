@@ -1,82 +1,231 @@
 /**
- * Center Web 自己的全局样式 —— **只放这里独有的东西**。
+ * Center Web 全局样式：编辑杂志风（纸白 / 墨夜双主题）。
  *
- * 设计令牌 / 暗浅主题 / keyframes / 过渡预设 / 原子类（`.page` `.badge` `.surface-card`
- * `.glass` `.spin` …）全部来自 `@aurora/shared/browser/theme.css`（桌面端同一份实现，
- * 见 docs/07 §2.3 的「Center Web 对齐口径」）；组件里一律用那些令牌，
- * 本文件只补浏览器环境需要、桌面窗口里不存在的部分。
+ * 设计令牌 / 主题 / 原子类来自 `@aurora/shared/browser/theme.css`（桌面端同一份实现），
+ * 本文件只做 Center 自己的覆盖层：色板、排版、纸面背景、账本式组件与少量工具类。
+ * 不改 shared 的浏览器资产 —— 桌面端不受影响。
  */
 
 :root {
   /*
-   * Center Web 首屏经常在公网直连、中文 TTF 体积很大；官网与后台优先使用系统字体，
-   * 避免下载 HarmonyOS Sans SC 的三个字重。桌面端字体仍由共享 theme.css 提供。
+   * 首屏经常在公网直连、中文 TTF 体积很大；继续使用系统字体，不下载 HarmonyOS Sans。
+   * 衬线只进 display 层；`--font-ui` 必须保留 Segoe UI Variable + system-ui（验收断言）。
    */
   --font-ui:
     'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC',
     system-ui, sans-serif;
   --font-display:
-    'Segoe UI Variable Display', 'Segoe UI Variable', 'Microsoft YaHei UI', 'PingFang SC',
-    system-ui, sans-serif;
+    'Iowan Old Style', 'Palatino Linotype', Palatino, 'Noto Serif CJK SC', 'Source Han Serif SC',
+    'Songti SC', STSong, SimSun, Georgia, serif;
+  --font-mono: 'Cascadia Code', Consolas, 'JetBrains Mono', monospace;
 
-  /*
-   * 官网顶栏的层级：页面内容（hero 等）用 z-index: 1，顶栏必须高于它们，
-   * 否则同层级按 DOM 顺序后者的 hero 会叠画在顶栏上（共享 --z-sticky 在
-   * 桌面语境里就是 1，官网顶栏不能复用）；又必须低于 tooltip（120）/ toast（200）。
-   */
+  /* ───────── 编辑杂志风色板：墨夜纸 ───────── */
+  --ed-ink: #eae4d8;
+  --ed-ink-soft: rgba(234, 228, 216, 0.62);
+  --ed-ink-faint: rgba(234, 228, 216, 0.42);
+  --ed-paper: #181613;
+  --ed-paper-raised: #1d1a16;
+  --ed-rule: rgba(234, 228, 216, 0.14);
+  --ed-rule-strong: rgba(234, 228, 216, 0.26);
+  --ed-accent: #d9633f;
+  --ed-accent-hover: #e87b55;
+  --ed-accent-soft: rgba(217, 99, 63, 0.14);
+  --ed-accent-ink: #1a0f0b;
+  --ed-measure: 68ch;
+  --ed-gutter: clamp(20px, 4vw, 64px);
+  --ed-dur-page: 320ms;
+  --ed-dur-stagger: 60ms;
+  --ed-ease-page: cubic-bezier(0.16, 0.84, 0.3, 1);
+  --ed-noise-opacity: 0.05;
+
+  /* 覆盖共享语义色：38 个 SFC 的配色一次性迁移到杂志色板 */
+  --aurora-blue: var(--ed-accent);
+  --aurora-green: #7fae7a;
+  --aurora-gradient: var(--ed-accent);
+
+  --bg-base: #11100e;
+  --bg-raised: var(--ed-paper);
+  --bg-overlay: #1f1b17;
+  --bg-glass: rgba(24, 22, 19, 0.72);
+  --fill-1: rgba(234, 228, 216, 0.05);
+  --fill-2: rgba(234, 228, 216, 0.08);
+  --fill-3: rgba(234, 228, 216, 0.12);
+  --border-subtle: var(--ed-rule);
+  --border-strong: var(--ed-rule-strong);
+
+  --text-primary: var(--ed-ink);
+  --text-secondary: var(--ed-ink-soft);
+  --text-muted: var(--ed-ink-faint);
+
+  --status-idle: rgba(234, 228, 216, 0.4);
+  --status-running: var(--ed-accent);
+  --status-unread: #d9a441;
+  --status-error: #e06c54;
+  --status-ok: #7fae7a;
+
+  --on-accent: var(--ed-accent-ink);
+  --accent-text: var(--ed-accent);
+  --accent-ring: rgba(217, 99, 63, 0.28);
+  --focus-ring: rgba(217, 99, 63, 0.78);
+  --selection-fill: rgba(217, 99, 63, 0.3);
+  --status-running-ring: rgba(217, 99, 63, 0.18);
+  --danger-fill: rgba(224, 108, 84, 0.14);
+  --danger-fill-hover: rgba(224, 108, 84, 0.22);
+  --danger-text: #e88a76;
+  --danger-border: rgba(224, 108, 84, 0.32);
+  --error-fill: rgba(224, 108, 84, 0.16);
+  --error-text: #e88a76;
+  --warning-fill: rgba(217, 164, 65, 0.16);
+  --warning-text: #e0b96a;
+  --ok-fill: rgba(127, 174, 122, 0.16);
+  --ok-text: #9cc596;
+  --overlay-scrim: rgba(8, 7, 6, 0.62);
+  --scrollbar-hover: rgba(234, 228, 216, 0.26);
+  --glass-highlight: rgba(234, 228, 216, 0.06);
+  --glass-fallback: rgba(24, 22, 19, 0.96);
+
+  --edge-bar-tint: rgba(24, 22, 19, 0.66);
+  --glass-tint: rgba(24, 22, 19, 0.66);
+  --glass-bar: rgba(24, 22, 19, 0.74);
+  --glass-panel: rgba(24, 22, 19, 0.8);
+  --glass-content: rgba(20, 18, 16, 0.56);
+  --glass-surface: rgba(234, 228, 216, 0.05);
+  --glass-surface-strong: rgba(234, 228, 216, 0.09);
+  --glass-input: color-mix(in srgb, var(--glass-content) 82%, var(--glass-surface-strong));
+  --glass-border: rgba(234, 228, 216, 0.14);
+  --glass-border-soft: rgba(234, 228, 216, 0.085);
+
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  --shadow-hairline: 0 1px 0 rgba(0, 0, 0, 0.35);
+  --shadow-1: 0 1px 0 rgba(0, 0, 0, 0.3);
+  --shadow-2: 0 18px 48px -16px rgba(0, 0, 0, 0.55);
+  --shadow-3: 0 32px 80px -20px rgba(0, 0, 0, 0.62);
+
   --center-header-z: 40;
-
-  /*
-   * 登录后工作台的毛玻璃（侧栏 / 顶栏 / 控制台工具条共用）：配方与官网顶栏同款
-   * （约 0.72 alpha + blur(22px) saturate(1.4)），磨的对象是 App.vue 壳层的氛围光斑层。
-   * @supports 回退在各组件里写回 --center-sidebar / --center-topbar 实底。
-   */
-  --center-wb-glass: rgba(28, 34, 36, 0.72);
-  --center-glass-blur: blur(22px) saturate(1.4);
-
-  --center-signal: #21c8b7;
-  --center-signal-hover: #32dcc8;
-  --center-signal-ink: #071512;
-  --center-sidebar: rgba(12, 16, 18, 0.96);
-  --center-topbar: rgba(15, 19, 21, 0.92);
-  --center-workspace: #090c0e;
-  --center-hero-bg: #0b0f11;
-  --center-header-glass: rgba(28, 34, 36, 0.72);
-  --center-band: #0f1315;
-  --center-download-bg: #121a1a;
-  --center-auth-panel: rgba(16, 21, 23, 0.94);
-  --center-card: rgba(255, 255, 255, 0.035);
-  --center-card-hover: rgba(255, 255, 255, 0.055);
-  --center-frame: #101517;
-  --center-frame-border: #2e393c;
-  --center-grid: rgba(255, 255, 255, 0.035);
-  --center-rail: rgba(255, 255, 255, 0.1);
-  --center-rail-strong: rgba(33, 200, 183, 0.48);
-  --center-active: rgba(33, 200, 183, 0.12);
+  --center-wb-glass: rgba(24, 22, 19, 0.72);
+  --center-glass-blur: blur(18px) saturate(1.15);
+  --center-signal: var(--ed-accent);
+  --center-signal-hover: var(--ed-accent-hover);
+  --center-signal-ink: var(--ed-accent-ink);
+  --center-sidebar: rgba(18, 16, 14, 0.97);
+  --center-topbar: rgba(21, 19, 16, 0.93);
+  --center-workspace: #11100e;
+  --center-hero-bg: #10100e;
+  --center-header-glass: rgba(24, 22, 19, 0.72);
+  --center-band: #16130f;
+  --center-download-bg: #1b1713;
+  --center-auth-panel: rgba(24, 21, 18, 0.95);
+  --center-card: rgba(234, 228, 216, 0.035);
+  --center-card-hover: rgba(234, 228, 216, 0.06);
+  --center-frame: #181512;
+  --center-frame-border: #38312a;
+  --center-grid: rgba(234, 228, 216, 0.035);
+  --center-rail: rgba(234, 228, 216, 0.1);
+  --center-rail-strong: rgba(217, 99, 63, 0.5);
+  --center-active: rgba(217, 99, 63, 0.12);
 }
 
 @media (prefers-color-scheme: light) {
   :root {
-    --center-signal: #078f84;
-    --center-signal-hover: #0aa396;
+    --ed-ink: #1a1815;
+    --ed-ink-soft: rgba(26, 24, 21, 0.64);
+    --ed-ink-faint: rgba(26, 24, 21, 0.45);
+    --ed-paper: #fbf9f3;
+    --ed-paper-raised: #fffdf7;
+    --ed-rule: rgba(26, 24, 21, 0.13);
+    --ed-rule-strong: rgba(26, 24, 21, 0.24);
+    --ed-accent: #a63b27;
+    --ed-accent-hover: #8e3120;
+    --ed-accent-soft: rgba(166, 59, 39, 0.1);
+    --ed-accent-ink: #ffffff;
+    --ed-noise-opacity: 0.03;
+
+    --aurora-blue: var(--ed-accent);
+    --aurora-green: #4f7d4a;
+    --aurora-gradient: var(--ed-accent);
+
+    --bg-base: #f3f0e8;
+    --bg-raised: var(--ed-paper);
+    --bg-overlay: #fffdf7;
+    --bg-glass: rgba(255, 253, 247, 0.78);
+    --fill-1: rgba(26, 24, 21, 0.04);
+    --fill-2: rgba(26, 24, 21, 0.07);
+    --fill-3: rgba(26, 24, 21, 0.11);
+    --border-subtle: var(--ed-rule);
+    --border-strong: var(--ed-rule-strong);
+
+    --text-primary: var(--ed-ink);
+    --text-secondary: var(--ed-ink-soft);
+    --text-muted: var(--ed-ink-faint);
+
+    --status-idle: rgba(26, 24, 21, 0.42);
+    --status-running: var(--ed-accent);
+    --status-unread: #9a6b12;
+    --status-error: #a63b27;
+    --status-ok: #4f7d4a;
+
+    --on-accent: #ffffff;
+    --accent-text: var(--ed-accent);
+    --accent-ring: rgba(166, 59, 39, 0.22);
+    --focus-ring: rgba(166, 59, 39, 0.72);
+    --selection-fill: rgba(166, 59, 39, 0.22);
+    --status-running-ring: rgba(166, 59, 39, 0.14);
+    --danger-fill: rgba(166, 59, 39, 0.1);
+    --danger-fill-hover: rgba(166, 59, 39, 0.16);
+    --danger-text: #a63b27;
+    --danger-border: rgba(166, 59, 39, 0.28);
+    --error-fill: rgba(166, 59, 39, 0.1);
+    --error-text: #a63b27;
+    --warning-fill: rgba(154, 107, 18, 0.12);
+    --warning-text: #8a5f10;
+    --ok-fill: rgba(79, 125, 74, 0.12);
+    --ok-text: #3f6a3b;
+    --overlay-scrim: rgba(26, 24, 21, 0.34);
+    --scrollbar-hover: rgba(26, 24, 21, 0.24);
+    --glass-highlight: rgba(255, 255, 255, 0.6);
+    --glass-fallback: rgba(251, 249, 243, 0.97);
+
+    --edge-bar-tint: rgba(255, 253, 247, 0.7);
+    --glass-tint: rgba(255, 253, 247, 0.7);
+    --glass-bar: rgba(255, 253, 247, 0.78);
+    --glass-panel: rgba(255, 253, 247, 0.84);
+    --glass-content: rgba(251, 249, 243, 0.66);
+    --glass-surface: rgba(26, 24, 21, 0.04);
+    --glass-surface-strong: rgba(26, 24, 21, 0.07);
+    --glass-input: color-mix(in srgb, var(--glass-content) 82%, var(--glass-surface-strong));
+    --glass-border: rgba(26, 24, 21, 0.14);
+    --glass-border-soft: rgba(26, 24, 21, 0.08);
+
+    --shadow-hairline: 0 1px 0 rgba(26, 24, 21, 0.08);
+    --shadow-1: 0 1px 0 rgba(26, 24, 21, 0.08);
+    --shadow-2: 0 18px 48px -18px rgba(26, 24, 21, 0.22);
+    --shadow-3: 0 32px 80px -24px rgba(26, 24, 21, 0.26);
+
+    --center-wb-glass: rgba(255, 253, 247, 0.72);
+    --center-signal: var(--ed-accent);
+    --center-signal-hover: var(--ed-accent-hover);
     --center-signal-ink: #ffffff;
-    --center-sidebar: rgba(245, 248, 247, 0.98);
-    --center-topbar: rgba(248, 250, 249, 0.94);
-    --center-workspace: #eef2f1;
-    --center-hero-bg: #f5f8f7;
-    --center-header-glass: rgba(255, 255, 255, 0.72);
-    --center-wb-glass: rgba(255, 255, 255, 0.72);
-    --center-band: #eaf0ef;
-    --center-download-bg: #e3eeec;
-    --center-auth-panel: rgba(255, 255, 255, 0.96);
-    --center-card: rgba(255, 255, 255, 0.82);
-    --center-card-hover: #ffffff;
-    --center-frame: #e7eceb;
-    --center-frame-border: #c8d2d0;
-    --center-grid: rgba(10, 25, 24, 0.045);
-    --center-rail: rgba(10, 25, 24, 0.1);
-    --center-rail-strong: rgba(7, 143, 132, 0.45);
-    --center-active: rgba(7, 143, 132, 0.11);
+    --center-sidebar: rgba(248, 245, 238, 0.98);
+    --center-topbar: rgba(250, 248, 242, 0.94);
+    --center-workspace: #f3f0e8;
+    --center-hero-bg: #f5f2ea;
+    --center-header-glass: rgba(255, 253, 247, 0.72);
+    --center-band: #ece7dc;
+    --center-download-bg: #ebe6da;
+    --center-auth-panel: rgba(255, 253, 247, 0.96);
+    --center-card: rgba(255, 253, 247, 0.82);
+    --center-card-hover: #fffdf7;
+    --center-frame: #ebe6db;
+    --center-frame-border: #cfc6b6;
+    --center-grid: rgba(26, 24, 21, 0.045);
+    --center-rail: rgba(26, 24, 21, 0.1);
+    --center-rail-strong: rgba(166, 59, 39, 0.45);
+    --center-active: rgba(166, 59, 39, 0.1);
   }
 }
 
@@ -97,6 +246,43 @@ body {
   font-family: var(--font-ui);
 }
 
+/* 纸面：稿纸横线 + 书页边线（固定层，不参与 flex 布局） */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.45;
+  background-image:
+    repeating-linear-gradient(0deg, var(--ed-rule) 0 1px, transparent 1px 96px),
+    linear-gradient(
+      90deg,
+      transparent calc(var(--ed-gutter) - 1px),
+      var(--ed-rule) 0,
+      transparent calc(var(--ed-gutter) + 1px)
+    );
+}
+
+/* 极轻的纸张噪点：内联 SVG，无外部资产 */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--ed-noise-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='128' height='128' filter='url(%23n)' opacity='0.45'/%3E%3C/svg%3E");
+  background-size: 128px 128px;
+}
+
+#app {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+}
+
 button,
 input,
 select,
@@ -108,54 +294,59 @@ img {
   max-width: 100%;
 }
 
-/* 视口与布局：控制台把高度锁在一屏（会话流自己滚动），其余页面跟随文档流 */
 html,
 body,
 #app {
   min-height: 100%;
 }
 
-#app {
-  display: flex;
-  flex-direction: column;
-}
+/* ───────── 编辑杂志风原子覆盖 ───────── */
 
-/* 工作台通用页面：卡片降低装饰强度，让数据、表格和操作成为层级主体。 */
 #app .page {
   width: 100%;
-  max-width: 1480px;
+  max-width: 1520px;
   margin: 0 auto;
-  padding: clamp(24px, 3vw, 42px) clamp(18px, 3vw, 42px) 56px;
+  padding: clamp(28px, 3.2vw, 52px) clamp(20px, 3.4vw, 56px) 72px;
 }
 
 #app .page-title {
   font-family: var(--font-display);
-  font-size: clamp(24px, 2.2vw, 32px);
+  font-size: clamp(30px, 3vw, 44px);
   font-weight: 600;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.015em;
+  line-height: 1.12;
 }
 
 #app .page-sub {
-  max-width: 860px;
+  max-width: var(--ed-measure);
   color: var(--text-secondary);
-  font-size: var(--text-sm);
-  line-height: 1.65;
+  font-size: 14px;
+  line-height: 1.8;
 }
 
 #app .ui-card {
-  border: 1px solid var(--border-subtle);
-  border-radius: 9px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 4px;
   background: var(--center-card);
   box-shadow: none;
 }
 
 #app .ui-table {
-  font-size: var(--text-xs);
+  border-collapse: collapse;
+  font-size: 12.5px;
 }
 
 #app .ui-table th {
-  color: var(--text-muted);
+  border-bottom: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-style: italic;
   font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+#app .ui-table td {
+  border-bottom: 1px solid var(--ed-rule);
 }
 
 #app .ui-table tbody tr:hover {
@@ -164,23 +355,73 @@ body,
 
 #app .ui-input,
 #app select.ui-input {
-  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--bg-raised) 72%, transparent);
+}
+
+#app .ui-input:focus,
+#app select.ui-input:focus {
+  border-color: var(--center-signal);
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent-ring);
 }
 
 #app .ui-btn {
-  border-radius: 7px;
+  border-radius: 3px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
 }
 
-/* 键盘可达性：全局只给"可聚焦但自己没写样式"的元素一个统一焦点环 */
-:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+/* 杂志排版工具类（页面级复用） */
+.ed-eyebrow {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
 }
 
-/*
- * 窄屏表格卡片化（opt-in：给 <table> 加 .ui-table--cards，td 标 data-label）。
- * 没加的表维持 min-width 横向滚动。字段名由 td 的 data-label 提供。
- */
+.ed-serif {
+  font-family: var(--font-display);
+}
+
+.ed-kicker {
+  color: var(--center-signal);
+  font-family: var(--font-display);
+  font-style: italic;
+}
+
+.ed-folio {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.ed-measure {
+  max-width: var(--ed-measure);
+}
+
+.ed-rule {
+  height: 1px;
+  border: 0;
+  margin: 0;
+  background: var(--ed-rule);
+}
+
+.ed-rule--strong {
+  background: var(--ed-rule-strong);
+}
+
+/* 章节编号：01 / 02 … */
+.ed-index::before {
+  content: attr(data-index) ' / ';
+  color: var(--center-signal);
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 窄屏表格卡片化（opt-in：给 <table> 加 .ui-table--cards，td 标 data-label） */
 @media (max-width: 720px) {
   #app .ui-table--cards thead {
     display: none;
@@ -227,7 +468,7 @@ body,
 }
 
 /* 转圈节点：共享 theme.css 只提供 `.spin`（旋转动画）与 `aurora-spin` 关键帧，
-   节点形状是各端自备的 —— 这里补浏览器端这一份（尺寸可被局部 `font-size` 覆盖的场合另说） */
+   节点形状是各端自备的 —— 这里补浏览器端这一份 */
 .spinner {
   display: inline-block;
   flex: none;
@@ -235,7 +476,7 @@ body,
   height: 18px;
   border-radius: 50%;
   border: 2px solid var(--fill-3);
-  border-top-color: var(--aurora-blue);
+  border-top-color: var(--center-signal);
   animation: aurora-spin var(--dur-spin) linear infinite;
 }
 
@@ -250,13 +491,13 @@ body,
   text-align: center;
 }
 
-/* 桌面端窗口里的拖动区在浏览器里是 no-op：显式说不参与（免得被误当拖拽把手） */
+/* 桌面端窗口里的拖动区在浏览器里是 no-op：显式说不参与 */
 .drag-region,
 .no-drag {
   -webkit-app-region: no-drag;
 }
 
-/* 移动端：底部留出 iOS 手势条（输入区的 16px 字号在 Composer 里单独处理） */
+/* 移动端：底部留出 iOS 手势条 */
 @media (max-width: 720px) {
   body {
     padding-bottom: env(safe-area-inset-bottom, 0);
@@ -264,6 +505,11 @@ body,
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --ed-dur-page: 1ms;
+    --ed-dur-stagger: 0ms;
+  }
+
   html {
     scroll-behavior: auto;
   }

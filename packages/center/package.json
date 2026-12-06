@@ -23,14 +23,16 @@
   },
   "dependencies": {
     "@aurora/shared": "workspace:*",
-    "ws": "^8.22.2",
-    "fflate": "^0.8.2"
+    "fflate": "^0.8.2",
+    "ws": "^8.22.2"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
     "@types/ws": "^8.5.10",
     "@vitejs/plugin-vue": "^5.2.0",
+    "@vueuse/core": "^15.1.0",
     "echarts": "^6.1.0",
+    "motion-v": "^2.13.0",
     "puppeteer-core": "^23.11.1",
     "typescript": "~5.7.2",
     "vite": "^6.0.0",
