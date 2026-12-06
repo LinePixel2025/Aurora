@@ -109,6 +109,7 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
   <section class="page files-page" data-panel="files-page">
     <header class="files-head">
       <div class="files-head-text">
+        <p class="ed-eyebrow">Aurora Center · 档案账本</p>
         <h1 class="page-title">文件</h1>
         <p class="page-sub">
           客户端通过 Agent 发送的文件暂存在 Center，24 小时后自动删除。<span
@@ -119,16 +120,19 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
           >
         </p>
       </div>
-      <button class="ui-btn ui-btn--ghost" type="button" @click="load">刷新</button>
+      <div class="files-head-tools">
+        <span v-if="!loading" class="files-count ed-folio">{{ files.length }} 份暂存</span>
+        <button class="ui-btn ui-btn--ghost" type="button" @click="load">刷新</button>
+      </div>
     </header>
 
-    <!-- 目标设备（本轮）：行内「发送到客户端」用它；没有可发设备时整条提示隐藏 -->
-    <div v-if="sendTargets.length > 0" class="files-target">
-      <label class="files-target-label" for="files-target-select">发送到设备</label>
+    <!-- 投递栏（本轮）：行内「发送到客户端」用它；没有可发设备时整条隐藏 -->
+    <div v-if="sendTargets.length > 0" class="files-dispatch">
+      <label class="files-dispatch-label ed-serif" for="files-target-select">发送到设备</label>
       <select
         id="files-target-select"
         v-model="targetClientId"
-        class="files-target-select"
+        class="files-dispatch-select"
         data-field="files.target-client"
       >
         <option value="">选择一个在线设备…</option>
@@ -140,6 +144,7 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
           {{ item.client.name }}
         </option>
       </select>
+      <span class="files-dispatch-note">选好设备后，从下方账本逐份投递。</span>
     </div>
 
     <p v-if="error" class="ui-error">{{ error }}</p>
@@ -148,13 +153,17 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
       <span class="ui-spinner spin" aria-hidden="true"></span>
     </div>
 
-    <div v-else-if="files.length === 0" class="ui-card files-empty">
+    <div v-else-if="files.length === 0" class="files-empty">
       <p class="files-empty-text">
         暂无文件——在远程会话里让 Agent 调用 center_send_file 发送文件后，会出现在这里。
       </p>
     </div>
 
-    <div v-else class="ui-card files-card">
+    <div v-else class="files-ledger">
+      <div class="files-ledger-head">
+        <h2 class="files-ledger-title">暂存文件</h2>
+        <span class="ed-eyebrow">Staged files</span>
+      </div>
       <div class="files-scroll">
         <table class="ui-table ui-table--cards" data-panel="files-table">
           <thead>
@@ -162,7 +171,7 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
               <th>名称</th>
               <th>来源</th>
               <th>来源客户端</th>
-              <th>大小</th>
+              <th class="files-end">大小</th>
               <th>备注</th>
               <th>上传时间</th>
               <th>过期</th>
@@ -173,7 +182,7 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
             <tr v-for="file in files" :key="file.fileId" data-field="files.row">
               <td class="files-name" data-label="名称">{{ file.name }}</td>
               <td class="files-dim" data-field="files.source" data-label="来源">
-                {{ sourceLabel(file) }}
+                <span class="files-badge">{{ sourceLabel(file) }}</span>
               </td>
               <td class="files-dim" data-label="来源客户端">{{ clientName(file.clientId) }}</td>
               <td class="files-dim files-num" data-label="大小">{{ formatBytes(file.size) }}</td>
@@ -231,10 +240,12 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
 </template>
 
 <style scoped>
-/* 外壳（App.vue 的 main.page）已提供页面留白时不再叠加一层内边距 */
-.page .page {
-  padding: 0;
+.files-page {
+  display: grid;
+  gap: var(--space-4);
 }
+
+/* ── 刊物页眉：栏目条 + 衬线标题 + 存量 folio ── */
 
 .files-head {
   display: flex;
@@ -242,41 +253,80 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
   justify-content: space-between;
   gap: var(--space-3);
   flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--ed-ink);
 }
 
 .files-head-text {
   display: grid;
-  gap: var(--space-1);
+  gap: 8px;
   min-width: 0;
+}
+
+.files-head-text .page-title,
+.files-head-text .page-sub,
+.files-head-text .ed-eyebrow {
+  margin: 0;
+}
+
+.files-head-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: 2px;
+}
+
+.files-count {
+  color: var(--text-muted);
+  font-size: 12px;
+  letter-spacing: 0.06em;
 }
 
 .files-hint {
   color: var(--accent-text);
 }
 
-/* 目标设备选择条（本轮「发送到客户端」）：与页头保持同一条呼吸间距 */
-.files-target {
+/* ── 投递栏：虚线细框，方角选择器 ── */
+
+.files-dispatch {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) 0;
+  gap: var(--space-2) var(--space-3);
+  padding: 12px 14px;
+  border: 1px dashed var(--ed-rule-strong);
 }
 
-.files-target-label {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+.files-dispatch-label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-style: italic;
+  letter-spacing: 0.04em;
 }
 
-.files-target-select {
+.files-dispatch-select {
   min-height: var(--control-h-sm);
+  min-width: 200px;
   padding: 0 var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
   color: var(--text-primary);
   font-family: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
+}
+
+.files-dispatch-select:focus {
+  border-color: var(--center-signal);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.files-dispatch-note {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 11px;
 }
 
 .files-loading {
@@ -286,19 +336,51 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
   min-height: 200px;
 }
 
+/* ── 空态：虚线账页 ── */
+
 .files-empty {
-  padding: var(--space-7) var(--space-4);
-  text-align: center;
+  display: grid;
+  place-items: center;
+  padding: var(--space-8) var(--space-4);
+  border: 1px dashed var(--ed-rule-strong);
 }
 
 .files-empty-text {
   margin: 0;
+  max-width: var(--ed-measure);
   color: var(--text-secondary);
   font-size: var(--text-sm);
+  line-height: 1.8;
+  text-align: center;
 }
 
-.files-card {
-  padding: var(--space-3);
+/* ── 文件账本：细线账页 + 衬线列头 ── */
+
+.files-ledger {
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  border: 1px solid var(--ed-rule);
+  border-top: 2px solid var(--ed-ink);
+  background: var(--ed-paper-raised);
+}
+
+.files-ledger-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding-bottom: 10px;
+  margin-bottom: var(--space-2);
+  border-bottom: 1px solid var(--ed-rule-strong);
+}
+
+.files-ledger-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .files-scroll {
@@ -306,16 +388,32 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
 }
 
 .files-name {
-  font-weight: var(--weight-medium);
+  min-width: 180px;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 600;
   word-break: break-all;
-  min-width: 160px;
 }
 
 .files-dim {
   color: var(--text-secondary);
 }
 
+.files-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--ed-rule-strong);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
 .files-num {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
   font-variant-numeric: var(--num-tabular);
   white-space: nowrap;
 }
@@ -327,10 +425,12 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
   white-space: nowrap;
 }
 
+/* 过期倒计时：朱砂小字，等宽数字防跳动 */
 .countdown {
   display: block;
-  font-size: var(--text-xs);
+  margin-top: 2px;
   color: var(--accent-text);
+  font-size: 11px;
   font-variant-numeric: var(--num-tabular);
 }
 
@@ -338,7 +438,7 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: var(--space-1);
   white-space: nowrap;
 }
 
@@ -356,11 +456,11 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
   height: var(--control-h-sm);
   padding: 0 var(--space-3);
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-sm);
+  letter-spacing: 0.04em;
   line-height: var(--leading-tight);
   text-decoration: none;
   white-space: nowrap;
@@ -383,11 +483,12 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
 }
 
 .ui-btn--ghost {
-  border-color: var(--border-subtle);
+  border-color: var(--ed-rule);
 }
 
 .ui-btn--ghost:hover:not(:disabled) {
-  background: var(--fill-2);
+  background: var(--center-card-hover);
+  border-color: var(--ed-rule-strong);
 }
 
 .ui-btn--danger {
@@ -397,13 +498,6 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
 .ui-btn--danger:hover:not(:disabled) {
   background: var(--danger-fill);
   color: var(--danger-text);
-}
-
-.ui-card {
-  background: var(--glass-surface);
-  border: 1px solid var(--glass-border-soft);
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
 }
 
 .ui-error {
@@ -419,10 +513,11 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
   width: 20px;
   height: 20px;
   border: 2px solid var(--fill-3);
-  border-top-color: var(--aurora-blue);
-  border-radius: var(--radius-pill);
+  border-top-color: var(--center-signal);
+  border-radius: 50%;
 }
 
+/* 账本列：全局 `#app .ui-table` 只管字级与分隔线，间距 / 对齐在本页补齐 */
 .ui-table {
   width: 100%;
   border-collapse: collapse;
@@ -430,31 +525,32 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
 }
 
 .ui-table th {
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
+  padding: 8px 12px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   text-align: left;
   white-space: nowrap;
 }
 
 .ui-table td {
-  padding: var(--space-3);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 11px 12px;
   vertical-align: middle;
 }
 
-.ui-table tbody tr {
-  transition: background var(--transition-fast);
+.ui-table th:first-child,
+.ui-table td:first-child {
+  padding-left: 0;
 }
 
-.ui-table tbody tr:hover {
-  background: var(--fill-2);
+.ui-table th:last-child,
+.ui-table td:last-child {
+  padding-right: 0;
 }
 
-.ui-table tbody tr:last-child td {
-  border-bottom: 0;
+/* 金额 / 操作列右对齐：表头规则带元素选择器，这里补同权重以上的显式声明 */
+.ui-table th.files-end,
+.ui-table td.files-end {
+  text-align: right;
 }
 
 @media (max-width: 720px) {
@@ -462,20 +558,29 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
     align-items: stretch;
   }
 
+  .files-head-tools {
+    justify-content: space-between;
+  }
+
   .ui-btn {
     min-height: var(--hit-target);
   }
 
-  .files-card {
-    padding: var(--space-2);
+  .files-dispatch {
+    padding: 12px;
   }
 
-  .files-target {
-    flex-wrap: wrap;
-  }
-
-  .files-target-select {
+  .files-dispatch-select {
     flex: 1 1 200px;
+  }
+
+  .files-dispatch-note {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .files-ledger {
+    padding: var(--space-2) var(--space-3);
   }
 }
 </style>

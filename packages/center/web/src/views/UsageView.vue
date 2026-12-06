@@ -3,12 +3,13 @@
  * Center token 用量页（docs/12 §12.3）。
  *
  * 普通用户只拿本人数据；管理员可用筛选查看全站。图表只画语言模型真实返回的 usage。
- * 结构：快捷区间 + 筛选 → 4 张 KPI 卡（区间总计 / 输入 / 输出 / 缓存命中）→ 趋势图 → 最近请求。
+ * 结构：快捷区间 + 筛选 → 4 张 KPI 统计页（区间总计 / 输入 / 输出 / 缓存命中）→ 趋势图 → 最近请求账本。
  *
  * 「最近请求」按 **PAGE_SIZE 一页**走服务端分页（`limit` + `offset`）：区间内可能有几千条，
  * 整表倾倒既长又要把全部明细传一遍；`recentTotal` 由服务器给，页数不在前端猜。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { motion } from 'motion-v'
 import * as echarts from 'echarts/core'
 import { LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
@@ -71,6 +72,12 @@ const quickItems: Array<{ key: QuickRange; label: string }> = [
   { key: '7d', label: '近 7 天' },
   { key: '30d', label: '近 30 天' },
 ]
+
+/** 页头 folio：当前区间的书面自述（纯展示，不参与查询） */
+const rangeLabel = computed(() => {
+  if (from.value === '' && to.value === '') return '全部区间'
+  return `${from.value === '' ? '起始' : from.value} — ${to.value === '' ? '至今' : to.value}`
+})
 
 // ── 数据加载（明细分页） ──
 
@@ -148,6 +155,12 @@ const cacheHitRate = computed(() => {
 
 // ── 图表：主题化配色 / 空态 / 宽度判定 + rAF 节流的 resize ──
 
+/** 动效时长（`prefers-reduced-motion: reduce` 时归零，不做图表补间动画） */
+function chartMotionDuration(full: number): number {
+  if (typeof window.matchMedia !== 'function') return full
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : full
+}
+
 function renderChart(): void {
   if (chartEl.value === null) return
   chart ??= echarts.init(chartEl.value, undefined, { renderer: 'canvas' })
@@ -164,6 +177,9 @@ function renderChart(): void {
   chart.setOption(
     {
       backgroundColor: 'transparent',
+      animationDuration: chartMotionDuration(600),
+      animationDurationUpdate: chartMotionDuration(300),
+      animationEasing: 'cubicOut',
       grid: { left: 52, right: 18, top: 18, bottom: 46 },
       tooltip: {
         trigger: 'axis',
@@ -200,10 +216,10 @@ function renderChart(): void {
           smooth: true,
           showSymbol: false,
           data: daily.map((item) => item.promptTokens),
-          lineStyle: { width: 2, color: signal },
+          lineStyle: { width: 1.5, color: signal },
           itemStyle: { color: signal },
           areaStyle: {
-            opacity: 0.14,
+            opacity: 0.1,
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
               { offset: 0, color: signal },
               { offset: 1, color: 'rgba(0,0,0,0)' },
@@ -216,10 +232,10 @@ function renderChart(): void {
           smooth: true,
           showSymbol: false,
           data: daily.map((item) => item.completionTokens),
-          lineStyle: { width: 2, color: blue },
+          lineStyle: { width: 1.5, color: blue },
           itemStyle: { color: blue },
           areaStyle: {
-            opacity: 0.12,
+            opacity: 0.08,
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
               { offset: 0, color: blue },
               { offset: 1, color: 'rgba(0,0,0,0)' },
@@ -232,7 +248,7 @@ function renderChart(): void {
           smooth: true,
           showSymbol: false,
           data: daily.map((item) => item.cachedTokens),
-          lineStyle: { width: 1.5, type: 'dashed', color: muted },
+          lineStyle: { width: 1, type: 'dashed', color: muted },
           itemStyle: { color: muted },
         },
       ],
@@ -281,9 +297,16 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page usage-page" data-panel="usage-page">
-    <header>
-      <h1 class="page-title">用量</h1>
-      <p class="page-sub">
+    <header class="usage-masthead">
+      <p class="ed-eyebrow">Aurora Center · 统计年鉴</p>
+      <div class="usage-masthead-row">
+        <h1 class="page-title">用量</h1>
+        <p class="usage-folio ed-folio">
+          <span>区间</span>
+          <strong>{{ rangeLabel }}</strong>
+        </p>
+      </div>
+      <p class="page-sub usage-lede">
         {{
           isAdmin
             ? '管理员可查看全站并按设备、模型、用户筛选。'
@@ -308,6 +331,7 @@ onBeforeUnmount(() => {
           {{ item.label }}
         </button>
       </div>
+      <span class="usage-filter-rule" aria-hidden="true" />
       <input
         v-model="from"
         class="ui-input"
@@ -358,42 +382,96 @@ onBeforeUnmount(() => {
       </button>
     </section>
 
-    <section class="usage-cards">
-      <article class="usage-card usage-card--total">
-        <span>区间总计</span>
-        <strong>{{ totalTokens > 0 ? formatTokens(totalTokens) : '—' }}</strong>
-        <small>
+    <section class="usage-cards" aria-label="区间统计">
+      <motion.article
+        class="usage-card usage-card--total"
+        :initial="{ opacity: 1, y: 10 }"
+        :animate="{ opacity: 1, y: 0 }"
+        :while-hover="{ y: -2 }"
+        :transition="{ duration: 0.42, ease: [0.16, 0.84, 0.3, 1] }"
+      >
+        <span class="usage-card-label ed-eyebrow ed-index" data-index="01">区间总计</span>
+        <strong class="usage-card-value ed-folio">{{
+          totalTokens > 0 ? formatTokens(totalTokens) : '—'
+        }}</strong>
+        <small class="usage-card-note">
           {{ totals?.requests.toLocaleString() ?? 0 }} 次请求 · 占终身 {{ shareOfLifetime }}
         </small>
-      </article>
-      <article class="ui-card usage-card">
-        <span>输入</span>
-        <strong>{{ totals ? formatTokens(totals.promptTokens) : '—' }}</strong>
-        <small>占区间 {{ shareOfTotal(totals?.promptTokens ?? 0) }}</small>
-      </article>
-      <article class="ui-card usage-card">
-        <span>输出</span>
-        <strong>{{ totals ? formatTokens(totals.completionTokens) : '—' }}</strong>
-        <small>占区间 {{ shareOfTotal(totals?.completionTokens ?? 0) }}</small>
-      </article>
-      <article class="ui-card usage-card">
-        <span>缓存命中</span>
-        <strong>{{ totals ? formatTokens(totals.cachedTokens) : '—' }}</strong>
-        <small>输入命中 {{ cacheHitRate }}</small>
-      </article>
+      </motion.article>
+      <motion.article
+        class="usage-card"
+        :initial="{ opacity: 1, y: 10 }"
+        :animate="{ opacity: 1, y: 0 }"
+        :while-hover="{ y: -2 }"
+        :transition="{ duration: 0.42, delay: 0.05, ease: [0.16, 0.84, 0.3, 1] }"
+      >
+        <span class="usage-card-label ed-eyebrow ed-index" data-index="02">输入</span>
+        <strong class="usage-card-value ed-folio">{{
+          totals ? formatTokens(totals.promptTokens) : '—'
+        }}</strong>
+        <small class="usage-card-note">占区间 {{ shareOfTotal(totals?.promptTokens ?? 0) }}</small>
+      </motion.article>
+      <motion.article
+        class="usage-card"
+        :initial="{ opacity: 1, y: 10 }"
+        :animate="{ opacity: 1, y: 0 }"
+        :while-hover="{ y: -2 }"
+        :transition="{ duration: 0.42, delay: 0.1, ease: [0.16, 0.84, 0.3, 1] }"
+      >
+        <span class="usage-card-label ed-eyebrow ed-index" data-index="03">输出</span>
+        <strong class="usage-card-value ed-folio">{{
+          totals ? formatTokens(totals.completionTokens) : '—'
+        }}</strong>
+        <small class="usage-card-note">
+          占区间 {{ shareOfTotal(totals?.completionTokens ?? 0) }}
+        </small>
+      </motion.article>
+      <motion.article
+        class="usage-card"
+        :initial="{ opacity: 1, y: 10 }"
+        :animate="{ opacity: 1, y: 0 }"
+        :while-hover="{ y: -2 }"
+        :transition="{ duration: 0.42, delay: 0.15, ease: [0.16, 0.84, 0.3, 1] }"
+      >
+        <span class="usage-card-label ed-eyebrow ed-index" data-index="04">缓存命中</span>
+        <strong class="usage-card-value ed-folio">{{
+          totals ? formatTokens(totals.cachedTokens) : '—'
+        }}</strong>
+        <small class="usage-card-note">输入命中 {{ cacheHitRate }}</small>
+      </motion.article>
     </section>
 
-    <section class="ui-card usage-chart-card">
-      <div ref="chartEl" class="usage-chart" data-field="usage.chart" />
-      <p v-if="!loading && (data?.daily.length ?? 0) === 0" class="usage-chart-empty">
-        区间内还没有模型调用记录
-      </p>
-    </section>
+    <motion.section
+      class="usage-panel usage-chart-card"
+      :initial="{ opacity: 1, y: 10 }"
+      :animate="{ opacity: 1, y: 0 }"
+      :transition="{ duration: 0.42, delay: 0.18, ease: [0.16, 0.84, 0.3, 1] }"
+    >
+      <header class="usage-panel-head">
+        <h2 class="usage-panel-title">模型调用趋势</h2>
+        <span class="ed-eyebrow">Daily tokens</span>
+      </header>
+      <div class="usage-chart-body">
+        <div ref="chartEl" class="usage-chart" data-field="usage.chart" />
+        <p v-if="!loading && (data?.daily.length ?? 0) === 0" class="usage-chart-empty">
+          区间内还没有模型调用记录
+        </p>
+      </div>
+    </motion.section>
 
-    <section class="ui-card usage-table-card">
+    <motion.section
+      class="usage-panel usage-table-card"
+      :initial="{ opacity: 1, y: 10 }"
+      :animate="{ opacity: 1, y: 0 }"
+      :transition="{ duration: 0.42, delay: 0.24, ease: [0.16, 0.84, 0.3, 1] }"
+    >
       <header class="usage-table-head">
-        <h2>最近请求</h2>
-        <span v-if="recentTotal > 0" class="usage-table-total" data-field="usage.recent-total">
+        <h2 class="usage-panel-title">最近请求</h2>
+        <span
+          v-if="recentTotal > 0"
+          class="usage-table-total ed-folio"
+          data-field="usage.recent-total"
+        >
           共 {{ recentTotal.toLocaleString() }} 条
         </span>
       </header>
@@ -414,17 +492,17 @@ onBeforeUnmount(() => {
             </thead>
             <tbody>
               <tr v-for="entry in data?.recent ?? []" :key="entry.id" data-field="usage.recent-row">
-                <td data-label="时间">{{ formatTime(entry.at) }}</td>
+                <td class="usage-when" data-label="时间">{{ formatTime(entry.at) }}</td>
                 <td v-if="isAdmin" data-label="用户">{{ entry.username }}</td>
                 <td data-label="设备">{{ clientName(entry.clientId) }}</td>
-                <td class="mono" data-label="模型">{{ entry.model }}</td>
+                <td class="usage-model" data-label="模型">{{ entry.model }}</td>
                 <td class="usage-end" data-label="输入">
                   {{ entry.promptTokens.toLocaleString() }}
                 </td>
                 <td class="usage-end" data-label="输出">
                   {{ entry.completionTokens.toLocaleString() }}
                 </td>
-                <td class="usage-end" data-label="合计">
+                <td class="usage-end usage-total" data-label="合计">
                   {{ entry.totalTokens.toLocaleString() }}
                 </td>
               </tr>
@@ -474,47 +552,102 @@ onBeforeUnmount(() => {
           </button>
         </nav>
       </template>
-    </section>
+    </motion.section>
   </section>
 </template>
 
 <style scoped>
 .usage-page {
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
 
-/* ── 筛选区：快捷 chips + 日期区间 + 条件筛选，窄屏换行成组 ── */
+/* ── 刊物页眉：栏目条 + 衬线标题 + 区间 folio ── */
+
+.usage-masthead {
+  display: grid;
+  gap: 10px;
+}
+
+.usage-masthead .ed-eyebrow {
+  margin: 0;
+}
+
+.usage-masthead-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding-bottom: 14px;
+  border-bottom: 2px solid var(--ed-ink);
+}
+
+.usage-masthead-row .page-title {
+  margin: 0;
+}
+
+.usage-folio {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+}
+
+.usage-folio strong {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+}
+
+.usage-lede {
+  margin: 0;
+}
+
+/* ── 筛选区：章内小节，chips 走细底线标签，分隔线与条件区同列 ── */
 
 .usage-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--ed-rule);
 }
 
 .usage-quick {
   display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--fill-1);
+  gap: 16px;
 }
 
 .usage-quick-chip {
-  min-height: 26px;
-  padding: 0 var(--space-3);
-  border: none;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-secondary);
+  position: relative;
+  min-height: 28px;
+  padding: 0 1px 6px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text-muted);
   font: inherit;
   font-size: var(--text-xs);
+  letter-spacing: 0.08em;
   cursor: pointer;
-  transition:
-    background var(--transition-fast),
-    color var(--transition-fast);
+  transition: color var(--transition-fast);
+}
+
+.usage-quick-chip::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: transparent;
+  transition: background var(--transition-fast);
 }
 
 .usage-quick-chip:hover {
@@ -522,9 +655,18 @@ onBeforeUnmount(() => {
 }
 
 .usage-quick-chip.active {
-  background: var(--center-active);
-  color: var(--center-signal);
-  font-weight: var(--weight-medium);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.usage-quick-chip.active::after {
+  background: var(--center-signal);
+}
+
+.usage-filter-rule {
+  width: 1px;
+  height: 18px;
+  background: var(--ed-rule-strong);
 }
 
 .usage-filters .ui-input {
@@ -538,74 +680,100 @@ onBeforeUnmount(() => {
   margin: 0 -4px;
 }
 
-/* ── KPI 卡：主卡占双列，其余三张等宽 ── */
+/* ── KPI 统计页：四栏等宽，细线分隔，衬线大数字 ── */
 
 .usage-cards {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 2px solid var(--ed-ink);
+  border-bottom: 1px solid var(--ed-rule-strong);
 }
 
 .usage-card {
   display: grid;
-  gap: var(--space-1);
-  align-content: center;
-  padding: var(--space-4);
+  gap: 8px;
+  align-content: start;
+  padding: 18px 20px 20px;
+  border-left: 1px solid var(--ed-rule);
 }
 
-/*
- * 主卡不挂 .ui-card：全局 `#app .ui-card` 是 ID 选择器，会压过 scoped 背景，
- * 主卡的强调底色（青绿渐变 + 玻璃描边）只能自己完整声明。
- */
-.usage-card--total {
-  grid-column: span 3;
-  border: 1px solid var(--glass-border-soft);
-  border-radius: var(--radius-md);
-  background:
-    linear-gradient(
-      135deg,
-      color-mix(in srgb, var(--center-signal) 10%, transparent),
-      transparent 55%
-    ),
-    var(--center-card);
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
+.usage-card:first-child {
+  border-left: 0;
+  padding-left: 0;
 }
 
-.usage-card--total strong {
-  font-size: 32px;
+.usage-card:last-child {
+  padding-right: 0;
 }
 
-.usage-card span,
-.usage-card small {
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-}
-
-.usage-card small {
-  font-size: var(--text-xs);
+.usage-card-label {
   color: var(--text-muted);
 }
 
-.usage-card strong {
-  font-variant-numeric: var(--num-tabular);
-  font-size: var(--text-2xl);
+.usage-card-value {
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: clamp(30px, 3.2vw, 44px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
+  line-height: 1;
 }
 
-/* ── 图表与表格 ── */
+.usage-card--total .usage-card-value {
+  color: var(--center-signal);
+}
 
-.usage-chart-card,
-.usage-table-card {
+.usage-card-note {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+/* ── 面板：细线账页 ── */
+
+.usage-panel {
   padding: var(--space-4);
+  border: 1px solid var(--ed-rule);
+  background: var(--ed-paper-raised);
 }
 
-.usage-chart-card {
+.usage-panel-head,
+.usage-table-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding-bottom: 10px;
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--ed-rule-strong);
+}
+
+.usage-panel-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.usage-table-total {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+}
+
+/* ── 折线图 ── */
+
+.usage-chart-body {
   position: relative;
 }
 
 .usage-chart {
   width: 100%;
-  height: 340px;
+  height: 330px;
 }
 
 .usage-chart-empty {
@@ -619,52 +787,67 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.usage-table-card header {
-  margin-bottom: var(--space-3);
+/* ── 最近请求账本 ── */
+
+.usage-table-card table {
+  width: 100%;
 }
 
-.usage-table-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
+.usage-table-card th {
+  padding: 8px 12px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-align: left;
+  white-space: nowrap;
 }
 
-.usage-table-total {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-  font-variant-numeric: var(--num-tabular);
+.usage-table-card th:first-child,
+.usage-table-card td:first-child {
+  padding-left: 0;
 }
 
-/* 分页条：翻页是次要动作，按钮走 ghost；页码用等宽数字避免跳动 */
-.usage-pager {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
+.usage-table-card th:last-child,
+.usage-table-card td:last-child {
+  padding-right: 0;
 }
 
-.usage-pager-label {
-  min-width: 92px;
+.usage-table-card td {
+  padding: 10px 12px;
+  vertical-align: baseline;
+}
+
+/* 数字列右对齐：表头规则带元素选择器，这里补同权重以上的显式声明 */
+.usage-table-card th.usage-end,
+.usage-table-card td.usage-end {
+  text-align: right;
+}
+
+.usage-when {
   color: var(--text-secondary);
-  font-size: var(--text-xs);
   font-variant-numeric: var(--num-tabular);
-  text-align: center;
+  white-space: nowrap;
 }
 
-.usage-table-card h2 {
-  margin: 0;
-  font-size: var(--text-lg);
+.usage-model {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.usage-total {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.usage-end {
+  text-align: right;
+  font-variant-numeric: var(--num-tabular);
+  white-space: nowrap;
 }
 
 .usage-table-empty {
   margin: 0;
-  padding: var(--space-5) 0;
+  padding: var(--space-6) 0;
   color: var(--text-muted);
   font-size: var(--text-sm);
   text-align: center;
@@ -674,9 +857,25 @@ onBeforeUnmount(() => {
   overflow-x: auto;
 }
 
-.usage-end {
-  text-align: right;
+/* 分页条：细线之上、方角按钮、衬线页码 */
+.usage-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--ed-rule-strong);
+}
+
+.usage-pager-label {
+  min-width: 96px;
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 12px;
   font-variant-numeric: var(--num-tabular);
+  text-align: center;
 }
 
 /*
@@ -697,6 +896,7 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-sm);
+  letter-spacing: 0.04em;
   line-height: var(--leading-tight);
   white-space: nowrap;
   cursor: pointer;
@@ -727,19 +927,20 @@ onBeforeUnmount(() => {
 }
 
 .ui-btn--ghost {
-  border-color: var(--border-subtle);
+  border-color: var(--ed-rule);
 }
 
 .ui-btn--ghost:hover:not(:disabled) {
-  background: var(--fill-2);
+  background: var(--center-card-hover);
+  border-color: var(--ed-rule-strong);
 }
 
 .ui-input {
   height: var(--control-h-sm);
   min-width: 0;
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-subtle);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  background: transparent;
   color: var(--text-primary);
   font: inherit;
   font-size: var(--text-sm);
@@ -755,7 +956,7 @@ onBeforeUnmount(() => {
 }
 
 .ui-input:focus {
-  border-color: var(--aurora-blue);
+  border-color: var(--center-signal);
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
@@ -772,13 +973,26 @@ select.ui-input {
   font-size: var(--text-sm);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1080px) {
   .usage-cards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .usage-card--total {
-    grid-column: span 3;
+  .usage-card {
+    border-top: 1px solid var(--ed-rule);
+  }
+
+  .usage-card:nth-child(-n + 2) {
+    border-top: 0;
+  }
+
+  .usage-card:nth-child(odd) {
+    border-left: 0;
+    padding-left: 0;
+  }
+
+  .usage-card:nth-child(2n) {
+    padding-right: 0;
   }
 }
 
@@ -799,37 +1013,54 @@ select.ui-input {
     flex: 1 1 100%;
   }
 
+  .usage-filter-rule {
+    display: none;
+  }
+
   .usage-filters .ui-btn {
     flex: 1 1 100%;
     min-height: var(--hit-target);
   }
 
+  /* KPI 单列：标签 / 数字 / 注释压成一行账目 */
   .usage-cards {
     grid-template-columns: 1fr;
   }
 
-  .usage-card--total {
-    grid-column: auto;
-  }
-
   .usage-card {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
+    gap: var(--space-1) var(--space-3);
+    padding: 12px 0;
+    border-left: 0;
+    border-top: 1px solid var(--ed-rule);
   }
 
-  .usage-card strong {
-    font-size: var(--text-xl);
+  /* 两栏档留下的「第 2 张去顶线」在单列里要还原 */
+  .usage-card:nth-child(-n + 2) {
+    border-top: 1px solid var(--ed-rule);
+  }
+
+  .usage-card:first-child {
+    border-top: 0;
+  }
+
+  .usage-card-value {
+    font-size: 26px;
+  }
+
+  .usage-card-note {
+    flex: 1 1 100%;
+    order: 3;
   }
 
   .usage-chart {
     height: 260px;
   }
 
-  .usage-table-card,
-  .usage-chart-card {
+  .usage-panel {
     padding: var(--space-3);
   }
 
