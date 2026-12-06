@@ -96,5 +96,7 @@ function pick(mode: PermissionMode): void {
 /* 完全权限：放宽闸门的那一档用警示色常驻（与桌面端同一语义） */
 .caution .menu-item-label {
   color: var(--warning-text);
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 </style>

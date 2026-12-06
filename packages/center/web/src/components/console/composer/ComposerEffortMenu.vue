@@ -66,3 +66,12 @@ function pick(level: ReasoningEffort): void {
     <p class="menu-note">思考等级对客户端全局生效（与右栏「模型」页签同一份值）。</p>
   </ComposerMenu>
 </template>
+
+<style scoped>
+/* 等级名当小标题排（衬线），下面的说明退回小字 */
+.menu-item-label {
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+</style>

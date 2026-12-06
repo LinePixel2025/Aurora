@@ -579,7 +579,8 @@ function toolValue(path: string): boolean | undefined {
   align-items: baseline;
   gap: var(--space-2);
   min-width: 0;
-  padding: 0 var(--space-2);
+  padding: 0 var(--space-2) var(--space-1);
+  border-bottom: 1px solid var(--ed-rule);
 }
 
 .panel-title {
@@ -587,14 +588,19 @@ function toolValue(path: string): boolean | undefined {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .panel-sub {
   flex: 0 0 auto;
-  font-size: var(--text-xs);
   color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
 }
 
 /*
@@ -606,10 +612,12 @@ function toolValue(path: string): boolean | undefined {
   flex: 0 0 auto;
   margin-left: auto;
   min-height: var(--control-h-sm);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-pill);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
   color: var(--text-secondary);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
 }
 
 .ghost:disabled {
@@ -617,33 +625,39 @@ function toolValue(path: string): boolean | undefined {
   cursor: default;
 }
 
+/* 页签做成「细线下标」：去掉胶囊底，选中项由朱砂细线标出 */
 .tabs {
   display: flex;
-  gap: var(--space-1);
-  padding: 2px;
-  border-radius: var(--radius-pill);
-  background: var(--fill-1);
+  gap: var(--space-3);
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--ed-rule);
+  background: transparent;
 }
 
 .tab {
   flex: 1;
   min-height: var(--control-h-xs);
-  border-radius: var(--radius-pill);
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
+  border-radius: 0;
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
   transition: color var(--transition-fast);
 }
 
 .tab.hover-fill.open {
-  background: var(--fill-3);
+  background: transparent;
+  box-shadow: inset 0 -2px 0 var(--ed-accent);
   color: var(--text-primary);
-  font-weight: var(--weight-medium);
+  font-weight: 600;
 }
 
 .panel-error {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-xs);
+  border: 1px solid var(--danger-border);
+  border-left: 2px solid var(--status-error);
+  border-radius: 2px;
   background: var(--error-fill);
   color: var(--error-text);
   font-size: var(--text-xs);
@@ -684,13 +698,15 @@ function toolValue(path: string): boolean | undefined {
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  border-left: 2px solid transparent;
+  border-radius: 2px;
+  background: var(--ed-paper);
 }
 
 .row.active {
-  border-color: color-mix(in srgb, var(--aurora-blue) 40%, transparent);
+  border-left-color: var(--ed-accent);
+  background: var(--ed-paper-raised);
 }
 
 .row-main {
@@ -706,16 +722,19 @@ function toolValue(path: string): boolean | undefined {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .row-meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-xs);
+  font-size: 10px;
   color: var(--text-muted);
+  letter-spacing: 0.04em;
   font-variant-numeric: var(--num-tabular);
 }
 
@@ -734,11 +753,12 @@ function toolValue(path: string): boolean | undefined {
 
 .mini {
   min-height: var(--hit-target);
-  padding: 0 var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
   color: var(--text-secondary);
   font-size: var(--text-xs);
+  letter-spacing: 0.04em;
 }
 
 .mini:disabled {
@@ -757,7 +777,7 @@ function toolValue(path: string): boolean | undefined {
 }
 
 .switch input {
-  accent-color: var(--aurora-blue);
+  accent-color: var(--ed-accent);
   width: 16px;
   height: 16px;
 }
@@ -771,15 +791,15 @@ function toolValue(path: string): boolean | undefined {
   min-height: var(--control-h-sm);
   max-width: 200px;
   padding: 0 var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xs);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
   color: var(--text-primary);
   font-size: var(--text-xs);
 }
 
 .select option {
-  background: var(--bg-raised);
+  background: var(--ed-paper-raised);
   color: var(--text-primary);
 }
 
@@ -800,7 +820,9 @@ function toolValue(path: string): boolean | undefined {
   flex: 0 0 auto;
   width: 64px;
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
 }
 
 .field .select {
@@ -817,8 +839,12 @@ function toolValue(path: string): boolean | undefined {
 }
 
 .block-label {
-  font-size: var(--text-xs);
   color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--ed-rule);
 }
 
 .mode-row {
@@ -830,23 +856,24 @@ function toolValue(path: string): boolean | undefined {
 .mode-btn {
   min-height: var(--hit-target);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
   color: var(--text-secondary);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
   transition:
     background-color var(--transition-fast),
     color var(--transition-fast);
 }
 
 .mode-btn:hover {
-  background: var(--fill-2);
+  background: color-mix(in srgb, var(--ed-ink) 4%, transparent);
 }
 
 .mode-btn.on {
-  background: color-mix(in srgb, var(--aurora-blue) 16%, transparent);
+  border-color: var(--ed-accent);
+  background: transparent;
   color: var(--accent-text);
-  border-color: transparent;
 }
 
 .mode-btn:disabled {

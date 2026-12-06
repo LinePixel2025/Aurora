@@ -147,6 +147,10 @@ defineExpose({ open })
 </template>
 
 <style scoped>
+/*
+ * 思考块 = 稿件页边上的「旁注」：抬头是一行小号斜体，正文压窄、浅墨，
+ * 与正文形成主从（正文正常墨色，旁注退一档）。
+ */
 .thinking {
   position: relative;
   padding-left: 20px;
@@ -162,7 +166,7 @@ defineExpose({ open })
   height: 7px;
   border-radius: 50%;
   background: var(--text-muted);
-  box-shadow: 0 0 0 3px var(--bg-base);
+  box-shadow: 0 0 0 3px var(--ed-paper);
   transition: background var(--transition-fast);
 }
 
@@ -178,7 +182,7 @@ defineExpose({ open })
   min-height: 28px;
   padding: 4px var(--space-2) 4px 2px;
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: 2px;
   background: transparent;
   color: var(--text-muted);
   font-size: var(--text-sm);
@@ -190,7 +194,7 @@ defineExpose({ open })
 }
 
 .thinking-head:hover {
-  background: var(--fill-1);
+  background: color-mix(in srgb, var(--ed-ink) 4%, transparent);
   color: var(--text-secondary);
 }
 
@@ -209,7 +213,7 @@ defineExpose({ open })
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--accent-text) 32%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ed-accent) 32%, transparent);
 }
 
 .think-orbit::after {
@@ -221,18 +225,23 @@ defineExpose({ open })
   height: 3px;
   margin-left: -1.5px;
   border-radius: 50%;
-  background: var(--accent-text);
+  background: var(--ed-accent);
 }
 
 .thinking-label {
   flex: 0 0 auto;
-  font-size: var(--text-xs);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-style: italic;
+  letter-spacing: 0.02em;
 }
 
 .thinking-elapsed {
   flex: 0 0 auto;
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
   font-variant-numeric: var(--num-tabular);
 }
 
@@ -246,9 +255,12 @@ defineExpose({ open })
   transition: transform var(--transition-base);
 }
 
+/* 旁注正文：左侧一条细引线，字距略收、颜色退一档 */
 .thinking-body {
   position: relative;
-  padding: 2px 0 var(--space-1);
+  margin: 2px 0 var(--space-1) 2px;
+  padding: 2px 0 var(--space-1) var(--space-3);
+  border-left: 1px solid var(--ed-rule);
 }
 
 .thinking-text {
@@ -256,14 +268,15 @@ defineExpose({ open })
   max-height: 220px;
   overflow-y: auto;
   color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: var(--leading-relaxed);
+  font-family: var(--font-display);
+  font-size: 13px;
+  line-height: 1.85;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .thinking-caret {
-  color: var(--accent-text);
+  color: var(--ed-accent);
 }
 
 @media (max-width: 720px) {

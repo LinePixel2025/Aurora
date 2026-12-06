@@ -112,3 +112,12 @@ function pick(option: ModelOption): void {
     <p class="menu-note">只改本会话的模型，客户端全局默认不变。</p>
   </ComposerMenu>
 </template>
+
+<style scoped>
+/* 具体模型名按标识符排（等宽），「跟随全局」那句仍走正文体 */
+.menu-item[data-provider-id] .menu-item-label {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.01em;
+}
+</style>

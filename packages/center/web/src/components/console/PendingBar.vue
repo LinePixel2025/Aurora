@@ -10,6 +10,7 @@
  * 会话视图内的卡与本栏共用同一份 state，先到先得 —— 任意一处结算，另一处随 state 消失。
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { AnimatePresence, motion } from 'motion-v'
 import { askCardOf, expireAsk, expireConfirm, sessionKey, state } from '../../state'
 import { remainingMs } from '../../lib/format'
 import AskCard from './AskCard.vue'
@@ -73,13 +74,22 @@ const sourceNames = computed(() =>
 
 <template>
   <!--
-    淡入淡出（本轮）：待办栏是「有人在等你」的信号，硬切出来会让人怀疑是不是自己点错了；
-    `fade` 预设来自共享 theme.css（时长走令牌，`prefers-reduced-motion` 一并降级）。
+    淡入淡出：待办栏是「有人在等你」的信号，硬切出来会让人怀疑是不是自己点错了。
+    进出场只动 opacity / 位移（125ms），离场时长压得比探针等待窗口短得多。
   -->
-  <Transition name="fade">
-    <section v-if="total > 0" class="pending-bar" data-panel="pending-bar">
+  <AnimatePresence>
+    <motion.section
+      v-if="total > 0"
+      class="pending-bar"
+      :initial="{ opacity: 1, y: -4 }"
+      :animate="{ opacity: 1, y: 0 }"
+      :exit="{ opacity: 0, y: -4 }"
+      :transition="{ duration: 0.18, ease: [0.16, 0.84, 0.3, 1] }"
+      data-panel="pending-bar"
+    >
       <header class="bar-head">
-        <strong>待处理（{{ total }}）</strong>
+        <span class="bar-mark" aria-hidden="true" />
+        <strong class="bar-title">待处理（{{ total }}）</strong>
         <span class="bar-sub">确认与提问 · 与客户端上的卡片先到先得 · 超时按各自语义收尾</span>
         <span class="grow" />
         <span v-if="sourceNames !== ''" class="bar-src">来源 {{ sourceNames }}</span>
@@ -104,8 +114,8 @@ const sourceNames = computed(() =>
           @resolved="sweepExpired()"
         />
       </div>
-    </section>
-  </Transition>
+    </motion.section>
+  </AnimatePresence>
 </template>
 
 <style scoped>
@@ -114,9 +124,11 @@ const sourceNames = computed(() =>
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid color-mix(in srgb, var(--status-unread) 40%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--status-unread) 8%, var(--bg-base));
+  /* 栏本身是「有人在等」的抬头：纸面 + 一道朱砂左缘，卡片在里面各自安静地排 */
+  border: 1px solid var(--ed-rule);
+  border-left: 2px solid var(--ed-accent);
+  border-radius: 2px;
+  background: var(--ed-paper);
 }
 
 .bar-head {
@@ -124,8 +136,25 @@ const sourceNames = computed(() =>
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--ed-rule);
   color: var(--text-primary);
-  font-size: var(--text-sm);
+}
+
+.bar-mark {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ed-accent);
+}
+
+.bar-title {
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .bar-sub {
@@ -151,7 +180,10 @@ const sourceNames = computed(() =>
 
 .bar-src {
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
 @media (max-width: 720px) {

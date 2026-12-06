@@ -110,10 +110,14 @@ function toggle(): void {
 </template>
 
 <style scoped>
+/*
+ * 工具行 = 正文里的「引文脚注」：行首状态点是脚注序号，工具名是引文首词，
+ * 耗时与摘要是右侧的夹注；展开体是脚注正文（细线框、纸面浅底）。
+ */
 .tool-card {
   position: relative;
   padding-left: 20px;
-  border-radius: var(--radius-xs);
+  border-radius: 2px;
 }
 
 /* 节点圆点：骑在轨迹容器的竖脊上（7px，中心对齐竖脊的 7.5px） */
@@ -126,7 +130,7 @@ function toggle(): void {
   height: 7px;
   border-radius: 50%;
   background: var(--text-muted);
-  box-shadow: 0 0 0 3px var(--bg-base);
+  box-shadow: 0 0 0 3px var(--ed-paper);
   transition: background var(--transition-fast);
 }
 
@@ -151,7 +155,7 @@ function toggle(): void {
   min-height: 28px;
   padding: 4px var(--space-2) 4px 2px;
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: 2px;
   background: transparent;
   color: var(--text-secondary);
   font-size: var(--text-sm);
@@ -164,7 +168,7 @@ function toggle(): void {
 }
 
 .tool-head:hover {
-  background: var(--fill-1);
+  background: color-mix(in srgb, var(--ed-ink) 4%, transparent);
   color: var(--text-primary);
 }
 
@@ -172,7 +176,7 @@ function toggle(): void {
   color: var(--text-primary);
 }
 
-/* 运行中：整行一条横向扫光（全场仅此一处 + 轨迹胶囊下缘那条） */
+/* 运行中：整行一条横向扫光（全场仅此一处 + 轨迹摘要行下缘那条） */
 .tool-head.shimmer::after {
   content: '';
   position: absolute;
@@ -181,7 +185,7 @@ function toggle(): void {
   background: linear-gradient(
     90deg,
     transparent,
-    color-mix(in srgb, var(--aurora-blue) 9%, transparent),
+    color-mix(in srgb, var(--ed-accent) 10%, transparent),
     transparent
   );
   animation: aurora-shimmer var(--dur-pulse) var(--ease-standard) infinite;
@@ -227,7 +231,7 @@ function toggle(): void {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  border: 1px solid var(--aurora-blue);
+  border: 1px solid var(--ed-accent);
   animation: pulse-ring var(--dur-pulse) var(--ease-standard) infinite;
   pointer-events: none;
 }
@@ -249,6 +253,7 @@ function toggle(): void {
   color: var(--text-secondary);
 }
 
+/* 引文首词：衬线正体，与正文同族；参数退 mono 小字（引文页码） */
 .tool-title,
 .tool-name {
   flex: 0 0 auto;
@@ -258,16 +263,24 @@ function toggle(): void {
   white-space: nowrap;
 }
 
+.tool-title {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+}
+
 .tool-name {
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
 }
 
 /* 关键参数：留在行首但压成 mono 小字，一眼能分清「读了哪个文件 / 跑了什么命令」 */
 .tool-object {
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
 }
 
 .tool-summary {
@@ -294,7 +307,9 @@ function toggle(): void {
 .tool-time {
   flex: 0 0 auto;
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
   font-variant-numeric: var(--num-tabular);
 }
 
@@ -332,21 +347,27 @@ function toggle(): void {
   }
 }
 
-/* 折叠动画要的是裁剪，不是让内容重新排版：展开体里的滚动容器不许被 flex 压缩 */
+/* 折叠动画要的是裁剪，不是让内容重新排版：展开体里的滚动容器不许被 flex 压缩。
+   外框用 inset 阴影画细线而不用 border：border 会让 scrollHeight 多出 2px，
+   实测高度（--collapse-h）会被算大，收尾时露出缝。 */
 .tool-body {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   margin: 2px 0 var(--space-1) 2px;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
+  box-shadow: inset 0 0 0 1px var(--ed-rule);
 }
 
 .body-label {
   margin: 0;
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
 }
 
 .tool-args {

@@ -7,6 +7,7 @@
  * 入参摘要按两行截断展示（不堆全量 JSON，也不给「查看全部」的入口）。
  */
 import { computed, ref } from 'vue'
+import { motion } from 'motion-v'
 import type { ConfirmEntry } from '../../state'
 import { resolveConfirm } from '../../state'
 import { ShieldAlert } from '@aurora/shared/browser'
@@ -49,16 +50,22 @@ async function decide(approved: boolean): Promise<void> {
 </script>
 
 <template>
-  <article
-    class="confirm-card glass-panel"
+  <motion.article
+    class="confirm-card"
     :class="{ urgent, expired }"
+    :initial="{ opacity: 1, y: 5 }"
+    :animate="{ opacity: 1, y: 0 }"
+    :transition="{ duration: 0.24, ease: [0.16, 0.84, 0.3, 1] }"
     data-field="chat.confirm-card"
   >
     <header class="head">
       <span class="mark" aria-hidden="true">
-        <ShieldAlert :size="14" :stroke-width="1.7" />
+        <ShieldAlert :size="12" :stroke-width="1.7" />
       </span>
-      <strong class="title">敏感工具执行前需确认</strong>
+      <span class="head-text">
+        <span class="kind">校样</span>
+        <strong class="title">敏感工具执行前需确认</strong>
+      </span>
       <span class="badge">会话 {{ entry.sessionId }}</span>
       <span class="grow" />
       <span v-if="expired" class="countdown expired">已过期</span>
@@ -94,7 +101,7 @@ async function decide(approved: boolean): Promise<void> {
         {{ busy ? '处理中…' : '允许一次' }}
       </button>
     </footer>
-  </article>
+  </motion.article>
 </template>
 
 <style scoped>
@@ -103,15 +110,15 @@ async function decide(approved: boolean): Promise<void> {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--danger-border);
-  border-radius: var(--radius-md);
-  background: var(--glass-panel);
-  box-shadow: var(--shadow-2);
-  animation: aurora-pop-in var(--dur-base) var(--ease-spring) both;
+  /* 校样批注：纸面 + 警示色左缘（生效中），过期后整卡淡出 */
+  border: 1px solid var(--ed-rule);
+  border-left: 2px solid var(--danger-border);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
 }
 
 .confirm-card.urgent {
-  border-color: color-mix(in srgb, var(--status-error) 60%, transparent);
+  border-left-color: var(--status-error);
 }
 
 .confirm-card.expired {
@@ -120,23 +127,61 @@ async function decide(approved: boolean): Promise<void> {
 
 .head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-2);
+  min-width: 0;
 }
 
 .mark {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-xs);
-  background: var(--danger-fill);
+  flex: 0 0 auto;
+  width: 19px;
+  height: 19px;
+  border: 1px solid var(--danger-border);
+  border-radius: 2px;
   color: var(--danger-text);
 }
 
+.head-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.kind {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
 .title {
-  font-size: var(--text-base);
-  font-weight: var(--weight-medium);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.badge {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 16px;
 }
 
 .grow {
@@ -144,9 +189,12 @@ async function decide(approved: boolean): Promise<void> {
 }
 
 .countdown {
+  flex: 0 0 auto;
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-family: var(--font-display);
+  font-size: 11.5px;
   font-variant-numeric: var(--num-tabular);
+  letter-spacing: 0.02em;
 }
 
 .countdown.urgent,
@@ -158,7 +206,7 @@ async function decide(approved: boolean): Promise<void> {
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  line-height: var(--leading-relaxed);
+  line-height: 1.7;
 }
 
 .mono {
@@ -172,8 +220,10 @@ async function decide(approved: boolean): Promise<void> {
   max-height: 160px;
   overflow: auto;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  border-left: 2px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: var(--ed-paper);
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -186,51 +236,57 @@ async function decide(approved: boolean): Promise<void> {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--ed-rule);
 }
 
 .hint {
   color: var(--text-muted);
   font-size: var(--text-xs);
+  letter-spacing: 0.01em;
 }
 
 .btn-primary,
 .btn-danger {
   min-height: var(--control-h-sm);
   padding: 0 var(--space-3);
-  border-radius: var(--radius-pill);
+  border-radius: 2px;
   font-size: var(--text-sm);
+  letter-spacing: 0.04em;
   cursor: pointer;
   transition:
     background var(--transition-fast),
-    color var(--transition-fast),
-    filter var(--transition-fast);
+    border-color var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .btn-primary {
-  border: none;
-  background: var(--aurora-blue);
+  border: 1px solid var(--ed-accent);
+  background: var(--ed-accent);
   color: var(--on-accent);
   font-weight: var(--weight-medium);
 }
 
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.08);
+  border-color: var(--ed-accent-hover);
+  background: var(--ed-accent-hover);
 }
 
 .btn-danger {
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--ed-rule-strong);
   background: transparent;
   color: var(--text-secondary);
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: var(--danger-fill);
+  border-color: var(--danger-border);
+  background: transparent;
   color: var(--danger-text);
 }
 
 .btn-primary:disabled,
 .btn-danger:disabled {
-  opacity: 0.55;
+  opacity: 0.45;
   cursor: default;
 }
 

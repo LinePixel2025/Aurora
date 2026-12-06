@@ -14,6 +14,7 @@
  * - 与客户端上的本地卡**先到先得**：提交后由服务器的 `{ settled }` 回执决定结果。
  */
 import { computed, ref } from 'vue'
+import { motion } from 'motion-v'
 import type { AskCardItem } from '../../state'
 import { resolveAsk } from '../../state'
 import { Check, MessageSquare } from '@aurora/shared/browser'
@@ -142,16 +143,22 @@ async function submit(skipped = false): Promise<void> {
 </script>
 
 <template>
-  <article
-    class="ask-card glass-panel"
+  <motion.article
+    class="ask-card"
     :class="{ urgent, expired, settled: readonly }"
+    :initial="{ opacity: 1, y: 5 }"
+    :animate="{ opacity: 1, y: 0 }"
+    :transition="{ duration: 0.24, ease: [0.16, 0.84, 0.3, 1] }"
     data-field="chat.ask-user-card"
   >
     <header class="head">
       <span class="mark" aria-hidden="true">
-        <MessageSquare :size="14" :stroke-width="1.7" />
+        <MessageSquare :size="12" :stroke-width="1.7" />
       </span>
-      <strong class="title">{{ ask.header ?? '需要你确认' }}</strong>
+      <span class="head-text">
+        <span class="kind">提问</span>
+        <strong class="title">{{ ask.header ?? '需要你确认' }}</strong>
+      </span>
       <span class="grow" />
       <span v-if="readonly" class="countdown settled-label" data-field="chat.ask-settled">
         {{ settledLabel }}
@@ -257,7 +264,7 @@ async function submit(skipped = false): Promise<void> {
         {{ busy ? '提交中…' : '提交' }}
       </button>
     </footer>
-  </article>
+  </motion.article>
 </template>
 
 <style scoped>
@@ -266,47 +273,72 @@ async function submit(skipped = false): Promise<void> {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-md);
-  background: var(--glass-panel);
-  box-shadow: var(--shadow-2);
-  animation: aurora-pop-in var(--dur-base) var(--ease-spring) both;
+  /* 编者按：纸面 + 一道朱砂左缘，比浮起的卡片更像被批注的一页 */
+  border: 1px solid var(--ed-rule);
+  border-left: 2px solid var(--ed-accent);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
 }
 
 .ask-card.urgent {
-  border-color: color-mix(in srgb, var(--status-unread) 55%, transparent);
+  border-left-color: var(--status-unread);
 }
 
-.ask-card.expired,
-.ask-card.settled {
-  opacity: 0.85;
+.ask-card.expired {
+  opacity: 0.72;
 }
 
-/* 只读的已结算卡：去掉浮起来的观感，让它像一段记录而不是一个待办 */
+/* 只读的已结算卡：去掉待办观感，左缘收回细线、纸面压回正文底，让它像一段记录 */
 .ask-card.settled {
-  box-shadow: none;
-  background: var(--fill-1);
+  border-left-color: var(--ed-rule-strong);
+  background: var(--ed-paper);
 }
 
 .head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-2);
+  min-width: 0;
 }
 
 .mark {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--aurora-blue) 16%, transparent);
-  color: var(--accent-text);
+  flex: 0 0 auto;
+  width: 19px;
+  height: 19px;
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  color: var(--ed-accent);
+}
+
+.head-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.kind {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
 }
 
 .title {
-  font-size: var(--text-base);
-  font-weight: var(--weight-medium);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .grow {
@@ -314,9 +346,12 @@ async function submit(skipped = false): Promise<void> {
 }
 
 .countdown {
+  flex: 0 0 auto;
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-family: var(--font-display);
+  font-size: 11.5px;
   font-variant-numeric: var(--num-tabular);
+  letter-spacing: 0.02em;
 }
 
 .countdown.urgent {
@@ -333,19 +368,18 @@ async function submit(skipped = false): Promise<void> {
 
 .progress {
   height: 2px;
-  border-radius: var(--radius-pill);
-  background: var(--fill-2);
+  background: var(--ed-rule);
   overflow: hidden;
 }
 
 .progress-fill {
   display: block;
   height: 100%;
-  background: color-mix(in srgb, var(--aurora-blue) 60%, transparent);
+  background: var(--ed-accent);
   transition: width var(--transition-base);
 }
 
-/* 一次多问的分节（本轮）：节与节之间用细分隔线区分，别让两问的选项看成一串 */
+/* 一次多问的分节：节与节之间用细分隔线区分，别让两问的选项看成一串 */
 .ask-part {
   display: flex;
   flex-direction: column;
@@ -354,45 +388,50 @@ async function submit(skipped = false): Promise<void> {
 
 .ask-part + .ask-part {
   margin-top: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--ed-rule);
 }
 
 .part-head {
   margin: 0;
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
 }
 
 .part-question {
-  font-size: var(--text-sm);
+  font-size: 14px;
 }
 
 .question {
   margin: 0;
   color: var(--text-primary);
-  font-size: var(--text-sm);
-  line-height: var(--leading-relaxed);
+  font-family: var(--font-display);
+  font-size: 15px;
+  line-height: 1.65;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 .options {
+  counter-reset: ask-option;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 
+/* 选项前的 01 / 02 由计数器生成：文本节点不参与 innerText，也不会污染选项文案 */
 .option {
   display: grid;
-  grid-template-columns: 16px 1fr;
-  gap: 2px var(--space-2);
+  grid-template-columns: auto 13px minmax(0, 1fr);
+  gap: 0 var(--space-2);
   align-items: center;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
@@ -401,19 +440,31 @@ async function submit(skipped = false): Promise<void> {
     border-color var(--transition-fast);
 }
 
+.option::before {
+  counter-increment: ask-option;
+  content: counter(ask-option, decimal-leading-zero);
+  grid-column: 1;
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-variant-numeric: var(--num-tabular);
+  letter-spacing: 0.04em;
+}
+
 .option:hover:not(:disabled) {
-  background: var(--fill-2);
+  border-color: var(--ed-rule-strong);
+  background: var(--fill-1);
 }
 
 .option.picked {
-  border-color: var(--accent-text);
-  background: color-mix(in srgb, var(--aurora-blue) 14%, transparent);
+  border-color: var(--ed-accent);
+  background: var(--ed-accent-soft);
 }
 
 /* 只读卡上高亮"当时选了哪个"（与实时态的 picked 同色，但不可点） */
 .option.answered {
-  border-color: color-mix(in srgb, var(--aurora-blue) 45%, transparent);
-  background: color-mix(in srgb, var(--aurora-blue) 10%, transparent);
+  border-color: color-mix(in srgb, var(--ed-accent) 42%, transparent);
+  background: color-mix(in srgb, var(--ed-accent) 8%, transparent);
 }
 
 .option:disabled {
@@ -423,25 +474,27 @@ async function submit(skipped = false): Promise<void> {
 .option-mark {
   display: grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 1px solid var(--border-subtle);
+  grid-column: 2;
+  width: 13px;
+  height: 13px;
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
   color: var(--on-accent);
 }
 
 .option.picked .option-mark,
 .option.answered .option-mark {
-  border-color: var(--aurora-blue);
-  background: var(--aurora-blue);
+  border-color: var(--ed-accent);
+  background: var(--ed-accent);
 }
 
 .option-label {
+  grid-column: 3;
   font-size: var(--text-sm);
 }
 
 .option-desc {
-  grid-column: 2;
+  grid-column: 3;
   color: var(--text-muted);
   font-size: var(--text-xs);
 }
@@ -454,8 +507,8 @@ async function submit(skipped = false): Promise<void> {
 
 .answer-chip {
   padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--fill-2);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
   color: var(--text-secondary);
   font-size: var(--text-xs);
   line-height: 20px;
@@ -469,17 +522,21 @@ async function submit(skipped = false): Promise<void> {
   width: 100%;
   height: var(--control-h-sm);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
   color: var(--text-primary);
   font-family: inherit;
   font-size: var(--text-sm);
 }
 
+.free-input::placeholder {
+  color: var(--text-muted);
+}
+
 .free-input:focus {
   outline: none;
-  border-color: var(--aurora-blue);
+  border-color: var(--ed-accent);
   box-shadow: 0 0 0 1px var(--accent-ring);
 }
 
@@ -487,50 +544,57 @@ async function submit(skipped = false): Promise<void> {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--ed-rule);
 }
 
 .hint {
   color: var(--text-muted);
   font-size: var(--text-xs);
+  letter-spacing: 0.01em;
 }
 
 .btn-primary,
 .btn-ghost {
   min-height: var(--control-h-sm);
   padding: 0 var(--space-3);
-  border-radius: var(--radius-pill);
+  border-radius: 2px;
   font-size: var(--text-sm);
+  letter-spacing: 0.04em;
   cursor: pointer;
   transition:
     background var(--transition-fast),
-    filter var(--transition-fast);
+    border-color var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .btn-primary {
-  border: none;
-  background: var(--aurora-blue);
+  border: 1px solid var(--ed-accent);
+  background: var(--ed-accent);
   color: var(--on-accent);
   font-weight: var(--weight-medium);
 }
 
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.08);
+  border-color: var(--ed-accent-hover);
+  background: var(--ed-accent-hover);
 }
 
 .btn-ghost {
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--ed-rule-strong);
   background: transparent;
   color: var(--text-secondary);
 }
 
 .btn-ghost:hover:not(:disabled) {
-  background: var(--fill-2);
+  border-color: var(--text-muted);
+  background: var(--fill-1);
   color: var(--text-primary);
 }
 
 .btn-primary:disabled,
 .btn-ghost:disabled {
-  opacity: 0.55;
+  opacity: 0.45;
   cursor: default;
 }
 

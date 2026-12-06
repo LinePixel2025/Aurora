@@ -58,24 +58,35 @@ function formatTokens(value: number): string {
 </template>
 
 <style scoped>
+/* 版尾统计行：朱砂上细线之下、通栏数字，像刊物的印张信息 */
 .usage {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
+  padding: 0 var(--space-2) var(--space-1);
+  border-bottom: 1px solid var(--ed-rule);
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
   font-variant-numeric: var(--num-tabular);
 }
 
 .usage-main {
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
 }
 
 .usage-pct,
 .usage-cache,
 .usage-total {
   color: var(--text-muted);
+}
+
+.usage > span + span {
+  padding-left: var(--space-2);
+  border-left: 1px solid var(--ed-rule);
 }
 </style>

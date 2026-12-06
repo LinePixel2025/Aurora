@@ -57,53 +57,59 @@ const tone = computed(() => TONES[props.job.status] ?? 'idle')
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: var(--ed-paper);
 }
 
 .head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   flex-wrap: wrap;
   gap: var(--space-2);
   min-width: 0;
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--ed-rule);
 }
 
 .title {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  color: var(--text-secondary);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
+/* 状态 = 细线小签：底色一律透明，靠字色与描边分档（纸面上不铺彩色块） */
 .chip {
   flex: 0 0 auto;
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
+  padding: 0 6px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-secondary);
   font-size: var(--text-xs);
   line-height: 16px;
-  background: var(--fill-2);
-  color: var(--text-secondary);
 }
 
-/* 进行中 = 强调色；暂停 = 待跟进；完成 / 出错 = 结果语义色；中止 = 中性 */
+/* 进行中 = 朱砂；暂停 = 待跟进；完成 / 出错 = 结果语义色；中止 = 中性 */
 .tone-running {
-  background: color-mix(in srgb, var(--aurora-blue) 16%, transparent);
+  border-color: color-mix(in srgb, var(--ed-accent) 45%, transparent);
   color: var(--accent-text);
 }
 
 .tone-paused {
-  background: var(--warning-fill);
+  border-color: color-mix(in srgb, var(--status-unread) 45%, transparent);
   color: var(--status-unread);
 }
 
 .tone-done {
-  background: var(--ok-fill);
+  border-color: color-mix(in srgb, var(--status-ok) 45%, transparent);
   color: var(--status-ok);
 }
 
 .tone-error {
-  background: var(--error-fill);
+  border-color: var(--danger-border);
   color: var(--status-error);
 }
 
@@ -115,23 +121,34 @@ const tone = computed(() => TONES[props.job.status] ?? 'idle')
 .meta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  font-size: var(--text-xs);
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
   color: var(--text-muted);
+  font-size: var(--text-xs);
   font-variant-numeric: var(--num-tabular);
+}
+
+/* 三格账目之间的细竖线（页脚统计的排法） */
+.meta span + span {
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--ed-rule);
 }
 
 .last-step {
   margin: 0;
-  font-size: var(--text-xs);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--ed-rule-strong);
   color: var(--text-secondary);
+  font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
 
 .error {
   margin: 0;
-  font-size: var(--text-xs);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--danger-border);
   color: var(--error-text);
+  font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
 </style>

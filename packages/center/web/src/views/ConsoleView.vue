@@ -2,6 +2,9 @@
 /**
  * 控制台（docs/12 §10）：`设备列表 | 会话流 | 控制面板` 三栏。
  *
+ * 编辑刊物口径：三栏 = 「设备账本 | 文章正文 | 编者按」—— 顶栏是刊头（衬线设备名 +
+ * 细线），主列是正文（860px 中轴），右栏是可收起的面板。
+ *
  * - 主区独占全高，内容列 860px 中轴（与桌面端同一阅读动线）；右侧面板可收起（存 localStorage）；
  * - 待办栏（确认卡 + 提问卡）常驻主区顶部 —— 本地会话来源的卡片没有会话视图，只能在这里处理；
  * - 吸底跟随复用共享的 `useStickToBottom`（语义与桌面端逐字一致：意图只由真实输入发起、
@@ -162,7 +165,7 @@ async function onFilePicked(event: Event): Promise<void> {
     </Transition>
 
     <section class="main">
-      <div class="main-head glass-bar">
+      <div class="main-head">
         <button
           type="button"
           class="head-btn rail-toggle"
@@ -171,11 +174,16 @@ async function onFilePicked(event: Event): Promise<void> {
         >
           设备
         </button>
-        <span class="main-title">{{ entry?.client.name ?? '未选择设备' }}</span>
-        <span v-if="entry" class="main-sub">
-          {{ entry.client.online ? '在线' : '离线' }} ·
-          {{ entry.status?.mode ?? entry.client.mode }}
-        </span>
+        <div class="masthead">
+          <span class="ed-eyebrow masthead-kicker">Aurora / Console</span>
+          <div class="masthead-line">
+            <span class="main-title ed-serif">{{ entry?.client.name ?? '未选择设备' }}</span>
+            <span v-if="entry" class="main-sub">
+              {{ entry.client.online ? '在线' : '离线' }} ·
+              {{ entry.status?.mode ?? entry.client.mode }}
+            </span>
+          </div>
+        </div>
         <span class="grow" />
         <button
           v-if="canSendFile"
@@ -186,7 +194,7 @@ async function onFilePicked(event: Event): Promise<void> {
           title="选择本机文件并发送到该客户端（保存到它的下载目录）"
           @click="pickFile"
         >
-          <Paperclip :size="14" :stroke-width="1.8" aria-hidden="true" />
+          <Paperclip :size="13" :stroke-width="1.8" aria-hidden="true" />
           发送文件
         </button>
         <input
@@ -234,9 +242,10 @@ async function onFilePicked(event: Event): Promise<void> {
               />
             </template>
 
-            <div v-else class="centered-note">
+            <div v-else class="centered-note thread-empty">
+              <span class="ed-eyebrow">No session</span>
               <template v-if="emptyHint === '' && entry !== null">
-                <p>这台设备还没有打开的会话。</p>
+                <p class="thread-empty-line">这台设备还没有打开的会话。</p>
                 <button
                   type="button"
                   class="btn-primary"
@@ -261,7 +270,7 @@ async function onFilePicked(event: Event): Promise<void> {
                   </li>
                 </ul>
               </template>
-              <p v-else>{{ emptyHint }}</p>
+              <p v-else class="thread-empty-line">{{ emptyHint }}</p>
             </div>
           </div>
         </div>
@@ -278,7 +287,7 @@ async function onFilePicked(event: Event): Promise<void> {
       <SessionPanel :entry="entry" :session="session" />
     </aside>
 
-    <nav class="mobile-tabs glass-bar">
+    <nav class="mobile-tabs">
       <button
         type="button"
         class="head-btn"
@@ -326,63 +335,83 @@ async function onFilePicked(event: Event): Promise<void> {
   min-height: 0;
 }
 
+/*
+ * 刊头：衬线设备名 + 极细朱砂强调线。不铺玻璃 —— 壳层顶栏已经是玻璃，
+ * 这里再叠一层只会把纸面噪点磨掉，观感变成两层半透明。
+ */
 .main-head {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
-  min-height: 48px;
-  /* 与壳层顶栏同一块玻璃：配方在 style.css 的令牌里 */
-  background: var(--center-wb-glass);
-  -webkit-backdrop-filter: var(--center-glass-blur);
-  backdrop-filter: var(--center-glass-blur);
+  gap: var(--space-3);
+  padding: 10px var(--space-4);
+  border-bottom: 1px solid var(--ed-rule-strong);
+  min-height: 56px;
 }
 
-@supports not (backdrop-filter: blur(1px)) {
-  .main-head {
-    background: var(--center-topbar);
-  }
+.masthead {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.masthead-kicker {
+  font-size: 9px;
+  letter-spacing: 0.24em;
+}
+
+.masthead-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .main-title {
-  font-size: var(--text-base);
-  font-weight: var(--weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
 }
 
 .main-sub {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
   flex: 0 0 auto;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
 }
 
 .grow {
   flex: 1 1 auto;
 }
 
+/* 刊头按钮：细线小字，悬停才出边框（不去抢正文的注意力） */
 .head-btn {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: var(--control-h-sm);
-  padding: 0 var(--space-2);
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  cursor: pointer;
+  gap: 6px;
   flex: 0 0 auto;
+  min-height: var(--control-h-sm);
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
   transition:
-    background var(--transition-fast),
+    border-color var(--transition-fast),
+    background-color var(--transition-fast),
     color var(--transition-fast);
 }
 
 .head-btn:hover {
-  background: var(--fill-2);
+  border-color: var(--ed-rule-strong);
+  background: var(--center-card);
   color: var(--text-primary);
 }
 
@@ -432,45 +461,70 @@ async function onFilePicked(event: Event): Promise<void> {
   min-width: 0;
 }
 
+/* 空态：像空白扉页 —— 眉题 + 一句说明 + 朱砂主按钮 */
+.thread-empty {
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-4);
+}
+
+.thread-empty-line {
+  margin: 0;
+  max-width: 46ch;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: 1.85;
+}
+
 .session-choices {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   justify-content: center;
-  margin: var(--space-2) 0 0;
+  margin: var(--space-3) 0 0;
   padding: 0;
   list-style: none;
 }
 
 .session-choice {
   min-height: var(--control-h-xs);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
-  background: var(--fill-1);
+  padding: 0 10px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
   color: var(--text-secondary);
-  font-size: var(--text-xs);
+  font-size: 11.5px;
   cursor: pointer;
-  transition: background var(--transition-fast);
+  transition:
+    border-color var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .session-choice:hover {
-  background: var(--fill-2);
+  border-color: var(--center-signal);
   color: var(--text-primary);
 }
 
 .btn-primary {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: var(--control-h-md);
+  gap: 8px;
+  min-height: var(--hit-target);
   padding: 0 var(--space-4);
-  border: none;
-  border-radius: 7px;
+  border: 1px solid var(--center-signal);
+  border-radius: 2px;
   background: var(--center-signal);
   color: var(--center-signal-ink);
-  font-size: var(--text-sm);
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
   cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.btn-primary:hover {
+  background: var(--center-signal-hover);
+  border-color: var(--center-signal-hover);
 }
 
 .btn-primary:disabled {
@@ -588,15 +642,15 @@ async function onFilePicked(event: Event): Promise<void> {
   .mobile-tabs {
     display: flex;
     gap: var(--space-2);
-    padding: var(--space-1) var(--space-3) var(--space-2);
-    border-top: 1px solid var(--border-subtle);
+    padding: 6px var(--space-3) calc(6px + env(safe-area-inset-bottom, 0));
+    border-top: 1px solid var(--ed-rule-strong);
   }
 
   .mobile-tabs .head-btn {
     flex: 1 1 0;
     justify-content: center;
+    border-color: var(--ed-rule);
     min-height: var(--hit-target);
-    background: var(--fill-1);
   }
 }
 </style>

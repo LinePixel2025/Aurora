@@ -35,6 +35,7 @@ defineProps<{ entry: ClientEntry }>()
 </template>
 
 <style scoped>
+/* 附件目录：小标题 + 细线方片 + 等宽数字，像刊物末尾的图版清单 */
 .files {
   display: flex;
   flex-wrap: wrap;
@@ -48,7 +49,9 @@ defineProps<{ entry: ClientEntry }>()
   align-items: center;
   gap: var(--space-1);
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
 }
 
 .file-chip {
@@ -57,17 +60,20 @@ defineProps<{ entry: ClientEntry }>()
   gap: var(--space-1);
   max-width: 240px;
   min-height: 24px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--aurora-blue) 14%, transparent);
+  padding: 0 7px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
   color: var(--text-secondary);
   font-size: var(--text-xs);
   text-decoration: none;
-  transition: background var(--transition-fast);
+  transition:
+    border-color var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .file-chip:hover {
-  background: color-mix(in srgb, var(--aurora-blue) 22%, transparent);
+  border-color: var(--ed-rule-strong);
   color: var(--text-primary);
 }
 
@@ -79,6 +85,9 @@ defineProps<{ entry: ClientEntry }>()
 
 .file-size {
   color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.02em;
   font-variant-numeric: var(--num-tabular);
 }
 </style>

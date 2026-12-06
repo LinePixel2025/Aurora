@@ -636,7 +636,7 @@ const effortTitle = computed(() => {
 
 <template>
   <div ref="composerRoot" class="composer">
-    <div class="composer-box glass-panel" :class="{ streaming: session.pending }">
+    <div class="composer-box" :class="{ streaming: session.pending }">
       <!-- 缩略图条在卡内、textarea 上方（docs/07 §2.3：图片属于这条消息） -->
       <ComposerAttachments :items="attachments" @remove="removeAttachment" />
 
@@ -798,17 +798,17 @@ const effortTitle = computed(() => {
   max-width: 860px;
   margin: 0 auto;
   padding: var(--space-2) var(--space-3) var(--space-1);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-lg);
-  background: var(--glass-panel);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
   transition:
     border-color var(--transition-fast),
     box-shadow var(--transition-fast);
 }
 
 .composer-box:focus-within {
-  border-color: var(--aurora-blue);
-  box-shadow: 0 0 0 1px var(--accent-ring);
+  border-color: var(--ed-accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ed-accent) 22%, transparent);
 }
 
 .composer-input {
@@ -926,7 +926,9 @@ const effortTitle = computed(() => {
 
 .composer-hint {
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.08em;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -946,11 +948,12 @@ const effortTitle = computed(() => {
   gap: var(--space-1);
   height: var(--control-h-sm);
   padding: 0 var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-pill);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
   background: transparent;
   color: var(--text-secondary);
   font-size: var(--text-xs);
+  letter-spacing: 0.04em;
   cursor: pointer;
   flex: 0 0 auto;
   transition:
@@ -961,7 +964,8 @@ const effortTitle = computed(() => {
 
 .mic:hover,
 .stop:hover {
-  background: var(--fill-2);
+  border-color: var(--ed-rule-strong);
+  background: color-mix(in srgb, var(--ed-ink) 4%, transparent);
   color: var(--text-primary);
 }
 
@@ -978,7 +982,7 @@ const effortTitle = computed(() => {
 .mic-ring {
   position: absolute;
   inset: 0;
-  border-radius: var(--radius-pill);
+  border-radius: 2px;
   border: 2px solid var(--status-error);
   pointer-events: none;
   animation: pulse-ring var(--dur-pulse) var(--ease-standard) infinite;
@@ -989,14 +993,15 @@ const effortTitle = computed(() => {
   flex: 0 0 auto;
 }
 
+/* 朱砂方章：全卡唯一的实心块，发送就是「盖章投递」 */
 .send {
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
   border: none;
-  border-radius: 50%;
-  background: var(--aurora-blue);
+  border-radius: 2px;
+  background: var(--ed-accent);
   color: var(--on-accent);
   cursor: pointer;
   transition:

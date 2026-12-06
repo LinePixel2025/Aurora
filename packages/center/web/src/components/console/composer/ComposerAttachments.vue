@@ -71,9 +71,9 @@ const emit = defineEmits<{ remove: [item: ComposerAttachment] }>()
   flex: 0 0 auto;
   width: 56px;
   height: 56px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: var(--ed-paper);
   overflow: hidden;
 }
 
@@ -99,8 +99,8 @@ const emit = defineEmits<{ remove: [item: ComposerAttachment] }>()
 .uploading-ring {
   width: 16px;
   height: 16px;
-  border: 2px solid var(--border-strong);
-  border-top-color: var(--aurora-blue);
+  border: 2px solid var(--ed-rule);
+  border-top-color: var(--ed-accent);
   border-radius: 50%;
 }
 
@@ -118,7 +118,7 @@ const emit = defineEmits<{ remove: [item: ComposerAttachment] }>()
   height: 24px;
   padding: 0;
   border: none;
-  border-radius: 0 var(--radius-sm) 0 50%;
+  border-radius: 0 2px 0 2px;
   background: color-mix(in srgb, #000 55%, transparent);
   color: #fff;
   cursor: pointer;

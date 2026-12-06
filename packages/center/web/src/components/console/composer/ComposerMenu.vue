@@ -47,6 +47,10 @@ defineEmits<{ close: [] }>()
 <style scoped>
 .composer-menu {
   padding: var(--space-1);
+  border-color: var(--ed-rule);
+  border-radius: 2px;
+  background-color: var(--ed-paper-raised);
+  box-shadow: 0 14px 28px -20px color-mix(in srgb, var(--ed-ink) 55%, transparent);
 }
 
 /*
@@ -67,7 +71,7 @@ defineEmits<{ close: [] }>()
   min-height: var(--control-h-sm);
   padding: 0 var(--space-2);
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: 2px;
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
@@ -76,17 +80,19 @@ defineEmits<{ close: [] }>()
   cursor: pointer;
   transition:
     background var(--transition-fast),
-    color var(--transition-fast);
+    color var(--transition-fast),
+    box-shadow var(--transition-fast);
 }
 
 .composer-menu :deep(.menu-item:hover:not(:disabled)),
 .composer-menu :deep(.menu-item:focus-visible) {
-  background: var(--fill-2);
+  background: color-mix(in srgb, var(--ed-ink) 4%, transparent);
   color: var(--text-primary);
 }
 
 .composer-menu :deep(.menu-item[aria-checked='true']) {
   color: var(--accent-text);
+  box-shadow: inset 2px 0 0 var(--ed-accent);
 }
 
 .composer-menu :deep(.menu-item:disabled) {
@@ -131,13 +137,15 @@ defineEmits<{ close: [] }>()
 .composer-menu :deep(.menu-section-title) {
   margin: var(--space-1) var(--space-2) 2px;
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
 }
 
 .composer-menu :deep(.menu-note) {
   margin: 2px var(--space-2) 0;
   padding: var(--space-1) 0 var(--space-1);
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--ed-rule);
   color: var(--text-muted);
   font-size: var(--text-xs);
   line-height: var(--leading-normal);

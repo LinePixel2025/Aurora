@@ -600,8 +600,9 @@ onBeforeUnmount(() => {
     >
       <template v-for="item in session.items" :key="item.id">
         <template v-if="!isGroupedWorkItem(item)">
-          <!-- 用户消息：右对齐胶囊 -->
+          <!-- 用户消息：刊物里的「读者来信」块 —— 右对齐细线方卡 + 眉题 -->
           <div v-if="item.kind === 'user'" class="row r-user" data-field="chat.user-message">
+            <span class="letter-kicker ed-eyebrow">读者来信</span>
             <div class="bubble">{{ item.content }}</div>
           </div>
 
@@ -746,8 +747,8 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4) 0 var(--space-5);
+  gap: var(--space-3);
+  padding: var(--space-4) 0 var(--space-6);
 }
 
 /*
@@ -757,7 +758,7 @@ onBeforeUnmount(() => {
 .stream-items {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-4);
 }
 
 .stream-items > * {
@@ -766,10 +767,10 @@ onBeforeUnmount(() => {
 
 .empty {
   margin: var(--space-6) auto;
-  max-width: 420px;
+  max-width: var(--ed-measure);
   color: var(--text-muted);
   font-size: var(--text-sm);
-  line-height: var(--leading-relaxed);
+  line-height: 1.9;
   text-align: center;
 }
 
@@ -779,18 +780,28 @@ onBeforeUnmount(() => {
   align-items: flex-start;
 }
 
+/* 读者来信：右对齐、眉题在上，卡片是细线方框（半径 14px 保住「气泡」的圆润手感） */
 .r-user {
-  flex-direction: row-reverse;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.letter-kicker {
+  color: var(--text-muted);
+  font-size: 9.5px;
+  letter-spacing: 0.24em;
 }
 
 .r-user .bubble {
   max-width: 78%;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--aurora-blue) 20%, transparent);
+  padding: 10px 14px;
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 14px;
+  background: var(--ed-paper-raised);
   color: var(--text-primary);
-  font-size: var(--text-base);
-  line-height: var(--leading-relaxed);
+  font-size: 14.5px;
+  line-height: 1.8;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -800,8 +811,8 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--status-error) 32%, transparent);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--danger-border);
+  border-radius: 2px;
   background: var(--error-fill);
   color: var(--error-text);
   font-size: var(--text-sm);
@@ -813,13 +824,57 @@ onBeforeUnmount(() => {
   font-size: var(--text-xs);
 }
 
+/* 正文：宽行距的刊物排版（中文 1.85 倍行高 + 略大的字号更好读） */
 .assistant-body {
   min-width: 0;
   flex: 1 1 auto;
-  font-size: var(--text-base);
-  line-height: var(--leading-relaxed);
+  font-size: 14.5px;
+  line-height: 1.85;
   color: var(--text-primary);
   word-break: break-word;
+}
+
+/*
+ * Markdown 正文细线化（`v-html` 的节点在 scoped 外，只能 `:deep`）：
+ * 标题走衬线、引用块做朱砂细线引文、代码块 / 表格收窄圆角与细线。
+ */
+.md :deep(.md-h) {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+.md :deep(.md-quote) {
+  margin: var(--space-2) 0;
+  padding: 2px 14px;
+  border-left: 2px solid var(--center-signal);
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-style: italic;
+}
+
+.md :deep(.md-code) {
+  border-radius: 3px;
+  border-color: var(--ed-rule);
+}
+
+.md :deep(.md-hr) {
+  border-top: 1px solid var(--ed-rule-strong);
+}
+
+.md :deep(.md-table) {
+  font-size: 12.5px;
+}
+
+.md :deep(.md-table th) {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+}
+
+.md :deep(.md-link) {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
 }
 
 /*
@@ -840,8 +895,8 @@ onBeforeUnmount(() => {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--text-muted);
-  box-shadow: 0 0 0 3px var(--bg-base);
+  background: var(--ed-rule-strong);
+  box-shadow: 0 0 0 3px var(--ed-paper);
 }
 
 .work-message > :first-child {
@@ -857,20 +912,26 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: var(--space-2);
   min-height: 20px;
-  margin-top: var(--space-1);
+  margin-top: 10px;
+}
+
+/* 流式光标：朱砂细条（形状来自共享 `.streaming-caret`，这里只换颜色） */
+.streaming-caret {
+  background: var(--center-signal);
 }
 
 .speak-btn {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: 24px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-pill);
-  background: var(--fill-1);
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
   cursor: pointer;
   transition:
     background var(--transition-fast),
@@ -879,12 +940,12 @@ onBeforeUnmount(() => {
 }
 
 .speak-btn:hover {
-  background: var(--fill-2);
+  border-color: var(--ed-rule-strong);
   color: var(--text-secondary);
 }
 
 .speak-btn.active {
-  border-color: var(--accent-text);
+  border-color: var(--center-signal);
   color: var(--accent-text);
 }
 
@@ -906,7 +967,7 @@ onBeforeUnmount(() => {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--aurora-blue);
+  background: var(--center-signal);
   animation: aurora-typing-bounce var(--dur-bounce) infinite ease-in-out;
 }
 
@@ -925,20 +986,22 @@ onBeforeUnmount(() => {
   align-self: center;
   min-height: var(--control-h-sm);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--ed-rule-strong);
   border-radius: var(--radius-pill);
-  background: var(--glass-panel);
+  background: var(--ed-paper-raised);
   color: var(--text-secondary);
-  font-size: var(--text-xs);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
   cursor: pointer;
   box-shadow: var(--shadow-2);
   transition:
     background var(--transition-fast),
-    color var(--transition-fast);
+    color var(--transition-fast),
+    border-color var(--transition-fast);
 }
 
 .jump-latest:hover {
-  background: var(--fill-2);
+  border-color: var(--center-signal);
   color: var(--text-primary);
 }
 

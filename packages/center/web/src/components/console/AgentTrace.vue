@@ -110,8 +110,14 @@ watch(
 </template>
 
 <style scoped>
+/*
+ * 轨迹 = 正文下的脚注区：摘要行像一条「注」的抬头（衬线小字 + 细线），
+ * 展开体左缘一条 1px 竖脊，节点圆点骑在上面。
+ */
 .trace {
-  margin: var(--space-2) 0 var(--space-3);
+  margin: var(--space-3) 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--ed-rule);
 }
 
 .trace-head {
@@ -121,21 +127,18 @@ watch(
   gap: var(--space-2);
   width: 100%;
   min-height: 30px;
-  padding: 4px 10px;
+  padding: 4px 2px;
   overflow: hidden;
   border: none;
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
-  color: var(--text-secondary);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
   text-align: left;
   cursor: pointer;
-  transition:
-    background var(--transition-fast),
-    color var(--transition-fast);
+  transition: color var(--transition-fast);
 }
 
 .trace-head:hover {
-  background: var(--fill-2);
   color: var(--text-primary);
 }
 
@@ -147,7 +150,7 @@ watch(
   color: var(--accent-text);
 }
 
-/* 运行中：胶囊下缘一条 1px 亮带（轨迹里唯一的扫光） */
+/* 运行中：下缘一条 1px 亮带（轨迹里唯一的扫光） */
 .trace-head.shimmer::after {
   content: '';
   position: absolute;
@@ -192,7 +195,9 @@ watch(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-sm);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
 }
 
 .grow {
@@ -202,7 +207,9 @@ watch(
 .trace-duration {
   flex: 0 0 auto;
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
   font-variant-numeric: var(--num-tabular);
 }
 
@@ -245,7 +252,7 @@ watch(
   top: 0;
   bottom: 0;
   width: 1px;
-  background: var(--border-subtle);
+  background: var(--ed-rule);
 }
 
 .trace-scroll {

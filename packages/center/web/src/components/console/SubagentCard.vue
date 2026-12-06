@@ -293,14 +293,16 @@ function toggleTool(id: string): void {
   gap: var(--space-2);
   min-width: 0;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: var(--ed-paper);
 }
 
 .head {
   display: flex;
   min-width: 0;
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--ed-rule);
 }
 
 .head-main {
@@ -320,7 +322,7 @@ function toggleTool(id: string): void {
 }
 
 .s-running .head-icon {
-  color: var(--aurora-blue);
+  color: var(--ed-accent);
 }
 
 .s-success .head-icon {
@@ -344,7 +346,10 @@ function toggleTool(id: string): void {
 .status {
   flex: 0 0 auto;
   color: var(--text-primary);
-  font-weight: var(--weight-medium);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .desc {
@@ -360,16 +365,18 @@ function toggleTool(id: string): void {
   align-items: center;
   gap: var(--space-1);
   flex: 0 0 auto;
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--fill-2);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
+  padding: 0 6px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
   line-height: 16px;
+  letter-spacing: 0.06em;
 }
 
 .perm.write {
-  background: color-mix(in srgb, var(--aurora-blue) 16%, transparent);
+  border-color: color-mix(in srgb, var(--ed-accent) 45%, transparent);
   color: var(--accent-text);
 }
 
@@ -377,8 +384,10 @@ function toggleTool(id: string): void {
 .elapsed {
   flex: 0 0 auto;
   color: var(--text-muted);
+  font-family: var(--font-display);
   font-size: var(--text-xs);
   font-variant-numeric: var(--num-tabular);
+  letter-spacing: 0.02em;
 }
 
 .head-clock {
@@ -388,9 +397,8 @@ function toggleTool(id: string): void {
 
 .track {
   position: relative;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--fill-3);
+  height: 2px;
+  background: var(--ed-rule);
   overflow: hidden;
 }
 
@@ -398,9 +406,8 @@ function toggleTool(id: string): void {
   position: absolute;
   inset: 0 auto 0 0;
   width: 45%;
-  border-radius: 2px;
-  background: var(--aurora-gradient);
-  opacity: 0.55;
+  background: var(--ed-accent);
+  opacity: 0.6;
   animation: aurora-track var(--dur-pulse) var(--ease-smooth) infinite;
 }
 
@@ -418,6 +425,7 @@ function toggleTool(id: string): void {
   margin: 0;
   padding: 0;
   list-style: none;
+  counter-reset: sa-step;
 }
 
 .step {
@@ -426,21 +434,37 @@ function toggleTool(id: string): void {
   gap: var(--space-2);
   min-width: 0;
   font-size: var(--text-xs);
+  counter-increment: sa-step;
+}
+
+/* 步骤编号：衬线旧体数字，给轨迹一点刊物的次序感 */
+.step::before {
+  content: counter(sa-step, decimal-leading-zero);
+  flex: 0 0 auto;
+  width: 16px;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  font-variant-numeric: var(--num-tabular);
 }
 
 .step-mark {
   flex: 0 0 auto;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-xs);
-  background: var(--fill-2);
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
   color: var(--text-secondary);
 }
 
 .step.tool .step-mark {
-  background: color-mix(in srgb, var(--aurora-blue) 14%, transparent);
+  border-color: color-mix(in srgb, var(--ed-accent) 40%, transparent);
   color: var(--accent-text);
 }
 
@@ -466,7 +490,7 @@ function toggleTool(id: string): void {
 .icon-running {
   flex: 0 0 auto;
   margin-top: 3px;
-  color: var(--aurora-blue);
+  color: var(--ed-accent);
 }
 
 .icon-ok {
@@ -482,16 +506,21 @@ function toggleTool(id: string): void {
 }
 
 .label {
-  font-size: var(--text-xs);
   color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
 }
 
 .report {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
-  color: var(--text-secondary);
+  border: 1px solid var(--ed-rule);
+  border-left: 2px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
+  color: var(--text-primary);
   font-size: var(--text-sm);
   line-height: var(--leading-relaxed);
   white-space: pre-wrap;
@@ -509,7 +538,7 @@ function toggleTool(id: string): void {
 
 .footer {
   padding-top: var(--space-1);
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--ed-rule);
 }
 
 /* ───────── 只读对话 ───────── */
@@ -528,27 +557,37 @@ function toggleTool(id: string): void {
   min-width: 0;
 }
 
+.turn + .turn {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--ed-rule);
+}
+
 .role {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  font-size: var(--text-xs);
   color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
 }
 
 .report-tag {
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--ok-fill);
-  color: var(--ok-text);
-  font-size: var(--text-xs);
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--ed-accent) 45%, transparent);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
 }
 
 .bubble {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
   color: var(--text-primary);
   font-size: var(--text-sm);
   line-height: var(--leading-relaxed);
@@ -560,7 +599,9 @@ function toggleTool(id: string): void {
 .bubble.user {
   align-self: flex-end;
   max-width: 88%;
-  background: color-mix(in srgb, var(--aurora-blue) 8%, transparent);
+  border-color: var(--ed-rule);
+  border-right: 2px solid var(--ed-rule-strong);
+  background: var(--ed-paper);
   color: var(--text-secondary);
 }
 
@@ -576,9 +617,9 @@ function toggleTool(id: string): void {
 .tool-row {
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
   overflow: hidden;
 }
 
@@ -596,7 +637,7 @@ function toggleTool(id: string): void {
 }
 
 .tool-head:hover {
-  background: var(--fill-2);
+  background: color-mix(in srgb, var(--ed-ink) 4%, transparent);
 }
 
 .tool-icon {
@@ -633,14 +674,15 @@ function toggleTool(id: string): void {
   flex-direction: column;
   gap: 3px;
   padding: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid var(--ed-rule);
 }
 
 .pre {
   margin: 0;
   padding: var(--space-2);
-  border-radius: var(--radius-xs);
-  background: var(--bg-base);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
   color: var(--text-secondary);
   font-size: var(--text-xs);
   line-height: var(--leading-normal);
