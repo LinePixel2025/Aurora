@@ -64,12 +64,13 @@ async function authorize(approve: boolean): Promise<void> {
 
 <template>
   <div class="device-wrap" data-panel="device">
-    <div class="device-card glass-panel">
+    <div class="device-card">
       <template v-if="phase === 'loading'">
         <div class="center"><span class="spinner" aria-label="正在加载" /></div>
       </template>
 
       <template v-else-if="phase === 'invalid'">
+        <p class="ed-eyebrow device-kicker">Device Authorization</p>
         <h1 class="device-title">链接无效</h1>
         <p class="device-desc">
           没有找到对应的登录请求 —— 确认码可能已过期或已被使用。请回到 Aurora
@@ -82,6 +83,7 @@ async function authorize(approve: boolean): Promise<void> {
         <span class="device-mark ok" aria-hidden="true">
           <CircleCheck :size="24" :stroke-width="1.8" />
         </span>
+        <p class="ed-eyebrow device-kicker">Device Authorization</p>
         <h1 class="device-title">已确认登录</h1>
         <p class="device-desc">
           客户端「{{ userCode }}」的登录请求已批准，几秒内它会自动登录你的账户。本页可以关闭。
@@ -93,6 +95,7 @@ async function authorize(approve: boolean): Promise<void> {
         <span class="device-mark danger" aria-hidden="true">
           <CircleX :size="24" :stroke-width="1.8" />
         </span>
+        <p class="ed-eyebrow device-kicker">Device Authorization</p>
         <h1 class="device-title">已拒绝</h1>
         <p class="device-desc">
           你已拒绝该客户端的登录请求，客户端不会登录任何账户。本页可以关闭。
@@ -104,15 +107,35 @@ async function authorize(approve: boolean): Promise<void> {
         <span class="device-mark" aria-hidden="true">
           <MonitorSmartphone :size="22" :stroke-width="1.7" />
         </span>
+        <p class="ed-eyebrow device-kicker">Device Authorization</p>
         <h1 class="device-title">确认客户端登录</h1>
         <p class="device-desc">
           有一台 Aurora 客户端请求登录你的账户。请核对客户端屏幕上的确认码：
         </p>
-        <p class="device-code" data-field="device.code">{{ userCode }}</p>
-        <p class="device-meta">确认码 {{ formatTime(expiresAt) }} 前有效</p>
+
+        <div class="device-columns">
+          <section class="device-col">
+            <p class="col-label ed-eyebrow">客户端</p>
+            <p class="device-code" data-field="device.code">{{ userCode }}</p>
+            <p class="device-meta">确认码 {{ formatTime(expiresAt) }} 前有效</p>
+          </section>
+
+          <section class="device-col">
+            <p class="col-label ed-eyebrow">账号</p>
+            <template v-if="currentUser">
+              <p class="account-name">{{ currentUser.username }}</p>
+              <p class="device-meta">{{ currentUser.role === 'admin' ? '管理员' : '普通用户' }}</p>
+            </template>
+            <template v-else>
+              <p class="account-name account-name--muted">未登录</p>
+              <p class="device-meta">登录后继续确认</p>
+            </template>
+          </section>
+        </div>
+
+        <p v-if="error" class="device-error">{{ error }}</p>
 
         <template v-if="currentUser">
-          <p v-if="error" class="device-error">{{ error }}</p>
           <div class="device-actions">
             <button
               class="btn-ghost"
@@ -152,14 +175,15 @@ async function authorize(approve: boolean): Promise<void> {
 }
 
 .device-card {
-  width: min(420px, 100%);
-  padding: var(--space-6);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  display: grid;
+  gap: 14px;
+  width: min(660px, 100%);
+  padding: clamp(24px, 3.4vw, 40px);
+  border: 1px solid var(--ed-rule-strong);
+  border-top: 2px solid var(--center-signal);
+  border-radius: 2px;
+  background: var(--center-auth-panel);
   box-shadow: var(--shadow-2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
 }
 
 .center {
@@ -171,101 +195,157 @@ async function authorize(approve: boolean): Promise<void> {
 .device-mark {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  background: var(--fill-2);
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: var(--fill-1);
   color: var(--text-secondary);
 }
 
 .device-mark.ok {
+  border-color: transparent;
   background: var(--ok-fill);
   color: var(--ok-text);
 }
 
 .device-mark.danger {
+  border-color: transparent;
   background: var(--danger-fill);
   color: var(--danger-text);
 }
 
+.device-kicker {
+  margin: 0;
+}
+
 .device-title {
   margin: 0;
+  color: var(--text-primary);
   font-family: var(--font-display);
-  font-size: var(--text-xl);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-display);
+  font-size: clamp(26px, 3.2vw, 34px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
 }
 
 .device-desc,
-.device-hint,
-.device-meta {
+.device-hint {
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  line-height: var(--leading-relaxed);
+  line-height: 1.8;
 }
 
-.device-meta {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
+.device-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 4px;
+  border-top: 1px solid var(--ed-rule-strong);
+  border-bottom: 1px solid var(--ed-rule-strong);
+}
+
+.device-col {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 16px 0;
+}
+
+.device-col + .device-col {
+  padding-left: clamp(16px, 2.4vw, 26px);
+  border-left: 1px solid var(--ed-rule);
+}
+
+.col-label {
+  margin: 0;
 }
 
 .device-code {
   margin: 0;
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--fill-1);
   color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--text-xl);
-  letter-spacing: var(--tracking-eyebrow);
-  text-align: center;
-  font-variant-numeric: var(--num-tabular);
+  font-family: var(--font-display);
+  font-size: clamp(27px, 4.4vw, 36px);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.1em;
+  line-height: 1.15;
+  word-break: break-all;
+}
+
+.account-name {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: clamp(18px, 2.2vw, 22px);
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.account-name--muted {
+  color: var(--text-muted);
+}
+
+.device-meta {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.7;
 }
 
 .device-error {
   margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--danger-text);
   color: var(--danger-text);
   font-size: var(--text-sm);
+  line-height: 1.6;
 }
 
 .device-actions {
   display: flex;
-  gap: var(--space-2);
+  gap: 10px;
   justify-content: flex-end;
+  margin-top: 2px;
 }
 
 .btn-primary,
 .btn-ghost {
-  height: var(--control-h-md);
+  min-height: var(--control-h-md);
   padding: 0 var(--space-4);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-base);
+  border-radius: 2px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0.02em;
   cursor: pointer;
   transition:
     background var(--transition-fast),
-    filter var(--transition-fast);
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    transform var(--dur-press) var(--ease-standard);
 }
 
 .btn-primary {
-  border: none;
-  background: var(--aurora-blue);
-  color: var(--on-accent);
-  font-weight: var(--weight-medium);
+  border: 1px solid transparent;
+  background: var(--center-signal);
+  color: var(--center-signal-ink);
 }
 
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.08);
+  background: var(--center-signal-hover);
+  transform: translateY(-1px);
 }
 
 .btn-ghost {
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--ed-rule-strong);
   background: transparent;
   color: var(--text-secondary);
+  font-weight: 400;
 }
 
 .btn-ghost:hover:not(:disabled) {
-  background: var(--fill-2);
+  border-color: var(--text-secondary);
+  background: var(--fill-1);
   color: var(--text-primary);
 }
 
@@ -276,20 +356,31 @@ async function authorize(approve: boolean): Promise<void> {
 }
 
 .link {
-  align-self: flex-start;
-  min-height: var(--control-h-sm);
+  justify-self: start;
   display: inline-flex;
   align-items: center;
-  color: var(--accent-text);
+  min-height: var(--control-h-sm);
+  color: var(--center-signal);
   font-size: var(--text-sm);
   text-decoration: none;
+  text-underline-offset: 4px;
 }
 
 .link:hover {
   text-decoration: underline;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 560px) {
+  .device-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .device-col + .device-col {
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--ed-rule);
+  }
+
   .device-actions {
     flex-direction: column-reverse;
   }

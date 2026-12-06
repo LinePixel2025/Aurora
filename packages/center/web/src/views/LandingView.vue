@@ -6,18 +6,9 @@
  * 页面本身不依赖登录态或客户端连接。
  */
 import { computed, onMounted, ref } from 'vue'
+import { motion } from 'motion-v'
 import type { CenterReleaseInfo } from '@aurora/shared'
-import {
-  ArrowRight,
-  Bot,
-  Command,
-  FileDown,
-  MonitorSmartphone,
-  ShieldCheck,
-  Sparkles,
-  Terminal,
-  Workflow,
-} from '@aurora/shared/browser'
+import { ArrowRight, Bot, FileDown, MonitorSmartphone } from '@aurora/shared/browser'
 import { api } from '../lib/api'
 import { navigate } from '../router'
 
@@ -53,36 +44,38 @@ const downloadState = computed(() => {
   if (release.value === null) return '从最新发布页获取安装包'
   return `Aurora v${release.value.version} · ${sizeLabel.value}`
 })
+
+/** hash 路由下页面内锚点不能占用 `#/` 命名空间，目录链接统一走滚动 */
+const coverSections = [
+  { id: 'capabilities', no: '01', label: '能力全景' },
+  { id: 'security', no: '02', label: '安全边界' },
+  { id: 'download', no: '03', label: '下载桌面端' },
+]
+
+function scrollTo(id: string): void {
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 </script>
 
 <template>
   <div class="landing" data-panel="landing">
     <section class="hero">
-      <div class="hero-rail" aria-hidden="true">
-        <span />
-        <i />
-        <i />
-        <i />
-      </div>
-
       <div class="hero-copy">
-        <p class="eyebrow">
-          <span class="eyebrow-dot" aria-hidden="true" />
-          Windows 系统级 Agent
+        <p class="cover-meta">
+          <span class="cover-meta-no ed-folio">Vol. 01</span>
+          <span class="cover-meta-rule" aria-hidden="true" />
+          <span>Windows 系统级 Agent</span>
         </p>
-        <h1>让 Windows<br /><span>自己完成工作。</span></h1>
+
+        <h1>让 <em class="hero-key">Windows</em><br /><span>自己完成工作。</span></h1>
+
         <p class="hero-lede">
           Aurora 常驻在桌面右侧，理解屏幕上的上下文，连接文件、终端与自动化。
           需要时出现，不需要时不打扰。
         </p>
 
         <div class="hero-actions">
-          <a
-            class="hero-primary"
-            :href="downloadHref"
-            data-action="landing.download"
-            @click="releaseLoaded = true"
-          >
+          <a class="hero-primary" :href="downloadHref" data-action="landing.download">
             <FileDown :size="17" :stroke-width="1.9" aria-hidden="true" />
             下载 Aurora
           </a>
@@ -97,11 +90,24 @@ const downloadState = computed(() => {
           </button>
         </div>
 
-        <div class="hero-download-meta">
+        <p class="hero-download-meta">
           <span>{{ downloadState }}</span>
           <span>Windows 10 / 11</span>
           <span>未签名正式版</span>
-        </div>
+        </p>
+
+        <nav class="hero-contents" aria-label="本页目录">
+          <p class="hero-contents-label ed-eyebrow">本期目录</p>
+          <ul class="hero-contents-list">
+            <li v-for="item in coverSections" :key="item.id">
+              <button type="button" class="contents-link" @click="scrollTo(item.id)">
+                <span class="contents-no ed-folio">{{ item.no }}</span>
+                <span class="contents-label">{{ item.label }}</span>
+                <ArrowRight :size="13" :stroke-width="1.8" aria-hidden="true" />
+              </button>
+            </li>
+          </ul>
+        </nav>
       </div>
 
       <div class="hero-stage" aria-label="Aurora Center 控制台预览">
@@ -112,6 +118,7 @@ const downloadState = computed(() => {
         <div class="stage-frame">
           <img src="/aurora-console-preview.png" alt="Aurora Center 控制台设备、会话与控制面板" />
         </div>
+        <p class="stage-caption ed-eyebrow">Plate I · 控制台实况</p>
         <div class="stage-note">
           <Bot :size="15" :stroke-width="1.7" aria-hidden="true" />
           <span>远程会话、文件回传与自动化状态在同一工作台内完成。</span>
@@ -119,51 +126,150 @@ const downloadState = computed(() => {
       </div>
     </section>
 
-    <section id="capabilities" class="capabilities">
+    <motion.section
+      id="capabilities"
+      class="capabilities"
+      :initial="{ opacity: 1, y: 18 }"
+      :while-in-view="{ opacity: 1, y: 0 }"
+      :in-view-options="{ once: true, amount: 0.15 }"
+      :transition="{ duration: 0.5, ease: [0.16, 0.84, 0.3, 1] }"
+    >
       <header class="section-head">
-        <p class="section-kicker">BEYOND A CHAT WINDOW</p>
+        <p class="ed-eyebrow ed-index" data-index="01">
+          能力全景<span class="eyebrow-en">Beyond a chat window</span>
+        </p>
         <h2>不是另一个聊天框，<br />是 Windows 的执行层。</h2>
-        <p>
+        <p class="section-lede">
           Aurora 把模型、工具和系统状态接在同一套会话里。它能看到正在处理的文件，
           也能在获得授权后执行真实操作。
         </p>
       </header>
 
-      <div class="capability-list">
-        <article>
-          <span class="capability-icon"><Sparkles :size="20" :stroke-width="1.7" /></span>
-          <div>
+      <div class="cap-index">
+        <article class="cap-row">
+          <span class="cap-no ed-folio">01</span>
+          <div class="cap-body">
             <h3>无感常驻</h3>
             <p>右侧提示条轻量运行，收起时只留一条状态边；需要输入时再展开，不打断当前工作。</p>
           </div>
-          <span class="capability-code">EDGE</span>
+          <span class="cap-code">EDGE</span>
         </article>
 
-        <article>
-          <span class="capability-icon"><Workflow :size="20" :stroke-width="1.7" /></span>
-          <div>
+        <article class="cap-row">
+          <span class="cap-no ed-folio">02</span>
+          <div class="cap-body">
             <h3>文件自感知</h3>
             <p>监听指定目录，提取图片与常用文档内容，生成可检索的本地知识与后续建议。</p>
           </div>
-          <span class="capability-code">CONTEXT</span>
+          <span class="cap-code">CONTEXT</span>
         </article>
 
-        <article>
-          <span class="capability-icon"><Terminal :size="20" :stroke-width="1.7" /></span>
-          <div>
+        <article class="cap-row">
+          <span class="cap-no ed-folio">03</span>
+          <div class="cap-body">
             <h3>真实电脑操控</h3>
             <p>在权限边界内读写文件、检索项目、运行命令。敏感动作先问，再执行。</p>
           </div>
-          <span class="capability-code">ACTION</span>
+          <span class="cap-code">ACTION</span>
+        </article>
+
+        <article class="cap-row">
+          <span class="cap-no ed-folio">04</span>
+          <div class="cap-body">
+            <h3>远程会话</h3>
+            <p>在浏览器里查看并接管桌面端正在运行的会话。</p>
+          </div>
+          <span class="cap-code">SESSION</span>
+        </article>
+
+        <article class="cap-row">
+          <span class="cap-no ed-folio">05</span>
+          <div class="cap-body">
+            <h3>文件回传</h3>
+            <p>会话里上传文件，也能把客户端产物发回浏览器下载。</p>
+          </div>
+          <span class="cap-code">TRANSFER</span>
+        </article>
+
+        <article class="cap-row">
+          <span class="cap-no ed-folio">06</span>
+          <div class="cap-body">
+            <h3>自动化</h3>
+            <p>按时间或事件触发动作，课前提醒等流程可内置。</p>
+          </div>
+          <span class="cap-code">AUTO</span>
+        </article>
+
+        <article class="cap-row">
+          <span class="cap-no ed-folio">07</span>
+          <div class="cap-body">
+            <h3>计划模式</h3>
+            <p>先给出计划再动工，批准之后才开始写入与执行。</p>
+          </div>
+          <span class="cap-code">PLAN</span>
+        </article>
+
+        <article class="cap-row">
+          <span class="cap-no ed-folio">08</span>
+          <div class="cap-body">
+            <h3>子代理</h3>
+            <p>具名子代理分头处理子任务，读写与执行档位各自受限。</p>
+          </div>
+          <span class="cap-code">AGENT</span>
+        </article>
+
+        <article class="cap-row">
+          <span class="cap-no ed-folio">09</span>
+          <div class="cap-body">
+            <h3>内置浏览器</h3>
+            <p>Agent 自己开浏览器查资料，页面与结果留在会话里。</p>
+          </div>
+          <span class="cap-code">BROWSER</span>
+        </article>
+
+        <article class="cap-row">
+          <span class="cap-no ed-folio">10</span>
+          <div class="cap-body">
+            <h3>插件扩展</h3>
+            <p>工具、面板、主题与小组件都由插件清单声明。</p>
+          </div>
+          <span class="cap-code">PLUGIN</span>
+        </article>
+
+        <article class="cap-row">
+          <span class="cap-no ed-folio">11</span>
+          <div class="cap-body">
+            <h3>桌面小组件</h3>
+            <p>把插件数据钉在桌面，点它不抢当前窗口的焦点。</p>
+          </div>
+          <span class="cap-code">WIDGET</span>
+        </article>
+
+        <article class="cap-row">
+          <span class="cap-no ed-folio">12</span>
+          <div class="cap-body">
+            <h3>语音</h3>
+            <p>语音朗读与麦克风输入，按已配置的服务启用。</p>
+          </div>
+          <span class="cap-code">VOICE</span>
         </article>
       </div>
-    </section>
+    </motion.section>
 
-    <section id="security" class="security-band">
+    <motion.section
+      id="security"
+      class="security-band"
+      :initial="{ opacity: 1, y: 18 }"
+      :while-in-view="{ opacity: 1, y: 0 }"
+      :in-view-options="{ once: true, amount: 0.15 }"
+      :transition="{ duration: 0.5, ease: [0.16, 0.84, 0.3, 1] }"
+    >
       <div class="security-copy">
-        <p class="section-kicker">CONTROL STAYS LOCAL</p>
+        <p class="ed-eyebrow ed-index" data-index="02">
+          安全边界<span class="eyebrow-en">Control stays local</span>
+        </p>
         <h2>远程可见，边界仍在本机。</h2>
-        <p>
+        <p class="section-lede">
           Center 只转发远程会话与白名单配置。凭据由本机安全存储加密；项目根、权限档位与
           敏感工具确认链仍由客户端自己裁决。
         </p>
@@ -172,40 +278,67 @@ const downloadState = computed(() => {
           登录管理你的设备
         </button>
       </div>
-      <div class="security-points">
-        <div>
-          <ShieldCheck :size="18" :stroke-width="1.7" aria-hidden="true" />
-          <strong>白名单配置</strong>
-          <span>远端不能替客户端改全局权限档。</span>
-        </div>
-        <div>
-          <Command :size="18" :stroke-width="1.7" aria-hidden="true" />
-          <strong>会话级覆盖</strong>
-          <span>模型、项目与权限只作用于指定远程会话。</span>
-        </div>
-        <div>
-          <FileDown :size="18" :stroke-width="1.7" aria-hidden="true" />
-          <strong>文件可控</strong>
-          <span>暂存文件 24 小时自动删除。</span>
-        </div>
-      </div>
-    </section>
 
-    <section id="download" class="download-band">
-      <div>
-        <p class="section-kicker">READY FOR WINDOWS</p>
-        <h2>把工作交给 Aurora。</h2>
-        <p>下载桌面端后，用 Center 账号连接设备，即可在浏览器查看和控制远程会话。</p>
+      <div class="security-points">
+        <article class="point">
+          <span class="point-no ed-folio">01</span>
+          <h3>白名单配置</h3>
+          <p>远端不能替客户端改全局权限档。</p>
+        </article>
+        <article class="point">
+          <span class="point-no ed-folio">02</span>
+          <h3>会话级覆盖</h3>
+          <p>模型、项目与权限只作用于指定远程会话。</p>
+        </article>
+        <article class="point">
+          <span class="point-no ed-folio">03</span>
+          <h3>文件可控</h3>
+          <p>暂存文件 24 小时自动删除。</p>
+        </article>
       </div>
-      <div class="download-action">
-        <span class="download-version">{{ versionLabel }}</span>
+    </motion.section>
+
+    <motion.section
+      id="download"
+      class="download-band"
+      :initial="{ opacity: 1, y: 18 }"
+      :while-in-view="{ opacity: 1, y: 0 }"
+      :in-view-options="{ once: true, amount: 0.15 }"
+      :transition="{ duration: 0.5, ease: [0.16, 0.84, 0.3, 1] }"
+    >
+      <div class="download-copy">
+        <p class="ed-eyebrow ed-index" data-index="03">
+          下载<span class="eyebrow-en">Ready for Windows</span>
+        </p>
+        <h2>把工作交给 Aurora。</h2>
+        <p class="section-lede">
+          下载桌面端后，用 Center 账号连接设备，即可在浏览器查看和控制远程会话。
+        </p>
+      </div>
+
+      <div class="download-ticket">
+        <p class="ticket-kicker ed-eyebrow">当前发布</p>
+        <dl class="ticket-rows">
+          <div>
+            <dt>版本</dt>
+            <dd class="download-version">{{ versionLabel }}</dd>
+          </div>
+          <div>
+            <dt>平台</dt>
+            <dd>Windows 10 / 11 · x64</dd>
+          </div>
+          <div>
+            <dt>文件</dt>
+            <dd>{{ sizeLabel }}</dd>
+          </div>
+        </dl>
         <a :href="downloadHref" class="download-button" data-action="landing.download-footer">
           <FileDown :size="18" :stroke-width="1.9" aria-hidden="true" />
           下载 Windows 安装包
         </a>
         <small>{{ downloadState }}</small>
       </div>
-    </section>
+    </motion.section>
 
     <footer class="landing-footer">
       <span>Aurora Center</span>
@@ -217,135 +350,97 @@ const downloadState = computed(() => {
 
 <style scoped>
 .landing {
-  --landing-pad: clamp(20px, 5vw, 80px);
+  --landing-pad: var(--ed-gutter);
   overflow: hidden;
 }
 
 .hero {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 0.88fr) minmax(420px, 1.12fr);
-  gap: clamp(36px, 6vw, 96px);
+  grid-template-columns: minmax(0, 1.08fr) minmax(360px, 0.92fr);
+  gap: clamp(40px, 6vw, 96px);
   align-items: center;
-  min-height: min(780px, calc(100vh - 64px));
-  padding: clamp(64px, 9vw, 120px) var(--landing-pad) clamp(72px, 9vw, 112px);
-  border-bottom: 1px solid var(--border-subtle);
-  background:
-    linear-gradient(90deg, transparent 0 12%, var(--center-grid) 12% 12.08%, transparent 12.08%),
-    var(--center-hero-bg);
-}
-
-.hero-rail {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: clamp(12px, 4vw, 64px);
-  width: 1px;
-  background: var(--center-rail);
-}
-
-.hero-rail span {
-  position: absolute;
-  top: 14%;
-  left: -3px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--center-signal);
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--center-signal) 14%, transparent);
-  animation: aurora-breathe var(--dur-breathe) var(--ease-standard) infinite;
-}
-
-.hero-rail i {
-  position: absolute;
-  left: -9px;
-  width: 19px;
-  height: 1px;
-  background: var(--center-rail-strong);
-}
-
-.hero-rail i:nth-of-type(1) {
-  top: 30%;
-}
-
-.hero-rail i:nth-of-type(2) {
-  top: 58%;
-}
-
-.hero-rail i:nth-of-type(3) {
-  top: 82%;
+  min-height: min(760px, calc(100vh - 64px));
+  padding: clamp(56px, 8vw, 108px) var(--landing-pad) clamp(56px, 8vw, 96px);
+  border-bottom: 1px solid var(--ed-rule-strong);
+  background: var(--center-hero-bg);
 }
 
 .hero-copy {
   position: relative;
   z-index: 1;
-  max-width: 620px;
+  max-width: 640px;
 }
 
-.eyebrow,
-.section-kicker {
-  margin: 0;
-  color: var(--center-signal);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-}
-
-.eyebrow {
-  display: inline-flex;
+.cover-meta {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 22px;
+  gap: 12px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
-.eyebrow-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--status-ok);
+.cover-meta-no {
+  color: var(--center-signal);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: none;
+}
+
+.cover-meta-rule {
+  width: 28px;
+  height: 1px;
+  background: var(--ed-rule-strong);
 }
 
 .hero h1 {
-  margin: 0;
+  margin: 22px 0 0;
   color: var(--text-primary);
   font-family: var(--font-display);
-  font-size: clamp(42px, 5vw, 68px);
-  font-weight: 600;
-  line-height: 0.98;
-  letter-spacing: -0.055em;
+  font-size: clamp(44px, 6vw, 84px);
+  font-weight: 500;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
 }
 
 .hero h1 span {
   white-space: nowrap;
 }
 
+.hero-key {
+  color: var(--center-signal);
+  font-style: italic;
+  font-weight: 500;
+}
+
 .hero-lede {
-  max-width: 560px;
-  margin: 28px 0 0;
+  max-width: 34em;
+  margin: 24px 0 0;
   color: var(--text-secondary);
-  font-size: clamp(15px, 1.4vw, 18px);
-  line-height: 1.75;
+  font-size: clamp(15px, 1.3vw, 17px);
+  line-height: 1.85;
 }
 
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  margin-top: 34px;
+  margin-top: 32px;
 }
 
 .hero-primary,
 .hero-secondary,
-.download-button,
-.security-login {
+.security-login,
+.download-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 9px;
   min-height: 46px;
-  padding: 0 18px;
-  border-radius: 8px;
+  padding: 0 20px;
+  border-radius: 2px;
   font: inherit;
   font-size: var(--text-sm);
   text-decoration: none;
@@ -359,54 +454,117 @@ const downloadState = computed(() => {
 
 .hero-primary,
 .download-button {
-  border: none;
+  border: 1px solid transparent;
   background: var(--center-signal);
   color: var(--center-signal-ink);
   font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .hero-primary:hover,
 .download-button:hover {
   background: var(--center-signal-hover);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }
 
 .hero-secondary {
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--ed-rule-strong);
   background: transparent;
   color: var(--text-primary);
 }
 
 .hero-secondary:hover {
-  background: var(--fill-2);
-  transform: translateY(-1px);
+  border-color: var(--text-secondary);
+  background: var(--fill-1);
+  transform: translateY(-2px);
 }
 
 .hero-download-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 18px;
-  margin-top: 18px;
+  gap: 6px 16px;
+  margin: 18px 0 0;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 11px;
 }
 
 .hero-download-meta span + span::before {
-  content: '/';
-  margin-right: 18px;
-  color: var(--border-strong);
+  content: '·';
+  margin-right: 16px;
+  color: var(--ed-rule-strong);
+}
+
+.hero-contents {
+  margin-top: clamp(30px, 4vw, 46px);
+  padding-top: 12px;
+  border-top: 1px solid var(--ed-rule-strong);
+}
+
+.hero-contents-label {
+  margin: 0 0 4px;
+}
+
+.hero-contents-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contents-link {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px 9px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+
+.hero-contents-list li + li .contents-link {
+  padding-left: 12px;
+  border-left: 1px solid var(--ed-rule);
+}
+
+.contents-no {
+  color: var(--center-signal);
+  font-size: 12px;
+}
+
+.contents-link svg {
+  margin-left: auto;
+  color: var(--center-signal);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition:
+    opacity var(--transition-fast),
+    transform var(--dur-press) var(--ease-standard);
+}
+
+.contents-link:hover {
+  color: var(--text-primary);
+}
+
+.contents-link:hover svg,
+.contents-link:focus-visible svg {
+  opacity: 1;
+  transform: none;
 }
 
 .hero-stage {
   position: relative;
   z-index: 1;
   min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--center-frame-border);
-  border-radius: 12px;
-  background: var(--center-frame);
-  box-shadow: var(--shadow-3);
+  padding: 6px 0 6px clamp(24px, 3vw, 44px);
+  border-left: 1px solid var(--ed-rule);
 }
 
 .stage-topline {
@@ -414,12 +572,11 @@ const downloadState = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  height: 30px;
-  padding: 0 6px;
+  height: 26px;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 10px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.12em;
 }
 
 .stage-topline span:first-child {
@@ -437,9 +594,9 @@ const downloadState = computed(() => {
 
 .stage-frame {
   overflow: hidden;
-  border: 1px solid var(--center-frame-border);
-  border-radius: 8px;
-  background: #090b0d;
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: var(--center-frame);
 }
 
 .stage-frame img {
@@ -450,220 +607,296 @@ const downloadState = computed(() => {
   object-position: top center;
 }
 
+.stage-caption {
+  margin: 10px 0 0;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+}
+
 .stage-note {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 9px;
-  min-height: 42px;
-  padding: 0 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ed-rule);
   color: var(--text-secondary);
   font-size: var(--text-xs);
+  line-height: 1.6;
 }
 
 .stage-note svg {
   flex: 0 0 auto;
+  margin-top: 1px;
   color: var(--center-signal);
 }
 
-.capabilities {
-  padding: clamp(76px, 10vw, 144px) var(--landing-pad);
-  border-bottom: 1px solid var(--border-subtle);
+.capabilities,
+.security-band,
+.download-band {
+  padding: clamp(64px, 8vw, 116px) var(--landing-pad);
+}
+
+.capabilities,
+.security-band {
+  border-bottom: 1px solid var(--ed-rule-strong);
 }
 
 .section-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 480px);
-  gap: 18px 64px;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 460px);
+  gap: 16px 60px;
   align-items: end;
 }
 
-.section-head .section-kicker {
+.section-head .ed-eyebrow {
   grid-column: 1 / -1;
+  margin: 0;
+}
+
+.eyebrow-en {
+  margin-left: 12px;
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: none;
 }
 
 .section-head h2,
 .security-copy h2,
-.download-band h2 {
+.download-copy h2 {
   margin: 0;
   color: var(--text-primary);
   font-family: var(--font-display);
-  font-size: clamp(34px, 4.5vw, 60px);
-  font-weight: 600;
-  line-height: 1.04;
-  letter-spacing: -0.045em;
+  font-size: clamp(32px, 4.2vw, 56px);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
 }
 
-.section-head > p:last-child,
-.security-copy > p,
-.download-band > div > p:last-child {
+.section-lede {
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--text-base);
-  line-height: 1.8;
+  line-height: 1.85;
 }
 
-.capability-list {
-  display: grid;
-  margin-top: clamp(48px, 7vw, 88px);
-  border-top: 1px solid var(--border-subtle);
+.cap-index {
+  margin-top: clamp(40px, 5vw, 64px);
+  border-top: 1px solid var(--ed-rule-strong);
 }
 
-.capability-list article {
+.cap-row {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 120px;
-  gap: 24px;
-  align-items: center;
-  min-height: 132px;
-  padding: 24px 0;
-  border-bottom: 1px solid var(--border-subtle);
+  grid-template-columns: 56px minmax(0, 1fr) 120px;
+  gap: 8px 24px;
+  align-items: start;
+  padding: clamp(22px, 2.6vw, 34px) 0;
+  border-bottom: 1px solid var(--ed-rule);
+  transition: background var(--transition-fast);
 }
 
-.capability-icon {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 8px;
-  background: var(--fill-1);
+.cap-row:hover {
+  background: var(--center-card);
+}
+
+.cap-no {
+  padding-top: 6px;
   color: var(--center-signal);
+  font-size: 14px;
+  letter-spacing: 0.08em;
 }
 
-.capability-list h3 {
-  margin: 0 0 7px;
+.cap-body h3 {
+  margin: 0 0 8px;
   color: var(--text-primary);
-  font-size: var(--text-lg);
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
-.capability-list p {
-  max-width: 760px;
+.cap-body p {
+  max-width: 62ch;
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  line-height: 1.7;
+  line-height: 1.8;
 }
 
-.capability-code {
+.cap-code {
+  justify-self: end;
+  padding-top: 8px;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 10px;
-  letter-spacing: 0.12em;
-  text-align: right;
+  letter-spacing: 0.2em;
 }
 
 .security-band {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.85fr);
-  gap: clamp(48px, 8vw, 128px);
-  padding: clamp(72px, 9vw, 128px) var(--landing-pad);
-  border-bottom: 1px solid var(--border-subtle);
+  grid-template-columns: minmax(0, 1.05fr) minmax(320px, 0.95fr);
+  gap: clamp(40px, 6vw, 96px);
   background: var(--center-band);
+}
+
+.security-copy .ed-eyebrow,
+.download-copy .ed-eyebrow {
+  margin: 0;
 }
 
 .security-copy h2 {
   margin-top: 18px;
 }
 
-.security-copy > p {
-  max-width: 680px;
-  margin-top: 24px;
+.security-copy .section-lede {
+  max-width: 640px;
+  margin-top: 20px;
 }
 
 .security-login {
-  margin-top: 30px;
-  border: 1px solid var(--border-strong);
+  margin-top: 28px;
+  border: 1px solid var(--ed-rule-strong);
   background: transparent;
   color: var(--text-primary);
 }
 
 .security-login:hover {
-  background: var(--fill-2);
+  border-color: var(--text-secondary);
+  background: var(--fill-1);
 }
 
 .security-points {
   display: grid;
-  align-content: center;
-  border-top: 1px solid var(--border-subtle);
+  align-content: start;
+  padding-left: clamp(20px, 3vw, 40px);
+  border-left: 1px solid var(--ed-rule);
 }
 
-.security-points div {
+.point {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 4px 12px;
-  align-items: center;
-  min-height: 94px;
-  border-bottom: 1px solid var(--border-subtle);
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 4px 14px;
+  align-content: center;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--ed-rule);
 }
 
-.security-points svg {
+.point:first-child {
+  border-top: 1px solid var(--ed-rule);
+}
+
+.point-no {
   grid-row: 1 / 3;
   color: var(--center-signal);
+  font-size: 13px;
+  letter-spacing: 0.08em;
 }
 
-.security-points strong {
-  align-self: end;
+.point h3 {
+  margin: 0;
   color: var(--text-primary);
-  font-size: var(--text-sm);
-  font-weight: 500;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
 }
 
-.security-points span {
-  align-self: start;
+.point p {
+  margin: 0;
   color: var(--text-secondary);
   font-size: var(--text-xs);
+  line-height: 1.7;
 }
 
 .download-band {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 48px;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  gap: clamp(32px, 5vw, 72px);
   align-items: center;
-  padding: clamp(72px, 9vw, 120px) var(--landing-pad);
-  background: var(--center-download-bg);
 }
 
-.download-band h2 {
-  margin-top: 16px;
+.download-copy h2 {
+  margin-top: 18px;
 }
 
-.download-band > div > p:last-child {
-  max-width: 680px;
+.download-copy .section-lede {
+  max-width: 620px;
   margin-top: 20px;
 }
 
-.download-action {
+.download-ticket {
   display: grid;
-  justify-items: end;
+  gap: 14px;
+  padding: clamp(20px, 2.4vw, 28px);
+  border: 1px solid var(--ed-rule-strong);
+  background: var(--center-download-bg);
+}
+
+.ticket-kicker {
+  margin: 0;
+}
+
+.ticket-rows {
+  display: grid;
+  margin: 0;
+}
+
+.ticket-rows > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px dotted var(--ed-rule);
+  font-size: 12px;
+}
+
+.ticket-rows dt {
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.ticket-rows dd {
+  margin: 0;
+  color: var(--text-primary);
 }
 
 .download-version {
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 13px;
+  font-family: var(--font-display);
+  font-size: 15px;
 }
 
 .download-button {
-  min-height: 52px;
-  padding-inline: 22px;
+  min-height: 50px;
 }
 
-.download-action small {
+.download-ticket small {
   color: var(--text-muted);
   font-size: 11px;
+  line-height: 1.6;
 }
 
 .landing-footer {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 28px;
+  gap: 8px 24px;
   align-items: center;
-  min-height: 72px;
-  padding: 18px var(--landing-pad);
-  border-top: 1px solid var(--border-subtle);
+  min-height: 66px;
+  padding: 16px var(--landing-pad);
   color: var(--text-muted);
   font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.landing-footer span:first-child {
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.02em;
 }
 
 .landing-footer span:last-child {
@@ -678,11 +911,20 @@ const downloadState = computed(() => {
 
   .hero-stage {
     max-width: 860px;
+    padding: 22px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--ed-rule);
   }
 
   .section-head,
-  .security-band {
+  .security-band,
+  .download-band {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .security-points {
+    padding: 18px 0 0;
+    border-left: 0;
   }
 }
 
@@ -692,13 +934,13 @@ const downloadState = computed(() => {
   }
 
   .hero {
-    gap: 42px;
-    padding-top: 58px;
-    padding-bottom: 64px;
+    gap: 34px;
+    padding-top: 46px;
+    padding-bottom: 52px;
   }
 
   .hero h1 {
-    font-size: clamp(42px, 13vw, 60px);
+    font-size: clamp(40px, 12vw, 56px);
   }
 
   .hero-actions,
@@ -711,41 +953,32 @@ const downloadState = computed(() => {
     display: none;
   }
 
-  .hero-stage {
-    padding: 8px;
-    border-radius: 10px;
-  }
-
-  .stage-topline {
-    font-size: 9px;
-  }
-
-  .stage-note {
-    align-items: flex-start;
-    min-height: auto;
-    padding: 11px 8px 5px;
-    line-height: 1.5;
-  }
-
-  .capability-list article {
-    grid-template-columns: 42px minmax(0, 1fr);
-    gap: 16px;
-  }
-
-  .capability-code {
-    display: none;
-  }
-
-  .download-band {
+  .hero-contents-list {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .download-action {
-    justify-items: stretch;
+  .hero-contents-list li + li .contents-link {
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--ed-rule);
   }
 
-  .download-button {
-    width: 100%;
+  .contents-link svg {
+    opacity: 1;
+    transform: none;
+  }
+
+  .cap-row {
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 6px 16px;
+  }
+
+  .cap-code {
+    display: none;
+  }
+
+  .download-ticket {
+    padding: 18px;
   }
 
   .landing-footer span:last-child {
