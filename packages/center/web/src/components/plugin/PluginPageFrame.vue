@@ -307,9 +307,9 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--glass-border-soft);
-  border-radius: var(--radius-md);
-  background: var(--glass-surface);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
 }
 
 .frame-body {
@@ -337,6 +337,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
+  font-family: var(--font-display);
+  font-style: italic;
   pointer-events: none;
 }
 
@@ -346,15 +348,17 @@ onBeforeUnmount(() => {
   left: var(--space-2);
   right: var(--space-2);
   z-index: 2;
-  border-radius: var(--radius-sm);
-  background: var(--bg-overlay);
+  border: 1px solid var(--ed-rule-strong);
+  border-left: 2px solid var(--status-unread);
+  border-radius: 0;
+  background: var(--ed-paper);
   color: var(--text-secondary);
 }
 
 .frame-notice {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
+  border: 1px dashed var(--ed-rule-strong);
+  border-radius: 0;
+  background: transparent;
   color: var(--text-secondary);
   line-height: var(--leading-normal);
 }
@@ -364,7 +368,8 @@ onBeforeUnmount(() => {
 }
 
 .frame-error {
-  border-radius: var(--radius-sm);
+  border-left: 2px solid var(--danger-border);
+  border-radius: 0;
   background: var(--error-fill);
   color: var(--error-text);
 }

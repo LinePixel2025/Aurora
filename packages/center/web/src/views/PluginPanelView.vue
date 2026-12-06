@@ -310,41 +310,46 @@ const presenceLabel = computed(() => {
     :data-plugin-id="pluginId"
     :data-panel-id="panelId"
   >
-    <header class="plugin-head">
-      <div class="plugin-head-text">
-        <h1 class="page-title">{{ activeDevice?.panel.title ?? '插件面板' }}</h1>
-        <p class="page-sub" data-field="plugin.origin">
+    <!-- 专栏头：版本眉题 / 设备与刷新 / 面板题名与出品信息 -->
+    <header class="plugin-masthead">
+      <div class="plugin-masthead-bar">
+        <p class="ed-eyebrow plugin-edition">Plugin · 插件专栏</p>
+        <div class="plugin-head-actions">
+          <label v-if="devices.length > 1" class="plugin-device">
+            <span>设备</span>
+            <select :value="selectedClientId" data-field="plugin.device" @change="onDeviceChange">
+              <option v-for="device in devices" :key="device.clientId" :value="device.clientId">
+                {{ device.name }}{{ device.online ? '' : '（离线）' }}
+              </option>
+            </select>
+          </label>
+          <span
+            v-if="activeDevice"
+            class="plugin-presence"
+            :class="{ online: activeDevice.online }"
+            data-field="plugin.presence"
+          >
+            {{ presenceLabel }}
+          </span>
+          <button
+            class="ui-btn ui-btn--ghost"
+            type="button"
+            data-action="plugin.refresh"
+            :disabled="activeDevice === null || activeDevice.online === false || loading"
+            @click="refresh"
+          >
+            {{ loading ? '…' : '刷新' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="plugin-masthead-main">
+        <h1 class="page-title plugin-title">{{ activeDevice?.panel.title ?? '插件面板' }}</h1>
+        <p class="page-sub plugin-deck" data-field="plugin.origin">
           {{ activeDevice?.plugin.name ?? pluginId }}
           <template v-if="activeDevice"> · v{{ activeDevice.plugin.version }}</template>
           · 实时镜像自桌面侧栏
         </p>
-      </div>
-      <div class="plugin-head-actions">
-        <label v-if="devices.length > 1" class="plugin-device">
-          <span>设备</span>
-          <select :value="selectedClientId" data-field="plugin.device" @change="onDeviceChange">
-            <option v-for="device in devices" :key="device.clientId" :value="device.clientId">
-              {{ device.name }}{{ device.online ? '' : '（离线）' }}
-            </option>
-          </select>
-        </label>
-        <span
-          v-if="activeDevice"
-          class="plugin-presence"
-          :class="{ online: activeDevice.online }"
-          data-field="plugin.presence"
-        >
-          {{ presenceLabel }}
-        </span>
-        <button
-          class="ui-btn ui-btn--ghost"
-          type="button"
-          data-action="plugin.refresh"
-          :disabled="activeDevice === null || activeDevice.online === false || loading"
-          @click="refresh"
-        >
-          {{ loading ? '…' : '刷新' }}
-        </button>
       </div>
     </header>
 
@@ -405,22 +410,43 @@ const presenceLabel = computed(() => {
 .plugin-page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   min-height: 0;
 }
 
-.plugin-head {
+.plugin-masthead {
+  display: grid;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 3px double var(--ed-rule-strong);
+}
+
+.plugin-masthead-bar {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   flex-wrap: wrap;
 }
 
-.plugin-head-text {
+.plugin-edition {
+  margin: 0;
+  letter-spacing: 0.26em;
+}
+
+.plugin-masthead-main {
   display: grid;
   gap: var(--space-1);
   min-width: 0;
+}
+
+.plugin-title {
+  letter-spacing: -0.015em;
+}
+
+.plugin-deck {
+  margin: 0;
+  font-size: 13px;
 }
 
 .plugin-head-actions {
@@ -435,19 +461,26 @@ const presenceLabel = computed(() => {
   align-items: center;
   gap: var(--space-2);
   color: var(--text-muted);
-  font-size: var(--text-xs);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-style: italic;
 }
 
 .plugin-device select {
   min-height: var(--control-h-sm);
   padding: 0 var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: transparent;
   color: var(--text-primary);
   font-family: inherit;
   font-size: var(--text-sm);
   cursor: pointer;
+  transition: border-color var(--transition-fast);
+}
+
+.plugin-device select:hover {
+  border-color: var(--center-signal);
 }
 
 .plugin-presence {
@@ -456,6 +489,7 @@ const presenceLabel = computed(() => {
   gap: 6px;
   color: var(--text-muted);
   font-size: var(--text-xs);
+  letter-spacing: 0.06em;
 }
 
 .plugin-presence::before {
@@ -470,14 +504,18 @@ const presenceLabel = computed(() => {
   background: var(--status-ok);
 }
 
-.plugin-card {
+#app .plugin-card {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-height: 0;
   padding: var(--space-4);
   overflow: auto;
+  background: var(--ed-paper-raised);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  box-shadow: none;
 }
 
 .plugin-empty {
@@ -490,6 +528,13 @@ const presenceLabel = computed(() => {
   text-align: center;
 }
 
+#app .plugin-page > .plugin-empty {
+  border: 1px dashed var(--ed-rule-strong);
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+}
+
 .plugin-empty-text {
   margin: 0;
   max-width: 46ch;
@@ -498,16 +543,26 @@ const presenceLabel = computed(() => {
 
 .plugin-empty.muted {
   color: var(--text-muted);
+  font-family: var(--font-display);
+  font-style: italic;
 }
 
 .plugin-toast {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
+  border: 1px solid var(--ed-rule-strong);
+  border-left: 2px solid var(--center-signal);
+  border-radius: 0;
+  background: var(--ed-paper-raised);
   color: var(--text-primary);
   font-size: var(--text-sm);
+  animation: plugin-toast-in var(--dur-base) var(--ease-spring) both;
+}
+
+@keyframes plugin-toast-in {
+  from {
+    transform: translateY(-4px);
+  }
 }
 
 .confirm-bar {
@@ -519,14 +574,15 @@ const presenceLabel = computed(() => {
   gap: var(--space-2);
   margin-top: auto;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--bg-overlay);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: var(--ed-paper);
 }
 
 .confirm-text {
-  font-size: var(--text-sm);
   color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-size: 12.5px;
 }
 
 .confirm-actions {
@@ -537,21 +593,30 @@ const presenceLabel = computed(() => {
 .confirm-primary,
 .confirm-cancel {
   padding: 3px 12px;
-  border-radius: var(--radius-sm);
+  border-radius: 2px;
+  font: inherit;
   font-size: var(--text-sm);
+  cursor: pointer;
 }
 
 .confirm-primary {
-  background: var(--aurora-blue);
-  color: #fff;
+  border: 1px solid var(--center-signal);
+  background: var(--center-signal);
+  color: var(--center-signal-ink);
 }
 
 .confirm-cancel {
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--ed-rule-strong);
+  background: transparent;
   color: var(--text-secondary);
 }
 
-/* ───────── 基础件（与 FilesView 同款，本页自持） ───────── */
+.confirm-cancel:hover {
+  border-color: var(--ok-text);
+  color: var(--text-primary);
+}
+
+/* ───────── 基础件（本页自持，方角细线口径） ───────── */
 
 .ui-btn {
   display: inline-flex;
@@ -561,7 +626,7 @@ const presenceLabel = computed(() => {
   height: var(--control-h-sm);
   padding: 0 var(--space-3);
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: 2px;
   background: transparent;
   color: var(--text-primary);
   font: inherit;
@@ -582,26 +647,43 @@ const presenceLabel = computed(() => {
 }
 
 .ui-btn--ghost {
-  border-color: var(--border-subtle);
+  border-color: var(--ed-rule-strong);
+  color: var(--text-secondary);
 }
 
 .ui-btn--ghost:hover:not(:disabled) {
-  background: var(--fill-2);
+  background: var(--center-card-hover);
+  border-color: var(--center-signal);
+  color: var(--text-primary);
 }
 
 .ui-card {
-  background: var(--glass-surface);
-  border: 1px solid var(--glass-border-soft);
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  background: var(--ed-paper-raised);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  box-shadow: none;
 }
 
 .ui-error {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
+  border-left: 2px solid var(--danger-border);
+  border-radius: 0;
   background: var(--error-fill);
   color: var(--error-text);
   font-size: var(--text-sm);
+}
+
+/* 全局基件带 #app 前缀，圆角与字重在这里夺回 */
+#app .plugin-page .ui-btn {
+  border-radius: 2px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plugin-toast {
+    animation: none;
+  }
 }
 </style>

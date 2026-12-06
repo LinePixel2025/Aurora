@@ -332,21 +332,26 @@ function gridStyle(node: PluginUiNode): Record<string, string> {
   gap: var(--space-2);
 }
 
+/* 卡片收成「栏目框」：只有一道细线 + 衬线小标题，不做底色块 */
 .node-card {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-raised);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ed-paper) 45%, transparent);
 }
 
 .card-title {
   margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--ed-rule);
   color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
 }
 
 .node-divider {
@@ -354,19 +359,24 @@ function gridStyle(node: PluginUiNode): Record<string, string> {
   height: 1px;
   border: 0;
   margin: var(--space-1) 0;
-  background: var(--border-subtle);
+  background: var(--ed-rule);
 }
 
 .node-heading {
   margin: 0;
-  font-size: var(--text-md);
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
   font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
 }
 
 .node-text {
   margin: 0;
+  color: var(--text-secondary);
   font-size: var(--text-sm);
-  line-height: var(--leading-normal);
+  line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -375,10 +385,12 @@ function gridStyle(node: PluginUiNode): Record<string, string> {
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--fill-2);
-  font-size: var(--text-xs);
+  padding: 1px 7px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: transparent;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
 }
 
 .tone-default {
@@ -409,31 +421,34 @@ function gridStyle(node: PluginUiNode): Record<string, string> {
 
 .progress-track {
   flex: 1;
-  height: 6px;
+  height: 4px;
   overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--fill-2);
+  border-radius: 0;
+  background: var(--ed-rule);
 }
 
 .progress-fill {
   height: 100%;
   border-radius: inherit;
-  background: var(--aurora-blue);
+  background: var(--center-signal);
 }
 
 .progress-label {
   color: var(--text-muted);
+  font-family: var(--font-display);
+  font-variant-numeric: var(--num-tabular);
 }
 
 .node-image {
   max-width: 100%;
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
 }
 
 .node-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -444,10 +459,17 @@ function gridStyle(node: PluginUiNode): Record<string, string> {
   display: flex;
   justify-content: space-between;
   gap: var(--space-2);
+  padding: 5px 0;
+  border-bottom: 1px solid var(--ed-rule);
+}
+
+.node-list li:last-child {
+  border-bottom: 0;
 }
 
 .list-value {
   color: var(--text-secondary);
+  font-variant-numeric: var(--num-tabular);
 }
 
 .node-kv {
@@ -459,9 +481,13 @@ function gridStyle(node: PluginUiNode): Record<string, string> {
 
 .kv-label {
   color: var(--text-muted);
+  font-family: var(--font-display);
+  font-style: italic;
 }
 
 .kv-value {
+  color: var(--text-primary);
+  font-variant-numeric: var(--num-tabular);
   word-break: break-word;
 }
 
@@ -477,29 +503,46 @@ function gridStyle(node: PluginUiNode): Record<string, string> {
 
 .node-table th,
 .node-table td {
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--ed-rule);
   text-align: left;
 }
 
 .node-table th {
+  border-bottom-color: var(--ed-rule-strong);
   color: var(--text-muted);
+  font-family: var(--font-display);
+  font-style: italic;
   font-weight: 500;
+  letter-spacing: 0.03em;
+}
+
+.node-table td {
+  color: var(--text-secondary);
+  font-variant-numeric: var(--num-tabular);
 }
 
 .node-button {
   align-self: flex-start;
   padding: 5px 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--fill-2);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: transparent;
   color: var(--text-primary);
+  font: inherit;
   font-size: var(--text-sm);
-  transition: background var(--transition-fast);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .node-button:hover:not(:disabled) {
-  background: var(--fill-3);
+  border-color: var(--center-signal);
+  background: var(--ed-accent-soft);
+  color: var(--text-primary);
 }
 
 .node-button:disabled {
@@ -514,8 +557,11 @@ function gridStyle(node: PluginUiNode): Record<string, string> {
 }
 
 .field-label {
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-style: italic;
+  letter-spacing: 0.02em;
 }
 
 .node-field input,
@@ -523,11 +569,19 @@ function gridStyle(node: PluginUiNode): Record<string, string> {
 .node-field select {
   width: 100%;
   padding: 5px 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-base);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ed-paper-raised) 88%, transparent);
   color: var(--text-primary);
+  font: inherit;
   font-size: var(--text-sm);
+}
+
+.node-field input:focus,
+.node-field textarea:focus,
+.node-field select:focus {
+  border-color: var(--center-signal);
+  outline: none;
 }
 
 .node-toggle {
@@ -539,6 +593,6 @@ function gridStyle(node: PluginUiNode): Record<string, string> {
 }
 
 .node-toggle input {
-  accent-color: var(--aurora-blue);
+  accent-color: var(--center-signal);
 }
 </style>
