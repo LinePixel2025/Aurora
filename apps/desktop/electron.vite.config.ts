@@ -23,6 +23,8 @@ const windowEntries = {
   widget: r('src/renderer/widget/index.html'),
   // 插件临时对话框（docs/14 §5.8）：窗口 URL 带 `?requestId=`
   dialog: r('src/renderer/dialog/index.html'),
+  // 更新说明窗口（docs/07 §2.2.4）：发现新版本时自动弹出的内部窗口
+  update: r('src/renderer/update/index.html'),
 }
 
 /**

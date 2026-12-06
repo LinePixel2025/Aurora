@@ -10,7 +10,7 @@
 import { app } from 'electron'
 import type { AppUpdater } from 'electron-updater'
 import type { Logger } from '@aurora/shared'
-import { resolveUpdateFeeds, type UpdaterPort } from './updater.js'
+import { resolveUpdateFeeds, normalizeReleaseNotes, type UpdaterPort } from './updater.js'
 
 /** 自测用：把更新源指到本地 HTTP 服务（必须是受信任的调试开关，默认不生效） */
 export const UPDATE_FEED_ENV = 'AURORA_UPDATE_FEED'
@@ -96,7 +96,17 @@ export function createUpdaterPort(logger: Logger, options: UpdaterPortOptions = 
           if (version === '') {
             return null
           }
-          return version === app.getVersion() ? null : { version }
+          if (version === app.getVersion()) return null
+          // 更新说明（2026-12）：GitHub provider 的 Release 正文 / generic latest.yml 的可选字段
+          const releaseNotes = normalizeReleaseNotes(result.updateInfo?.releaseNotes, version)
+          const rawDate = result.updateInfo?.releaseDate
+          const releaseDate =
+            typeof rawDate === 'string' && rawDate.trim() !== '' ? rawDate : undefined
+          return {
+            version,
+            ...(releaseNotes === undefined ? {} : { releaseNotes }),
+            ...(releaseDate === undefined ? {} : { releaseDate }),
+          }
         } catch (error) {
           lastError = error
           if (feed !== '' && feeds.length > 1) {

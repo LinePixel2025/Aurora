@@ -5,6 +5,8 @@ export * from './utils/result.js'
 export * from './utils/logger.js'
 export * from './utils/object.js'
 export * from './utils/format.js'
+// 流光提醒的内容切分 / 分页时长（docs/07 §2.2.3）：主进程与渲染层共用同一份公式
+export * from './utils/banner-content.js'
 
 // 配置
 export * from './config/schema.js'

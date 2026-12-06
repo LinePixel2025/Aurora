@@ -24,6 +24,8 @@ defineProps<{ active: boolean }>()
       <span class="banner-glow-bloom" />
       <span class="banner-glow-halo" />
       <span class="banner-glow-line" />
+      <span class="banner-glow-shimmer" />
+      <span class="banner-glow-sweep" />
     </span>
   </div>
 </template>
@@ -155,6 +157,43 @@ defineProps<{ active: boolean }>()
   animation: banner-glow-spectrum 9.6s linear infinite reverse;
 }
 
+/* ─── Shimmer（2026-12）：第二条错速流光层，增加纵深 ─── */
+.banner-glow-shimmer {
+  height: 30px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--banner-soft) 18%, transparent) 18%,
+    transparent 34%,
+    color-mix(in srgb, var(--banner-cyan) 16%, transparent) 58%,
+    transparent 76%,
+    color-mix(in srgb, var(--banner-violet) 14%, transparent) 92%,
+    transparent 100%
+  );
+  background-size: 140% 100%;
+  filter: blur(10px);
+  opacity: 0.5;
+  animation: banner-glow-drift 12s ease-in-out infinite alternate;
+}
+
+/* ─── Sweep（2026-12）：激活时一次性「极光扫开」 ─── */
+.banner-glow-sweep {
+  height: 10px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--banner-soft) 30%, transparent) 50%,
+    transparent 100%
+  );
+  transform-origin: 50% 0;
+  filter: blur(3px);
+  opacity: 0;
+}
+
+.banner-glow.is-active .banner-glow-sweep {
+  animation: banner-glow-sweep 900ms var(--ease-standard) both;
+}
+
 @keyframes banner-glow-breathe {
   0%,
   100% {
@@ -176,6 +215,32 @@ defineProps<{ active: boolean }>()
   }
 }
 
+@keyframes banner-glow-drift {
+  0% {
+    background-position: 0% 0;
+    transform: translate3d(-4%, 0, 0);
+  }
+  100% {
+    background-position: 100% 0;
+    transform: translate3d(4%, 0, 0);
+  }
+}
+
+@keyframes banner-glow-sweep {
+  0% {
+    opacity: 0.55;
+    transform: translate3d(0, 0, 0) scaleX(0.2);
+  }
+  60% {
+    opacity: 0.85;
+    transform: translate3d(0, 0, 0) scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scaleX(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .banner-glow {
     transition: none;
@@ -184,7 +249,9 @@ defineProps<{ active: boolean }>()
 
   .banner-glow-bloom,
   .banner-glow-halo,
-  .banner-glow-line {
+  .banner-glow-line,
+  .banner-glow-shimmer,
+  .banner-glow-sweep {
     animation: none;
   }
 }

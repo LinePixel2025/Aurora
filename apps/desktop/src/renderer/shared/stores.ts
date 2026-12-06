@@ -310,5 +310,22 @@ export const useUpdateStore = defineStore('update', () => {
     })
   }
 
-  return { state, busy, error, load, check, download, install, bind }
+  /**
+   * 更新说明窗口回执（07 §2.2.4）：`ignore` = 忽略此版本，否则按「稍后」记 seen。
+   * 成功时主进程会关闭说明窗；返回 false 表示当前没有匹配的可用更新。
+   */
+  async function ackNotice(ignore: boolean): Promise<boolean> {
+    const version = state.value?.availableVersion ?? ''
+    if (version === '') return false
+    try {
+      const result = await window.aurora.update.ackNotice({ version, ignore })
+      if (result.ok) return result.value
+      error.value = result.message
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : String(cause)
+    }
+    return false
+  }
+
+  return { state, busy, error, load, check, download, install, bind, ackNotice }
 })

@@ -8,13 +8,18 @@
  *
  * 两个窗口都不走 `bootstrapApp`：浮层只跑一次 `settings:get` + 订阅（见 settings.ts）。
  *
- * 动效的两条时间线（**必须与 BannerCard.vue / GlowBand.vue 的时长一致**）：
- * - 入场：卡片由 `<Transition>` 播「从流光里落下」（Vue 会强制插入一帧初始态，所以真的会动）；
- * - 退场：到 `durationMs - LEAVE_MS` 时把载荷置空（播 leave）+ 光带淡出，
- *   `durationMs` 时再回执关窗 —— 窗口是全透明浮层，动画只能在窗口内完成。
+ * 时间线（**必须与 BannerCard.vue / GlowBand.vue 的动画时长一致**）：
+ * - 入场：卡片由 `<Transition>` 播「从流光里落下」；
+ * - 分页：卡片量完页数后 `@pages` 回来，这里用共享公式
+ *   `bannerEffectiveDurationMs`（与主进程 backstop 同一份）重排总时长与每页节奏；
+ * - 退场：到 `effective - 320ms` 把载荷置空（播 leave）+ 光带淡出，
+ *   `effective` 时再回执关窗。页面计时**只有这一份**，卡片只按 `page` prop 渲染。
+ *
+ * 预览：`?preview=1` 固定短示例；`?preview=pages` 长文示例（截图断言分页 / 页码点）。
  */
 import { onMounted, onUnmounted, ref } from 'vue'
 import type { BannerShowPayload } from '@aurora/shared'
+import { bannerEffectiveDurationMs, bannerPageHoldMs } from '@aurora/shared/browser'
 import BannerCard from './BannerCard.vue'
 import GlowBand from './GlowBand.vue'
 import { ttsMaxChars, ttsReady } from './settings.js'
@@ -23,6 +28,7 @@ const params = new URLSearchParams(window.location.search)
 const layer: 'glow' | 'card' = params.get('layer') === 'glow' ? 'glow' : 'card'
 /** 截图核对用：固定渲染示例卡片，不自动关闭（`AURORA_CAPTURE_ONLY='banner'`） */
 const preview = params.has('preview')
+const previewPages = params.get('preview') === 'pages'
 
 /** 示例内容：与真实卡片走**同一套**渲染与探针（截图证明的是这张卡，而不是另一段静态 HTML） */
 const PREVIEW_PAYLOAD: BannerShowPayload = {
@@ -37,16 +43,43 @@ const PREVIEW_PAYLOAD: BannerShowPayload = {
   size: 'standard',
 }
 
-const payload = ref<BannerShowPayload | null>(preview ? PREVIEW_PAYLOAD : null)
+/** 长文示例：句数刻意超过两页，截图断言页码点与翻页后的正文变化 */
+const PREVIEW_PAGES_PAYLOAD: BannerShowPayload = {
+  id: 'banner-preview-pages',
+  title: '本次更新带来了这些变化',
+  body:
+    '流光提醒的显示层完成重构：标题会逐字浮现，正文会逐词上浮，翻页时还有一道光泽扫过。' +
+    '长文本不再被截断，而是按句自动分成多页轮播，页码点可以随时手动切换。' +
+    '卡片背景保持实色以保证可读性，柔光、高光与描边全部来自伪元素层。' +
+    '更新说明弹窗也会在发现新版本时自动出现，每个版本只弹一次。' +
+    '稍后提醒或忽略此版本都能从托盘再次打开，忽略后该版本不再自动弹出。',
+  speak: false,
+  sound: false,
+  volume: 0.6,
+  durationMs: 60_000,
+  level: 'info',
+  size: 'standard',
+}
+
+const payload = ref<BannerShowPayload | null>(
+  preview ? (previewPages ? PREVIEW_PAGES_PAYLOAD : PREVIEW_PAYLOAD) : null,
+)
 /** 光带层是否点亮（退场时先关掉，让光带跟着淡出） */
 const visible = ref(preview)
 /** 当前展示的 id：载荷退场后仍要用它回执（迟到 / 重复回执由主进程按 id 丢弃） */
-const currentId = ref(preview ? PREVIEW_PAYLOAD.id : '')
+const currentId = ref(preview ? (previewPages ? PREVIEW_PAGES_PAYLOAD.id : PREVIEW_PAYLOAD.id) : '')
+/** 当前页 / 页数：卡片量完经 `pages` 事件回填，App 是唯一的计时方 */
+const pageIndex = ref(0)
+const pageCount = ref(1)
 let offShow: (() => void) | null = null
 let fadeTimer: number | null = null
 let dismissTimer: number | null = null
+let pageTimer: number | null = null
 /** 退场动画是否已开始（决定回执要不要再等一个动画时长） */
 let leaving = false
+/** 本条展示的起点与生效总时长（分页后会被重排；与主进程 backstop 同一公式） */
+let presentedAt = 0
+let effectiveMs = 0
 
 /** 退场动画时长：与 BannerCard 的 leave / GlowBand 的淡出一致 */
 const LEAVE_MS = 320
@@ -62,33 +95,102 @@ function clearTimers(): void {
   }
 }
 
+function clearPageTimer(): void {
+  if (pageTimer !== null) {
+    window.clearTimeout(pageTimer)
+    pageTimer = null
+  }
+}
+
 /** 开始退场：拿掉载荷（卡片播 leave）+ 熄灭光带。重复调用无副作用。 */
 function startLeave(): void {
   if (leaving) return
   leaving = true
+  clearPageTimer()
   payload.value = null
   visible.value = false
 }
 
-/** 收到一条提醒：重置计时并重新播入场动画（排队时上一条已由主进程收掉） */
-function present(next: BannerShowPayload): void {
+/** 按「从展示起点算起的剩余时间」重排淡出 / 回执（分页延长后也走这里）。 */
+function scheduleTimeline(totalMs: number): void {
   clearTimers()
-  leaving = false
-  currentId.value = next.id
-  payload.value = next
-  visible.value = true
-  if (preview) return
+  effectiveMs = totalMs
+  const elapsed = preview ? 0 : performance.now() - presentedAt
+  const remaining = Math.max(0, totalMs - elapsed)
   fadeTimer = window.setTimeout(
     () => {
       fadeTimer = null
       startLeave()
     },
-    Math.max(0, next.durationMs - LEAVE_MS),
+    Math.max(0, remaining - LEAVE_MS),
   )
   dismissTimer = window.setTimeout(() => {
     dismissTimer = null
     void dismiss()
-  }, next.durationMs)
+  }, remaining)
+}
+
+/** 自动翻页：每页停留按共享公式均摊；剩余时间不足就不翻（不延长总时长）。 */
+function startPageTicker(): void {
+  clearPageTimer()
+  if (preview || pageCount.value <= 1) return
+  const hold = bannerPageHoldMs(effectiveMs, pageCount.value)
+  const remaining = effectiveMs - (performance.now() - presentedAt)
+  if (remaining <= LEAVE_MS + 400) return
+  pageTimer = window.setTimeout(advancePage, Math.max(400, Math.min(hold, remaining - LEAVE_MS)))
+}
+
+function advancePage(): void {
+  pageTimer = null
+  if (leaving) return
+  if (pageIndex.value >= pageCount.value - 1) return
+  pageIndex.value += 1
+  const hold = bannerPageHoldMs(effectiveMs, pageCount.value)
+  const remaining = effectiveMs - (performance.now() - presentedAt)
+  if (pageIndex.value < pageCount.value - 1 && remaining > LEAVE_MS + 400) {
+    pageTimer = window.setTimeout(advancePage, Math.max(400, Math.min(hold, remaining - LEAVE_MS)))
+  }
+}
+
+/** 卡片量完页数：>1 页时用共享公式延长总时长并启动自动翻页。 */
+function onPages(count: number): void {
+  pageCount.value = Math.max(1, count)
+  pageIndex.value = 0
+  if (preview) return
+  const current = payload.value
+  if (current === null || pageCount.value <= 1) return
+  const effective = bannerEffectiveDurationMs(current.durationMs, pageCount.value)
+  scheduleTimeline(effective)
+  startPageTicker()
+}
+
+/** 用户点页码点：翻页不延长总时长，按剩余时间重排后续自动翻页。 */
+function onPageRequest(index: number): void {
+  const clamped = Math.min(pageCount.value - 1, Math.max(0, index))
+  if (clamped === pageIndex.value) return
+  pageIndex.value = clamped
+  if (preview) return
+  clearPageTimer()
+  const remaining = effectiveMs - (performance.now() - presentedAt)
+  if (clamped < pageCount.value - 1 && remaining > LEAVE_MS + 500) {
+    const hold = bannerPageHoldMs(effectiveMs, pageCount.value)
+    pageTimer = window.setTimeout(advancePage, Math.max(400, Math.min(hold, remaining - LEAVE_MS)))
+  }
+}
+
+/** 收到一条提醒：重置计时并重新播入场动画（排队时上一条已由主进程收掉） */
+function present(next: BannerShowPayload): void {
+  clearTimers()
+  clearPageTimer()
+  leaving = false
+  currentId.value = next.id
+  payload.value = next
+  visible.value = true
+  pageIndex.value = 0
+  pageCount.value = 1
+  presentedAt = performance.now()
+  if (preview) return
+  scheduleTimeline(next.durationMs)
 }
 
 /**
@@ -100,6 +202,7 @@ function present(next: BannerShowPayload): void {
  */
 async function dismiss(): Promise<void> {
   clearTimers()
+  clearPageTimer()
   const id = currentId.value
   currentId.value = ''
   // 退场还没开始（用户点了关闭）= 需要等一个动画时长；已经开始（到时自动关）= 立刻回执
@@ -125,6 +228,7 @@ async function dismiss(): Promise<void> {
 async function activate(): Promise<void> {
   const id = currentId.value
   clearTimers()
+  clearPageTimer()
   currentId.value = ''
   startLeave()
   if (layer !== 'card' || id === '' || preview) return
@@ -143,6 +247,7 @@ onUnmounted(() => {
   offShow?.()
   offShow = null
   clearTimers()
+  clearPageTimer()
 })
 </script>
 
@@ -154,8 +259,12 @@ onUnmounted(() => {
     :tts-ready="ttsReady"
     :tts-max-chars="ttsMaxChars"
     :muted="preview"
+    :page="pageIndex"
+    :static="preview"
     @close="dismiss"
     @activate="activate"
+    @pages="onPages"
+    @page-request="onPageRequest"
   />
 </template>
 

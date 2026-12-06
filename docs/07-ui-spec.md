@@ -207,6 +207,10 @@
   error = `--status-error`，粗 `clamp(3px, 0.5cqw, 5px)`）。**禁用品牌双色渐变**
   （`--aurora-gradient` 已是纯强调色），卡片背景必须是实色（探针断言 `background-image === none`），
   不出现霓虹彩带 / 拟物。
+  **2026-12「极光玻璃」重构**：实色底不变，层次全部落在伪元素 / 子元素上 ——
+  卡内 `::before` 画语义色柔光与顶部高光、`::after` 画细渐变描边；标题左侧新增
+  **语义徽章**（`Info` / `CircleCheck` / `TriangleAlert` / `CircleX`，取自已登记图标，不新增图标）。
+  卡片自身不挂渐变，`solidBackground` 探针口径保持。
   光带是 Apple Intelligence 风格的多色光谱（品红 → 紫罗兰 → 强调色 → 青 → 琥珀），
   每层经 `color-mix(..., transparent)` 压到 ≤36% 不透明度 + 大半径高斯模糊；
   **类名与关键帧名是 `banner-glow-*`，刻意不复用自感知流光的 `glow-*` / `awareness-glow-*`**
@@ -226,6 +230,10 @@
   行高不变（标题 1.3、正文 1.45）、文字间距 `clamp(10px, 1.4cqw, 16px)`；
   关闭按钮 `clamp(30px, 3.6cqw, 40px)` 方钮，锚定**卡片**右上角
   （`.banner-card` 因此必须 `position: relative`），右侧内边距为它预留位置。
+  **文字浮现与自动翻页（2026-12）**：标题按 token 拆分（CJK 逐字、拉丁逐词，> 48 token
+  回退整段淡入）；正文按页显示 —— 卡内隐藏量测元素按句子累积切页，单页行数仍按档位
+  （2/3/4 行），最多 **8 页**，溢出时末页以「…」收尾；多页卡在正文下方显示**页码点**
+  （`data-field="banner.pageDot"`，可点击回退 / 前进）。正文上限仍为 800 字。
 - **可配置（v38，设置 → 提醒页；2026-11-01 把 `size` 改成显示相对口径；v42 加自定义音效）**：
   `notifications.sound`（提示音）/ `customSoundPath`（v42：自定义音效文件路径，空 = 默认
   Win11 风格合成音）/ `volume`（0–100，提示音与语音共用）/ `speak`（语音朗读）/
@@ -239,8 +247,11 @@
     `dedupeKey`（缺省 `title\0body`）在 3 秒窗口内合并；`durationMs` 缺省 **6000ms**、钳制 2–30s。
   - **动效（2026-10-24 修过一次「弹出来没有动画」）**：
     - **入场**：卡片走 Vue `<Transition>` 的 enter —— 从流光里落下（`translate3d(0, -26px, 0)`
-      + `scale(0.93)` + 淡入，540ms `--ease-spring` 收尾），标题 / 正文再晚 60ms 淡入（层次更清楚）；
-      光带同时淡入并横向铺开（320ms 淡入 / 560ms `scaleX 0.94 → 1`）。
+      + `scale(0.93)` + 淡入，540ms `--ease-spring` 收尾）；标题 token 依次上浮 +
+      轻微模糊淡入（`delay = index × 18ms`），正文每页逐词 opacity + translate（不加 blur）；
+      光带同时淡入并横向铺开（320ms 淡入 / 560ms `scaleX 0.94 → 1`），另有一次性极光扫开。
+    - **翻页（2026-12）**：`<Transition mode="out-in">` + 方向感滑移（下一页自下而上、
+      页码点回退反向）+ 一次性光泽扫过；末页不自动翻，翻页不重播提示音 / 朗读。
     - **退场**：到 `durationMs - 320ms` 把载荷置空（卡片播 leave：向上缩回 + 淡出，320ms）+ 光带淡出，
       `durationMs` 回执关窗。用户点关闭时同样先等这 320ms 再回执，动画才不会被"关窗"截断。
     - **两个硬约束**：① 动画只能靠 `<Transition>`（先插初始态、强制一帧、再切终态）——
@@ -248,8 +259,12 @@
       ② 主进程必须**先 `showInactive()` 再推 `banner:show`**，页面在隐藏窗口里拿不到绘制帧，
       等窗口显示出来时动画已经走完。
     - `prefers-reduced-motion: reduce` 时卡片退化为 120ms 线性淡入淡出、无位移，光带的无限动画关闭。
-  - 渲染层按 `durationMs - 320ms` 开始淡出、到点回执 `banner:dismiss(id)`；主进程另有
-    `durationMs + 1500ms` 的**兜底定时器**（渲染进程崩掉 / 脚本异常时照样收尾，卡片不会永远挂着）。
+  - 渲染层按 `effective - 320ms` 开始淡出、到点回执 `banner:dismiss(id)`；主进程另有
+    `effective + 1500ms` 的**兜底定时器**（渲染进程崩掉 / 脚本异常时照样收尾，卡片不会永远挂着）。
+    `effective` 由分页决定：`min(30s, max(durationMs, pages × 2800ms))`（`durationMs` 语义为下限），
+    每页停留 `max(2800, ceil(effective / pages))`；渲染层在量完页数后经 `banner:measure`
+    附带 `pages` 上报，主进程 `BannerService.reportPages(id, pages)` 用**同一公式**重设兜底，
+    两端不漂移（公式在 `shared/src/utils/banner-content.ts`，主进程与渲染层共用）。
   - 点击卡片任意位置或右上角关闭按钮都会播完退场再回执关闭；主进程收到回执后隐藏两扇窗并推进队列。
     **2026-11-07 起带 `sessionId` 的提醒（目前只有「任务完成」）卡片可点开会话**：整张卡片是
     `role="button"`（Enter / Space 同效）、悬停给 pointer，点击先播退场，再经 `banner:activate`
@@ -286,14 +301,44 @@
   06 §14）；② 插件 `ctx.banner`（`notifications` 权限，15 §3）；③ `ask_user` 提问卡片弹出时
   —— **仅当交互窗未在前台**（不可见或没有键盘焦点）才补一条，`speak: false`、`sound: true`。
   三者都走同一个 `BannerService.show()`，排队与去重因此只有一份实现。
-- **截图与探针**：`banner-card.png` / `banner-glow.png` 两个场景（内部窗口由
-  `captureWindows` 现取，`?preview=1` 渲染固定示例内容）。判据只量矩形 + 计算样式：
+- **截图与探针**：`banner-card.png` / `banner-card-pages.png` / `banner-glow.png` 三个场景
+  （内部窗口由 `captureWindows` 现取，`?preview=1` / `?preview=pages` 渲染固定示例内容）。
+  判据只量矩形 + 计算样式：
   卡片必须与窗口同大（四边各留 8–16px）、卡宽 ≥440px、标题单行（高度按 computed
   line-height 推）、正文字号 ≥17px、标题字号 ≥20px、关闭按钮 ≥28px、正文在卡片内；
   光带贴住顶边、横向 ≥95% 视口、厚度 ≤120px，且 600ms 前后 `background-position` 真有变化。
   另各有一条**动效声明**判据：卡片要能在样式表里找到 `banner-card-enter-active` /
   `leave-active`，光带根的 `transition-duration` 含 `0.32s`（防「动画被删/改名」）。
   「提醒」设置页细节区另钉一枚「试听」按钮存在且可点。
+  **2026-12 增补**：卡片需有语义徽章与 `.banner-token`（标题/正文 token 各 ≥1）；
+  新场景 `banner-card-pages.png`（`?preview=pages` 长文）断言页码点 ≥2、点击末页后正文变化
+  且卡高差 ≤1px；光带新增 shimmer 层（`banner-glow-drift`）。
+
+### 2.2.4 更新说明窗口（update-notice）
+
+> 2026-12 新增。发现新版本时自动弹出的**独立内部窗口**（渲染入口 `src/renderer/update/`，
+> 构建入口名 `update`），展示本次更新内容。
+
+- **形态**：单例、居中（光标所在显示器 workArea，760×640、min 520×420、可调尺寸）、
+  `frame: false` + 自绘标题栏（拖动区 + ×，Esc 关闭）、`focusable: true`、可最小化；
+  **关闭即销毁**（重开重建并重新 `update:getState`，避免版本变化后展示旧说明）；
+  不进 `WINDOW_NAMES`、不写几何、不参与全局缩放与窗口状态广播。
+- **内容**：版本对比头（当前 → 新版本）+ 共享 Markdown 渲染器（`renderMarkdown`，
+  html: false 安全管线）渲染 `releaseNotes`（electron-updater `updateInfo.releaseNotes`
+  归一：string 直取、`{version,note}[]` 取匹配项、20k 字符截断）；无说明时（如 Center
+  generic 源的 `latest.yml` 未带 notes）显示说明缺失 + 「在浏览器查看发布页」链接
+  （`https://github.com/LinePixel2025/Aurora/releases/tag/v<version>`，经窗口外链 handler
+  交给系统浏览器，仅放行 http(s)）。
+- **操作**：`下载更新`（带进度）/ `安装并重启` / `稍后` / `忽略此版本`；
+  `稍后` 与直接关窗记 `seenVersion`，`忽略此版本` 记 `ignoredVersion`（新版本到达自动失效），
+  均经 `update:noticeAck` 回主进程，版本以主进程 `availableVersion` 为准（渲染层传值只做等值比较）。
+- **弹窗策略**：自动检查转 `available` 且该版本未 seen / ignored 时自动弹一次
+  （`<userData>/update-notice.json`，不进配置 Schema、不升 `CONFIG_VERSION`）；
+  托盘「发现新版本 vX：查看更新内容」可随时重开。
+- **数据口径**：`releaseNotes` / `releaseDate` 只随 `update:getState` 全量返回；
+  `update:stateChanged` 广播剥离这两个字段（下载进度 tick 不重复携带大文本），
+  窗口在状态 / 版本变化时重新 `getState`。
+- **截图**：`update-notice.png` 场景（`?preview=1` 固定示例 + 长说明）。
 
 ### 2.3 主界面（Chat Window）
 

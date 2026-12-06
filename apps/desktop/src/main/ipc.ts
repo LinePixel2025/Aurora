@@ -159,6 +159,7 @@ import {
   type SkillSummary,
   type SkillsStatus,
   type SmokeDiagnostics,
+  type UpdateNoticeAckRequest,
   type UpdateState,
   type WindowName,
   type WindowState,
@@ -418,6 +419,11 @@ export interface DesktopDeps {
   onMcpStatusChanged: (listener: (statuses: McpServerStatus[]) => void) => () => void
   /** 自动更新（update:*，docs/09） */
   updater: UpdateControllerLike
+  /**
+   * 更新说明窗口回执（update:noticeAck，07 §2.2.4）：主进程按自身 availableVersion
+   * 校验后落盘 seen / ignored 并关闭窗口；返回 false = 当前没有可用更新（如实拒绝）。
+   */
+  updateNoticeAck?: (request: UpdateNoticeAckRequest) => boolean | Promise<boolean>
   /** Aurora Center 连接（center:status，docs/12）。未装配时（理论上不会）按未启用回答 */
   center?: CenterConnectionLike
   /** 自动化引擎（automation:*，docs/13 §9）。未装配时六条通道按 E_INVALID_STATE 如实报错 */
@@ -1994,7 +2000,13 @@ export function registerIpc(deps: DesktopDeps): () => void {
     const height = typeof request?.height === 'number' ? request.height : Number.NaN
     if (!Number.isFinite(height)) return err('E_INVALID_ARGUMENT', '卡片高度必须是有限数字')
     const id = typeof request?.id === 'string' ? request.id : ''
-    return ok(deps.bannerCardResize({ id, height }))
+    // 分页数（2026-12）：只接受正有限数；非法值按未分页处理，不让渲染层改坏兜底时长。
+    const rawPages = request?.pages
+    const pages =
+      typeof rawPages === 'number' && Number.isFinite(rawPages) && rawPages > 0
+        ? Math.floor(rawPages)
+        : undefined
+    return ok(deps.bannerCardResize({ id, height, ...(pages === undefined ? {} : { pages }) }))
   })
 
   /**
@@ -2372,6 +2384,20 @@ export function registerIpc(deps: DesktopDeps): () => void {
       ),
   )
   handle<boolean>(IPC.update.install, () => ok(deps.updater.install()))
+  /**
+   * 更新说明窗口回执（稍后 / 忽略此版本，07 §2.2.4）。
+   * 版本号只做等值比较：是否「当前有可用更新」以主进程状态机为准，渲染层不能自选版本。
+   */
+  handle<boolean>(
+    IPC.update.noticeAck,
+    async (request: { version?: unknown; ignore?: unknown }) => {
+      if (deps.updateNoticeAck === undefined) return ok(false)
+      const version = typeof request?.version === 'string' ? request.version : ''
+      if (version === '') return ok(false)
+      const accepted = await deps.updateNoticeAck({ version, ignore: request?.ignore === true })
+      return ok(accepted)
+    },
+  )
 
   // ───────────────────────── 推送 ─────────────────────────
 
@@ -2449,7 +2475,10 @@ export function registerIpc(deps: DesktopDeps): () => void {
     broadcast(IPC.mcp.statusChanged, statuses)
   })
   const offUpdate = deps.updater.onStateChanged((state) => {
-    broadcast(IPC.update.stateChanged, state)
+    // 更新说明可能几 KB：只随 update:getState 返回，广播剥离（07 §2.2.4）；
+    // 说明窗在状态 / 版本变化时自己重新 getState。
+    const { releaseNotes: _releaseNotes, releaseDate: _releaseDate, ...light } = state
+    broadcast(IPC.update.stateChanged, light)
   })
   const offHotkey = deps.hotkey.onChange((status) => {
     broadcast(IPC.hotkey.changed, status)

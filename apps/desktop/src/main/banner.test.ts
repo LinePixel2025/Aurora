@@ -274,6 +274,53 @@ describe('BannerService', () => {
     }
   })
 
+  it('分页上报：>1 页按共享公式延长兜底，且只认当前 id', () => {
+    vi.useFakeTimers()
+    try {
+      const { service, hide } = createHarness({
+        minDurationMs: 2_000,
+        preferences: () => ({ sound: true, speak: false, volume: 1, durationMs: 2_000 }),
+      })
+      const outcome = service.show({ title: '分页', body: '长正文' })
+      const id = outcome.id ?? ''
+      // 3 页 → effective = max(2000, 3 × 2800) = 8400 → 兜底 8400 + 1500
+      expect(service.reportPages(id, 3)).toBe(true)
+      // 重复上报幂等
+      expect(service.reportPages(id, 3)).toBe(true)
+      // 错误 id / 非有限值 / 单页都不延长
+      expect(service.reportPages('banner-other', 4)).toBe(false)
+      expect(service.reportPages(id, Number.NaN)).toBe(false)
+      expect(service.reportPages(id, 1)).toBe(false)
+      // 原兜底（2000 + 1500）已过，但被延长了：不能收
+      vi.advanceTimersByTime(3_600)
+      expect(hide).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(6_400)
+      expect(hide).toHaveBeenCalledTimes(1)
+      expect(service.diagnostics().visible).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('分页上报超过 8 页时按 8 页钳制', () => {
+    vi.useFakeTimers()
+    try {
+      const { service, hide } = createHarness({
+        minDurationMs: 2_000,
+        preferences: () => ({ sound: true, speak: false, volume: 1, durationMs: 2_000 }),
+      })
+      const id = service.show({ title: '超长', body: '很多页' }).id ?? ''
+      expect(service.reportPages(id, 100)).toBe(true)
+      // 8 × 2800 = 22400 → 兜底 22400 + 1500
+      vi.advanceTimersByTime(23_800)
+      expect(hide).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(200)
+      expect(hide).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('带 sessionId 的提醒把会话写进载荷；没有时不带这个键（点卡片 = 关闭）', () => {
     const { service, shown } = createHarness()
     service.show({ title: '任务完成', body: '已完成', sessionId: 'main' })

@@ -128,6 +128,8 @@ export interface WindowManagerLike {
   /** 向已存在的指定窗口推送事件；窗口不存在时静默跳过。 */
   sendTo(name: WindowName, channel: string, payload: unknown): void
   onStateChanged(listener: (state: WindowState) => void): () => void
+  /** 显示更新说明窗口（发现新版本自动弹 / 托盘重开，07 §2.2.4） */
+  showUpdateNotice(): boolean
 }
 
 export interface ModeManagerLike {
@@ -236,6 +238,11 @@ export interface BannerServiceLike {
   currentId(): string
   /** 当前展示那条要跳回的会话（没有 / 不带会话时为空串） */
   currentSessionId(): string
+  /**
+   * 渲染层量完分页后的页数回报（2026-12）：>1 时用共享公式延长兜底定时器。
+   * 旧装配方可不实现（IPC 侧按可选调用）。
+   */
+  reportPages?(id: string, pages: number): boolean
 }
 
 /**

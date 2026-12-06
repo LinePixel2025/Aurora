@@ -1847,6 +1847,12 @@ export function smokeScript(
     )
     const updateCheck = expectOk('update.check(开发态)', await window.aurora.update.check())
     record('update.check 开发态安全降级（不联网）', updateCheck?.status === 'disabled', String(updateCheck?.status))
+    // 更新说明窗口回执（07 §2.2.4）：开发态没有可用更新，必须如实拒且不抛错 / 不误记
+    const updateAck = expectOk(
+      'update.ackNotice(开发态)',
+      await window.aurora.update.ackNotice({ version: '0.0.0' }),
+    )
+    record('update.ackNotice 开发态如实拒绝', updateAck === false, String(updateAck))
 
     // 10. 设置页窗口可打开（验证多窗口入口）
     expectOk('window.show(settings)', await win.show('settings'))

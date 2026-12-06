@@ -2,42 +2,105 @@
 /**
  * 流光提醒的**卡片层**（docs/07 §2.2.3）。
  *
- * 视觉口径：Apple HIG 的克制分层 —— 一块 `--bg-overlay` 填充 + 1px hairline + `--radius-lg`
- * 大圆角 + `--shadow-2` 柔和阴影；左侧一条 3px 语义色条（info / success / warning / error）。
- * **不用品牌双色渐变**（`--aurora-gradient` 是纯强调色，全仓禁渐变彩带）。
+ * 视觉口径（2026-12「极光玻璃」重构）：卡片自身仍是 `--bg-overlay` 实色填充
+ * （探针断言 `background-image === none`）—— 语义柔光 / 顶部高光 / 细渐变描边
+ * 全部由 `::before` / `::after` 与子元素承担；左侧语义色条与标题徽章表达档位。
  *
- * 入场 / 退场走 Vue `<Transition>` 而不是「挂载时就把最终 class 写上」：
- * 后者浏览器不会播动画（元素插入时没有发生样式变化），表现就是「弹出来没有动效」。
- * `<Transition>` 会先插入初始态、强制一帧、再切到终态，动画才真的发生。
+ * 文字动效：标题按 token 逐字浮现（CJK 逐字、拉丁逐词）、正文每页逐词上浮；
+ * 翻页用方向感滑移 + 一次性光泽扫过。`static`（截图预览）下全部停在终态。
  *
- * 高度由**内容**决定（`height: auto`），量出来之后立刻回报主进程 —— 主进程把窗口调成
- * 「卡片 + 24px 外边距」。为什么不按字符数估算：真实换行取决于字体与中英混排，
- * 估算偏大 = 透明窗口多出一块挡点击的死区，偏小 = 正文被裁掉。主进程因此只用
- * `BANNER_CARD.initialHeight` 占位（约 1–2 帧），真实高度一律以这里量到的为准。
+ * 自动翻页：卡内隐藏量测元素按句子试排切页（`pagination.ts`），页数经 `pages` 事件
+ * 交给 `App.vue` —— **计时只有 App 一份**（总时长与主进程 backstop 共用公式），
+ * 本组件只按 `page` prop 渲染当前页。
  *
- * 字号 / 内边距 / 关闭按钮全部用 `cqw` 跟卡片宽度联动（根节点是容器查询锚点）：
- * 主进程只决定宽度（按显示器比例），渲染层决定"字有多大"，两边不会各写一套数字。
+ * 高度由内容决定（`height: auto` + 多页时正文视口固定高），量出来立刻回报主进程；
+ * 主进程把窗口调成「卡片 + 24px 外边距」。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { BannerShowPayload } from '@aurora/shared'
+import {
+  CircleCheck,
+  CircleX,
+  Info,
+  TriangleAlert,
+  tokenizeBannerBody,
+  tokenizeBannerTitle,
+} from '@aurora/shared/browser'
 import { useTts } from '../shared/composables/useTts.js'
 import { playBannerSound, stopBannerSound } from '../shared/banner-sound.js'
+import { paginateBannerText } from './pagination.js'
 
 const props = defineProps<{
   payload: BannerShowPayload | null
   ttsReady: boolean
   /** 单次朗读总字数上限（v43：分块前截断，与对话窗同一份 tts.maxChars） */
   ttsMaxChars: number
-  /** 截图核对 / 预览：不播音、不朗读（否则每跑一轮截图都会响） */
+  /** 截图核对 / 预览：不播音、不朗读；文字动画停在终态 */
   muted: boolean
+  /** 当前页（App 的时间线驱动；缺省 0） */
+  page?: number
+  /** 预览模式：token 动画停在终态，保证截图确定性 */
+  static?: boolean
 }>()
 
-const emit = defineEmits<{ close: []; activate: [] }>()
+const emit = defineEmits<{
+  close: []
+  activate: []
+  /** 分页结果（页数）；App 用共享公式重排停留时长 */
+  pages: [count: number]
+  /** 用户点击页码点请求翻页；计时仍由 App 管 */
+  pageRequest: [index: number]
+}>()
 
 const tts = useTts()
 const cardEl = ref<HTMLElement | null>(null)
+const bodyViewportEl = ref<HTMLElement | null>(null)
+const measureEl = ref<HTMLElement | null>(null)
 let observer: ResizeObserver | null = null
 let reportedHeight = -1
+let reportedPages = -1
+
+const pages = ref<string[]>([])
+const pageDirection = ref<'next' | 'prev'>('next')
+const sheenSeq = ref(0)
+
+const pageCount = computed(() => Math.max(1, pages.value.length))
+const pageIndex = computed(() => {
+  const max = pageCount.value - 1
+  return Math.min(max, Math.max(0, props.page ?? 0))
+})
+const multiPage = computed(() => pageCount.value > 1)
+const pageText = computed(() => pages.value[pageIndex.value] ?? '')
+const titleTokens = computed(() =>
+  props.payload === null ? [] : tokenizeBannerTitle(props.payload.title),
+)
+const bodyTokens = computed(() => tokenizeBannerBody(pageText.value))
+const levelIcon = computed(() => {
+  switch (props.payload?.level) {
+    case 'success':
+      return CircleCheck
+    case 'warning':
+      return TriangleAlert
+    case 'error':
+      return CircleX
+    default:
+      return Info
+  }
+})
+
+/** 多页时正文视口固定高（换页不再触发窗口 resize）；单页保持 auto。 */
+const bodyViewportStyle = computed(() =>
+  multiPage.value
+    ? { height: 'calc(var(--banner-body-lines) * 1.45 * var(--banner-body-size))' }
+    : undefined,
+)
+
+const pageTransitionName = computed(() => `banner-page-${pageDirection.value}`)
+
+function tokenDelay(index: number, base: number): Record<string, string> | undefined {
+  if (props.static) return undefined
+  return { animationDelay: `${base + index * 18}ms` }
+}
 
 /**
  * 这张卡是否可点开会话（2026-11-07，docs/07 §2.2.3 / §4）：只有带 `sessionId` 的提醒
@@ -60,13 +123,18 @@ function onCardKeydown(event: KeyboardEvent): void {
   emit('activate')
 }
 
+function onDotClick(index: number): void {
+  if (index === pageIndex.value) return
+  emit('pageRequest', index)
+}
+
 function cardLabel(): string | undefined {
   if (!activatable.value) return undefined
   return `${props.payload?.title ?? ''}，点击打开会话`
 }
 
 /**
- * 把卡片真实高度回报主进程（幂等：0.5px 内的重复回报直接跳过，避免和窗口 resize 来回抖）。
+ * 把卡片真实高度回报主进程（幂等：0.5px 内且页数未变直接跳过，避免和窗口 resize 来回抖）。
  * 用 `offsetHeight` 而不是 `getBoundingClientRect()`：后者把入场动画的 `transform: scale`
  * 算进去，量到的是「动画中的高度」。
  */
@@ -75,10 +143,63 @@ function reportHeight(): void {
   if (element === null) return
   const height = element.offsetHeight
   if (height <= 0) return
-  if (Math.abs(height - reportedHeight) < 0.5) return
+  const pageTotal = pageCount.value
+  if (Math.abs(height - reportedHeight) < 0.5 && pageTotal === reportedPages) return
   reportedHeight = height
-  void window.aurora.banner.measure({ id: props.payload?.id ?? '', height })
+  reportedPages = pageTotal
+  void window.aurora.banner.measure({ id: props.payload?.id ?? '', height, pages: pageTotal })
 }
+
+function linesOf(size: BannerShowPayload['size']): number {
+  return size === 'compact' ? 2 : size === 'large' ? 4 : 3
+}
+
+function waitForFonts(): Promise<void> {
+  const fonts = (document as Document & { fonts?: { ready: Promise<unknown> } }).fonts
+  if (fonts === undefined) return Promise.resolve()
+  let timer: number | undefined
+  const timeout = new Promise<void>((resolve) => {
+    timer = window.setTimeout(resolve, 300)
+  })
+  return Promise.race([fonts.ready.then(() => undefined), timeout]).finally(() => {
+    if (timer !== undefined) window.clearTimeout(timer)
+  })
+}
+
+let paginateSeq = 0
+
+/** 分页量测：隐藏元素与正文同宽 / 同字号，逐句试排（docs/07 §2.2.3）。 */
+async function paginate(): Promise<void> {
+  const next = props.payload
+  if (next === null) {
+    pages.value = []
+    return
+  }
+  const token = (paginateSeq += 1)
+  await waitForFonts()
+  await nextTick()
+  if (token !== paginateSeq || props.payload?.id !== next.id) return
+  const viewport = bodyViewportEl.value
+  const measurer = measureEl.value
+  if (viewport === null || measurer === null) return
+  const width = viewport.clientWidth
+  if (width <= 0) return
+  measurer.style.width = `${width}px`
+  const style = window.getComputedStyle(measurer)
+  const lineHeight = Number.parseFloat(style.lineHeight) || 0
+  if (lineHeight <= 0) return
+  const maxHeight = lineHeight * linesOf(next.size) + 0.5
+  const result = paginateBannerText({ text: next.body, measurer, maxHeight })
+  if (token !== paginateSeq || props.payload?.id !== next.id) return
+  pages.value = result.pages.length > 0 ? result.pages : ['']
+  emit('pages', pages.value.length)
+  void nextTick(() => requestAnimationFrame(reportHeight))
+}
+
+watch(pageIndex, (nextIndex, previousIndex) => {
+  pageDirection.value = nextIndex >= previousIndex ? 'next' : 'prev'
+  sheenSeq.value += 1
+})
 
 watch(
   () => props.payload,
@@ -86,10 +207,13 @@ watch(
     tts.stop()
     // 自定义音效可能比卡片停留时长长：换条 / 清空时先停掉上一条的（与 tts.stop 同一时机）
     stopBannerSound()
+    pages.value = []
     if (next === null) return
     reportedHeight = -1
+    reportedPages = -1
     // 内容换了 → 高度可能变了：等 DOM 更新再量（ResizeObserver 只在尺寸真的变化时才回调）
     void nextTick(() => requestAnimationFrame(reportHeight))
+    void paginate()
     if (props.muted) return
     // 自定义优先、失败回落默认合成音（v42，docs/07 §2.2.3 R4）；音量与朗读共用
     if (next.sound) void playBannerSound(next.volume)
@@ -107,6 +231,7 @@ onMounted(() => {
   observer = new ResizeObserver(() => reportHeight())
   if (cardEl.value !== null) observer.observe(cardEl.value)
   reportHeight()
+  void paginate()
 })
 
 onUnmounted(() => {
@@ -118,7 +243,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="banner-card-root">
+  <div class="banner-card-root" :class="{ 'banner-card-root--static': static }">
     <!--
       入场：从流光里落下（位移 + 轻微放大 + 淡入，春季曲线收尾）。
       退场：向上缩回并淡出 —— 窗口在动画结束后才被主进程隐藏（见 App.vue 的时间线）。
@@ -139,11 +264,53 @@ onUnmounted(() => {
         @keydown="onCardKeydown"
       >
         <span class="banner-card-accent" aria-hidden="true" />
-        <div class="banner-card-text">
-          <h1 class="banner-card-title" data-field="banner.title">{{ payload.title }}</h1>
-          <p v-if="payload.body !== ''" class="banner-card-body" data-field="banner.body">
-            {{ payload.body }}
-          </p>
+        <div class="banner-card-main">
+          <span class="banner-card-badge" aria-hidden="true">
+            <component :is="levelIcon" :size="18" :stroke-width="2" />
+          </span>
+          <div class="banner-card-text">
+            <h1 class="banner-card-title" data-field="banner.title">
+              <span
+                v-for="(token, index) in titleTokens"
+                :key="`title-${index}`"
+                class="banner-token banner-token--title"
+                :style="tokenDelay(index, 0)"
+                >{{ token }}</span
+              >
+            </h1>
+            <template v-if="payload.body !== ''">
+              <div
+                ref="bodyViewportEl"
+                class="banner-card-body-viewport"
+                :class="{ 'is-paged': multiPage }"
+                :style="bodyViewportStyle"
+              >
+                <Transition :name="pageTransitionName" mode="out-in">
+                  <p :key="pageIndex" class="banner-card-body" data-field="banner.body">
+                    <span
+                      v-for="(token, index) in bodyTokens"
+                      :key="`body-${pageIndex}-${index}`"
+                      class="banner-token banner-token--body"
+                      :style="tokenDelay(index, 60)"
+                      >{{ token }}</span
+                    >
+                  </p>
+                </Transition>
+              </div>
+              <div v-if="multiPage" class="banner-card-pager" data-field="banner.pager">
+                <button
+                  v-for="index in pageCount"
+                  :key="`dot-${index}`"
+                  type="button"
+                  class="banner-card-page-dot"
+                  :class="{ 'is-active': index - 1 === pageIndex }"
+                  :aria-label="`第 ${index} 页`"
+                  data-field="banner.pageDot"
+                  @click.stop="onDotClick(index - 1)"
+                />
+              </div>
+            </template>
+          </div>
         </div>
         <button
           class="banner-card-close"
@@ -154,6 +321,14 @@ onUnmounted(() => {
         >
           <span aria-hidden="true">×</span>
         </button>
+        <span
+          v-if="multiPage && !static"
+          :key="`sheen-${sheenSeq}`"
+          class="banner-card-sheen"
+          aria-hidden="true"
+        />
+        <!-- 隐藏量测元素：与正文同字号 / 行高，仅用来试排分页 -->
+        <p ref="measureEl" class="banner-card-body banner-card-measure" aria-hidden="true"></p>
       </article>
     </Transition>
   </div>
@@ -183,11 +358,14 @@ onUnmounted(() => {
   --banner-title-size: clamp(19px, 3.3cqw, 34px);
   --banner-body-size: clamp(16px, 2.8cqw, 28px);
   --banner-body-lines: 3;
+  --banner-level-color: var(--aurora-blue);
   /* 12px 外边距留给阴影：主进程据此把窗口调成「卡片 + 24px」，多出来的区域才会挡住点击 */
   position: relative;
+  isolation: isolate;
   box-sizing: border-box;
   display: flex;
   gap: var(--banner-gap);
+  align-items: stretch;
   width: calc(100% - 24px);
   margin: 12px;
   /* 右侧给关闭按钮留位（pad + 按钮 + 4px 余量）：卡片放大后文字不会压到按钮 */
@@ -202,6 +380,49 @@ onUnmounted(() => {
   cursor: default;
   transform-origin: 50% 0;
   will-change: transform, opacity;
+}
+
+/*
+ * 极光玻璃层次（全部落在伪元素上）：
+ * ::before = 语义色柔光 + 顶部高光；::after = 1px 细渐变描边（mask 挖空中心）。
+ * 卡片自身的 background-image 仍是 none —— 截图探针的 solidBackground 口径不变。
+ */
+.banner-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(
+      130% 90% at 10% -20%,
+      color-mix(in srgb, var(--banner-level-color) 16%, transparent),
+      transparent 58%
+    ),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055), transparent 46%);
+}
+
+.banner-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--banner-level-color) 55%, transparent),
+    transparent 38%,
+    transparent 68%,
+    color-mix(in srgb, var(--banner-level-color) 22%, transparent)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
 }
 
 /* 带 sessionId 的提醒整卡可点（跳会话）：其余提醒保持 default + 点卡片关闭 */
@@ -273,22 +494,48 @@ onUnmounted(() => {
 
 /* 语义色条：只表达档位，不做渐变 */
 .banner-card-accent {
+  position: relative;
+  z-index: 1;
   flex: none;
   width: var(--banner-accent);
   border-radius: 2px;
-  background: var(--aurora-blue);
+  background: var(--banner-level-color);
 }
 
-.banner-card--success .banner-card-accent {
-  background: var(--status-ok);
+.banner-card--success {
+  --banner-level-color: var(--status-ok);
 }
 
-.banner-card--warning .banner-card-accent {
-  background: var(--status-unread);
+.banner-card--warning {
+  --banner-level-color: var(--status-unread);
 }
 
-.banner-card--error .banner-card-accent {
-  background: var(--status-error);
+.banner-card--error {
+  --banner-level-color: var(--status-error);
+}
+
+.banner-card-main {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: var(--banner-gap);
+  align-items: flex-start;
+}
+
+.banner-card-badge {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: clamp(2px, 0.5cqw, 6px);
+  color: var(--banner-level-color);
+}
+
+.banner-card-badge :deep(svg) {
+  width: var(--banner-title-size);
+  height: var(--banner-title-size);
 }
 
 .banner-card-text {
@@ -296,19 +543,40 @@ onUnmounted(() => {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: clamp(6px, 0.9cqw, 10px);
+  gap: clamp(5px, 0.8cqw, 9px);
 }
 
-/* 标题与正文比卡片晚一点点出现（30ms 错峰），落下的层次更清楚 */
-.banner-card-enter-active .banner-card-text {
-  animation: banner-card-text-in 300ms var(--ease-standard) both;
-  animation-delay: 60ms;
+/* 文字 token：inline-block 才能做上浮（空白随 token 保留） */
+.banner-token {
+  display: inline-block;
+  white-space: pre;
 }
 
-@keyframes banner-card-text-in {
+.banner-token--title {
+  animation: banner-token-rise 520ms var(--ease-spring) both;
+}
+
+.banner-token--body {
+  animation: banner-token-float 380ms var(--ease-standard) both;
+}
+
+@keyframes banner-token-rise {
   from {
     opacity: 0;
-    transform: translate3d(0, -4px, 0);
+    transform: translate3d(0, 7px, 0);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+@keyframes banner-token-float {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
   }
   to {
     opacity: 1;
@@ -328,6 +596,13 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+.banner-card-body-viewport {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
 .banner-card-body {
   margin: 0;
   font-size: var(--banner-body-size);
@@ -341,8 +616,125 @@ onUnmounted(() => {
   overflow-wrap: anywhere;
 }
 
+/* 隐藏量测元素：display:block 让 line-clamp 失效，scrollHeight 才是整段高度 */
+.banner-card-measure {
+  display: block;
+  position: absolute;
+  top: 0;
+  left: -10000px;
+  height: auto;
+  max-height: none;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: visible;
+}
+
+/* ─── 翻页：方向感滑移（下一页自下而上、页码点回退反向） ─── */
+.banner-page-next-enter-from,
+.banner-page-prev-enter-from {
+  opacity: 0;
+}
+
+.banner-page-next-enter-from {
+  transform: translate3d(0, 16px, 0);
+}
+
+.banner-page-prev-enter-from {
+  transform: translate3d(0, -16px, 0);
+}
+
+.banner-page-next-enter-active,
+.banner-page-prev-enter-active {
+  transition:
+    opacity 260ms var(--ease-standard),
+    transform 360ms var(--ease-spring);
+}
+
+.banner-page-next-leave-active,
+.banner-page-prev-leave-active {
+  transition:
+    opacity 180ms var(--ease-standard),
+    transform 220ms var(--ease-standard);
+}
+
+.banner-page-next-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -14px, 0);
+}
+
+.banner-page-prev-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 14px, 0);
+}
+
+/* 一次性光泽扫过：每次翻页由 key 重挂载重新播放 */
+.banner-card-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    105deg,
+    transparent 32%,
+    rgba(255, 255, 255, 0.13) 45%,
+    transparent 58%
+  );
+  transform: translateX(-120%);
+  animation: banner-card-sheen 720ms var(--ease-standard);
+}
+
+@keyframes banner-card-sheen {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(120%);
+  }
+}
+
+/* 页码点：可点击回退 / 前进；当前页拉长成胶囊 */
+.banner-card-pager {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 0.9cqw, 9px);
+  padding-top: clamp(1px, 0.3cqw, 3px);
+}
+
+.banner-card-page-dot {
+  position: relative;
+  width: clamp(6px, 0.8cqw, 8px);
+  height: clamp(6px, 0.8cqw, 8px);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--text-secondary) 36%, transparent);
+  cursor: pointer;
+  transition:
+    width 180ms var(--ease-standard),
+    background-color 180ms var(--ease-standard);
+}
+
+/* 扩大点击热区（视觉仍是小圆点） */
+.banner-card-page-dot::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.banner-card-page-dot.is-active {
+  width: clamp(16px, 2.2cqw, 24px);
+  background: var(--banner-level-color);
+}
+
+.banner-card-page-dot:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 2px;
+}
+
 .banner-card-close {
   position: absolute;
+  z-index: 3;
   /* 锚定卡片自身（`.banner-card` 是 relative），内缩量与内边距联动 */
   top: calc(var(--banner-pad) - 4px);
   right: calc(var(--banner-pad) - 4px);
@@ -374,6 +766,15 @@ onUnmounted(() => {
   outline-offset: 2px;
 }
 
+/* 截图预览：token 动画停在终态（否则可能截到半透明的中间帧） */
+.banner-card-root--static .banner-token {
+  animation: none;
+}
+
+.banner-card-root--static .banner-card-sheen {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .banner-card-enter-active,
   .banner-card-leave-active {
@@ -388,8 +789,23 @@ onUnmounted(() => {
     transform: none;
   }
 
-  .banner-card-enter-active .banner-card-text {
+  .banner-token,
+  .banner-card-sheen {
     animation: none;
+  }
+
+  .banner-page-next-enter-active,
+  .banner-page-prev-enter-active,
+  .banner-page-next-leave-active,
+  .banner-page-prev-leave-active {
+    transition: opacity 120ms linear;
+  }
+
+  .banner-page-next-enter-from,
+  .banner-page-prev-enter-from,
+  .banner-page-next-leave-to,
+  .banner-page-prev-leave-to {
+    transform: none;
   }
 }
 </style>

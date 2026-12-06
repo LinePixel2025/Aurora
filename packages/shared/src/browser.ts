@@ -18,6 +18,8 @@ export * from './config/permission.js'
 export * from './mode/windowState.js'
 export * from './utils/object.js'
 export * from './utils/format.js'
+// 流光提醒的内容切分 / 分页时长（docs/07 §2.2.3）：主进程与渲染层共用同一份公式
+export * from './utils/banner-content.js'
 
 // Agent 输出的 Markdown 渲染（纯浏览器、零 Node 依赖；样式文件 md.css 由
 // build 脚本拷进 dist，两端经 `@aurora/shared/browser/markdown/md.css` 引入）

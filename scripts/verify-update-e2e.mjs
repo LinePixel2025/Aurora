@@ -11,6 +11,7 @@
  *
  * 前置：先 `pnpm --filter @aurora/desktop package` 生成 release 产物。
  * 用法：node scripts/verify-update-e2e.mjs
+ * 环境变量 `AURORA_RELEASE_DIR`：产物目录换位置时指向别的输出目录。
  *
  * 注意：只读取产物、写临时目录，不会安装或修改任何东西。
  */
@@ -20,11 +21,14 @@ import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
-const releaseDir = join(root, 'apps', 'desktop', 'release')
+const releaseDir =
+  (process.env.AURORA_RELEASE_DIR ?? '').trim() !== ''
+    ? resolve(root, (process.env.AURORA_RELEASE_DIR ?? '').trim())
+    : join(root, 'apps', 'desktop', 'release')
 const exePath = join(releaseDir, 'win-unpacked', 'Aurora.exe')
 const packageJson = JSON.parse(
   await fs.readFile(join(root, 'apps', 'desktop', 'package.json'), 'utf8'),
@@ -130,7 +134,8 @@ async function readLogs() {
 }
 
 let logText = ''
-const deadline = Date.now() + 40_000
+// 冷启动 + 自动检查（默认 20s）在低配 / 高负载机器上可能超过 40s，给到 90s 仍是有界等待
+const deadline = Date.now() + 90_000
 while (Date.now() < deadline) {
   await new Promise((resolveWait) => setTimeout(resolveWait, 1000))
   logText = await readLogs()
@@ -138,8 +143,18 @@ while (Date.now() < deadline) {
   if (child.exitCode !== null) break
 }
 
+// 说明窗日志比「发现新版本」晚一拍（策略判定 + 建窗），再补读一轮
+await new Promise((resolveWait) => setTimeout(resolveWait, 1500))
+logText = await readLogs()
+
 try {
-  child.kill()
+  // Windows 上 child.kill() 只结束主进程，渲染 / GPU 子进程会残留并继续占用安装包目录；
+  // 用 taskkill /T 结束整棵进程树（非 Windows 保持默认行为）。
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+  } else {
+    child.kill()
+  }
 } catch {
   /* 忽略 */
 }
@@ -160,7 +175,9 @@ record('更新源被环境变量覆盖（自测开关生效）', logText.include
 record(
   `发现了伪装的新版本 ${FAKE_VERSION}`,
   logText.includes(`发现新版本`) && logText.includes(FAKE_VERSION),
-  logText.includes('发现新版本') ? '状态机进入 available' : '未出现"发现新版本"日志',
+  logText.includes('发现新版本')
+    ? '状态机进入 available'
+    : `未出现"发现新版本"日志；log 尾部=${JSON.stringify(logText.slice(-300))}`,
 )
 record(
   '确实向本地更新源请求过 latest.yml',
@@ -168,6 +185,11 @@ record(
   served.join(' | ') || '（没有任何请求）',
 )
 record('未停留在检查失败状态', !logText.includes('更新失败'), '')
+record(
+  '自动弹出了更新说明窗口',
+  logText.includes('更新说明窗口已打开'),
+  logText.includes('更新说明窗口已打开') ? '每版本一次自动弹窗' : '未出现自动弹窗日志',
+)
 
 for (const item of results) {
   const line = `${item.ok ? 'PASS' : 'FAIL'} ${item.name}${item.detail === '' ? '' : ` — ${item.detail}`}`

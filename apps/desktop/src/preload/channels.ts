@@ -233,6 +233,7 @@ const CHANNELS = {
     download: 'update:download',
     install: 'update:install',
     stateChanged: 'update:stateChanged',
+    noticeAck: 'update:noticeAck',
   },
   center: {
     status: 'center:status',

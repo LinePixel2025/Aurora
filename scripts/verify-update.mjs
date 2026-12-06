@@ -8,6 +8,9 @@
  *   node scripts/verify-update.mjs --keep     # 校验后保留临时校验文件
  *   node scripts/verify-update.mjs --unpacked <目录>  # 解包目录不在 release/win-unpacked 时指定
  *
+ * 环境变量 `AURORA_RELEASE_DIR`：产物目录被占用 / 已换位置时指向别的输出目录
+ * （如 `--config.directories.output=release-verify` 打包后的 `apps/desktop/release-verify`）。
+ *
  * 覆盖点：
  * 1. NSIS 安装包存在且体积合理（> 30MB，排除空包）；
  * 2. `latest.yml` 版本与 package.json 一致，且 sha512 / size 与安装包**实际内容**一致
@@ -24,7 +27,10 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
-const releaseDir = join(root, 'apps', 'desktop', 'release')
+const releaseDir =
+  (process.env.AURORA_RELEASE_DIR ?? '').trim() !== ''
+    ? resolve(root, (process.env.AURORA_RELEASE_DIR ?? '').trim())
+    : join(root, 'apps', 'desktop', 'release')
 const packageJson = JSON.parse(
   await fs.readFile(join(root, 'apps', 'desktop', 'package.json'), 'utf8'),
 )

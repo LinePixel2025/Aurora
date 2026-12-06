@@ -19,6 +19,7 @@ dist/
 dist-web/
 out/
 release/
+release-verify*/
 coverage/
 .nyc_output/
 *.lcov

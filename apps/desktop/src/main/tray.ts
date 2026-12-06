@@ -30,7 +30,7 @@ export function createTray(deps: DesktopDeps, iconPath: string): TrayController 
     })
   }
 
-  /** 托盘里的更新入口（docs/09 §5）：只在可自动更新时出现，避免开发态噪音 */
+  /** 托盘里的更新入口（docs/09 §5、07 §2.2.4）：只在可自动更新时出现，避免开发态噪音 */
   const updateItems = (): MenuItemConstructorOptions[] => {
     const state = deps.updater.getState()
     if (!state.enabled) return []
@@ -40,13 +40,17 @@ export function createTray(deps: DesktopDeps, iconPath: string): TrayController 
           label: `安装更新 v${state.availableVersion ?? ''} 并重启`,
           click: () => deps.updater.install(),
         },
+        {
+          label: '查看更新内容',
+          click: () => deps.windows.showUpdateNotice(),
+        },
       ]
     }
     if (state.status === 'available') {
       return [
         {
-          label: `发现新版本 v${state.availableVersion ?? ''}：打开设置更新`,
-          click: () => deps.windows.show('settings'),
+          label: `发现新版本 v${state.availableVersion ?? ''}：查看更新内容`,
+          click: () => deps.windows.showUpdateNotice(),
         },
       ]
     }
@@ -56,7 +60,7 @@ export function createTray(deps: DesktopDeps, iconPath: string): TrayController 
         enabled: state.status !== 'checking' && state.status !== 'downloading',
         click: () => {
           void deps.updater.check().then((next) => {
-            if (next.status === 'available') deps.windows.show('settings')
+            if (next.status === 'available') deps.windows.showUpdateNotice()
           })
         },
       },

@@ -17,3 +17,5 @@ pnpm-lock.yaml
 scripts/promo
 Design
 cu-test
+.qoder-credits
+release-verify*

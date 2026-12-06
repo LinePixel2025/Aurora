@@ -339,6 +339,8 @@ export const IPC = {
     download: 'update:download',
     install: 'update:install',
     stateChanged: 'update:stateChanged',
+    /** 更新说明窗口回执（稍后 / 忽略此版本，2026-12） */
+    noticeAck: 'update:noticeAck',
   },
   /** Aurora Center 连接（docs/12）：状态查询 + 账号登录（v0.2.1，§3/§7）+ 设备授权登录（§4.3） */
   center: {

@@ -153,9 +153,11 @@ export type CaptureWindowName =
   | 'widget'
   | 'dialog'
   | 'banner-card'
+  | 'banner-card-pages'
   | 'banner-glow'
   | 'computer-use-overlay'
   | 'computer-use-hud'
+  | 'update-notice'
 
 export interface CaptureTarget {
   name: CaptureWindowName
@@ -327,7 +329,7 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
       const internalGlow = requestedName === 'awareness-glow'
       // 流光提醒的两个内部窗口：卡片（可点）/ 光带（整屏穿透）。它们同样不走 ensure/show
       const bannerKind: 'card' | 'glow' | undefined =
-        requestedName === 'banner-card'
+        requestedName === 'banner-card' || requestedName === 'banner-card-pages'
           ? 'card'
           : requestedName === 'banner-glow'
             ? 'glow'
@@ -339,6 +341,8 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
           : requestedName === 'computer-use-hud'
             ? 'hud'
             : undefined
+      // 更新说明窗口（docs/07 §2.2.4）：同为内部窗口，`?preview=1` 渲染固定示例
+      const updateNoticeTarget = requestedName === 'update-notice'
       const widgetTarget = target.widget
       const dialogTarget = target.dialog
       const pluginWindowTarget = widgetTarget !== undefined || dialogTarget !== undefined
@@ -376,6 +380,9 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
       } else if (internalGlow) {
         win = manager.ensureAwarenessGlowForCapture()
         await manager.whenAwarenessGlowLoaded()
+      } else if (updateNoticeTarget) {
+        win = manager.ensureUpdateNoticeForCapture()
+        await manager.whenUpdateNoticeLoaded()
       } else {
         win = manager.ensure(windowName)
         await manager.whenLoaded(windowName)
@@ -387,6 +394,7 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
         else if (computerUseKind !== undefined) {
           await manager.reloadComputerUseForCapture(computerUseKind, target.query)
         } else if (internalGlow) await manager.reloadAwarenessGlow(target.query)
+        else if (updateNoticeTarget) await manager.reloadUpdateNoticeForCapture(target.query)
         else await manager.reload(windowName, target.query)
       }
       if (!pluginWindowTarget) {
@@ -394,12 +402,14 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
         if (bannerKind !== undefined) manager.showBannerForCapture(bannerKind)
         else if (computerUseKind !== undefined) manager.showComputerUseForCapture(computerUseKind)
         else if (internalGlow) manager.showAwarenessGlow()
+        else if (updateNoticeTarget) manager.showUpdateNoticeForCapture()
         else manager.show(windowName)
         // ensure() 里的加载是 fire-and-forget，必须显式等它结束（否则会截到空图）
         if (bannerKind !== undefined) await manager.whenBannerLoaded(bannerKind)
         else if (computerUseKind !== undefined) {
           await manager.whenComputerUseLoaded(computerUseKind)
         } else if (internalGlow) await manager.whenAwarenessGlowLoaded()
+        else if (updateNoticeTarget) await manager.whenUpdateNoticeLoaded()
         else await manager.whenLoaded(windowName)
       }
       if (target.act !== undefined) {
@@ -6450,6 +6460,10 @@ export const BANNER_CARD_CAPTURE_CHECK = `(async () => {
     const body = document.querySelector('[data-field="banner.body"]')
     const close = document.querySelector('[data-field="banner.close"]')
     const accent = card === null ? null : card.querySelector('.banner-card-accent')
+    // 2026-12：语义徽章 + 标题/正文 token（文字浮现的最小结构判据）
+    const badge = card === null ? null : card.querySelector('.banner-card-badge')
+    const titleTokenCount = document.querySelectorAll('[data-field="banner.title"] .banner-token').length
+    const bodyTokenCount = document.querySelectorAll('[data-field="banner.body"] .banner-token').length
     const viewportWidth = document.documentElement.clientWidth
     const viewportHeight = document.documentElement.clientHeight
     const rectOf = (element) => {
@@ -6556,6 +6570,9 @@ export const BANNER_CARD_CAPTURE_CHECK = `(async () => {
       closeInsideCard: insideCard(closeRect),
       closeClickable: closeRect !== null && closeRect.width >= 28 && closeRect.height >= 28,
       accentBar: accentRect !== null && accentRect.width >= 3 && accentRect.height > 0,
+      badgePresent: badge !== null,
+      titleTokens: titleTokenCount >= 1,
+      bodyTokens: bodyTokenCount >= 1,
       entranceDeclared,
       leavingDeclared,
     }
@@ -6577,11 +6594,144 @@ export const BANNER_CARD_CAPTURE_CHECK = `(async () => {
       bodyText,
       titleFontSize,
       bodyFontSize,
+      badgePresent: badge !== null,
+      titleTokenCount,
+      bodyTokenCount,
       closeSize: closeRect === null ? null : Math.round(closeRect.width),
       fillsWindow,
       conditions,
       pass,
     }
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
+
+/**
+ * 长文分页预览的交互（docs/07 §2.2.3，2026-12）：等页码点出现，记录第 1 页正文，
+ * 再点最后一页。记录挂在 window 上 —— check 在截图之后执行，据此断言「正文真的换了」。
+ */
+export const BANNER_CARD_PAGES_ACT = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    let dots = []
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      dots = Array.from(document.querySelectorAll('[data-field="banner.pageDot"]'))
+      if (dots.length >= 2) break
+      await wait(50)
+    }
+    const body = document.querySelector('[data-field="banner.body"]')
+    window.__bannerProbe = {
+      before: body === null ? '' : (body.textContent || '').trim(),
+      dots: dots.length,
+    }
+    if (dots.length > 0) dots[dots.length - 1].click()
+    await wait(80)
+    return { ok: true, dots: dots.length }
+  } catch (error) {
+    return { ok: false, reason: String(error) }
+  }
+})()`
+
+/**
+ * 长文分页预览的静态预览（docs/07 §2.2.3，2026-12）。
+ *
+ * 断言：页码点 ≥2、点击后当前点在最后一页、正文确实变化、正文视口固定高 ≈ 行数 × 行高
+ * （换页不会把卡片撑高 / 压扁）、正文不溢出视口。
+ */
+export const BANNER_CARD_PAGES_CAPTURE_CHECK = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    await wait(120)
+    const probe = window.__bannerProbe || {}
+    const dots = Array.from(document.querySelectorAll('[data-field="banner.pageDot"]'))
+    const activeIndex = dots.findIndex((element) => element.classList.contains('is-active'))
+    const body = document.querySelector('[data-field="banner.body"]')
+    const text = body === null ? '' : (body.textContent || '').trim()
+    const card = document.querySelector('[data-field="banner.card"]')
+    const viewport = document.querySelector('.banner-card-body-viewport')
+    const viewportHeight = viewport === null ? 0 : viewport.clientHeight
+    const bodyStyle = body === null ? null : getComputedStyle(body)
+    const lineHeight = bodyStyle === null ? 0 : Number.parseFloat(bodyStyle.lineHeight) || 0
+    const size = card === null ? 'standard' : card.getAttribute('data-size') || 'standard'
+    const lines = size === 'compact' ? 2 : size === 'large' ? 4 : 3
+    const expectedHeight = lineHeight * lines
+    const conditions = {
+      dotsAtLeastTwo: dots.length >= 2,
+      clickedLast: dots.length >= 2 && activeIndex === dots.length - 1,
+      textChanged: typeof probe.before === 'string' && probe.before !== '' && text !== '' && text !== probe.before,
+      heightStable: viewportHeight > 0 && Math.abs(viewportHeight - expectedHeight) <= 2,
+      noOverflow: body !== null && body.scrollHeight <= viewportHeight + lineHeight * 0.5,
+      cardVisible: card !== null && card.getBoundingClientRect().height > 0,
+    }
+    const pass = Object.keys(conditions).every((key) => conditions[key] === true)
+    return {
+      dotCount: dots.length,
+      activeIndex,
+      before: typeof probe.before === 'string' ? probe.before.slice(0, 40) : '',
+      after: text.slice(0, 40),
+      viewportHeight,
+      lineHeight,
+      lines,
+      conditions,
+      pass,
+    }
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
+
+/**
+ * 更新说明窗口的静态预览（docs/07 §2.2.4）。
+ *
+ * 判据只量结构与矩形：根节点铺满视口、版本行存在、Markdown 真的渲染成 md-* 块、
+ * 长说明在独立滚动区里可滚动、四个动作 + 关闭按钮都存在且可点、无横向溢出。
+ */
+export const UPDATE_NOTICE_CAPTURE_CHECK = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    await wait(500)
+    const root = document.querySelector('[data-field="update.root"]')
+    const title = document.querySelector('[data-field="update.title"]')
+    const versions = document.querySelector('[data-field="update.versions"]')
+    const notes = document.querySelector('[data-field="update.notes"]')
+    const md = notes === null ? null : notes.querySelector('.md')
+    const primary = document.querySelector('[data-field="update.primary"]')
+    const later = document.querySelector('[data-field="update.later"]')
+    const ignore = document.querySelector('[data-field="update.ignore"]')
+    const releaseLink = document.querySelector('[data-field="update.release-link"]')
+    const close = document.querySelector('[data-field="update.close"]')
+    const clickable = [primary, later, ignore, releaseLink, close].every((element) => {
+      if (element === null) return false
+      const rect = element.getBoundingClientRect()
+      return rect.width >= 24 && rect.height >= 20
+    })
+    const viewportWidth = document.documentElement.clientWidth
+    const viewportHeight = document.documentElement.clientHeight
+    const rootRect = root === null ? null : root.getBoundingClientRect()
+    const fillsViewport =
+      rootRect !== null &&
+      Math.round(rootRect.width) >= viewportWidth - 1 &&
+      Math.round(rootRect.height) >= viewportHeight - 1
+    const notesScrollable = notes !== null && notes.scrollHeight > notes.clientHeight + 8
+    const markdownBlocks =
+      md === null ? 0 : md.querySelectorAll('.md-h, .md-p, .md-list, .md-quote').length
+    const conditions = {
+      rootPresent: root !== null,
+      fillsViewport,
+      hasTitle: title !== null && (title.textContent || '').trim() !== '',
+      hasVersions: versions !== null && (versions.textContent || '').includes('v'),
+      notesPresent: notes !== null,
+      notesScrollable,
+      markdownRendered: markdownBlocks >= 3,
+      buttonsPresent:
+        primary !== null && later !== null && ignore !== null && releaseLink !== null && close !== null,
+      buttonsClickable: clickable,
+      noHorizontalOverflow:
+        document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+    }
+    const pass = Object.keys(conditions).every((key) => conditions[key] === true)
+    return { viewportWidth, viewportHeight, notesScrollable, markdownBlocks, conditions, pass }
   } catch (error) {
     return { reason: String(error), pass: false }
   }
@@ -6619,9 +6769,12 @@ export const BANNER_GLOW_CAPTURE_CHECK = `(async () => {
     const bloom = band === null ? null : band.querySelector('.banner-glow-bloom')
     const halo = band === null ? null : band.querySelector('.banner-glow-halo')
     const line = band === null ? null : band.querySelector('.banner-glow-line')
+    // 2026-12：第二条错速流光层
+    const shimmer = band === null ? null : band.querySelector('.banner-glow-shimmer')
     const bloomStyle = bloom === null ? null : getComputedStyle(bloom)
     const haloStyle = halo === null ? null : getComputedStyle(halo)
     const lineStyle = line === null ? null : getComputedStyle(line)
+    const shimmerStyle = shimmer === null ? null : getComputedStyle(shimmer)
     const haloPositionA = haloStyle === null ? '' : haloStyle.backgroundPosition
     const linePositionA = lineStyle === null ? '' : lineStyle.backgroundPosition
     await wait(600)
@@ -6649,6 +6802,8 @@ export const BANNER_GLOW_CAPTURE_CHECK = `(async () => {
       (bloomStyle === null ? '' : bloomStyle.animationName).includes('banner-glow-breathe') &&
       (haloStyle === null ? '' : haloStyle.animationName).includes('banner-glow-spectrum') &&
       (lineStyle === null ? '' : lineStyle.animationName).includes('banner-glow-spectrum') &&
+      shimmer !== null &&
+      (shimmerStyle === null ? '' : shimmerStyle.animationName).includes('banner-glow-drift') &&
       motionChanged &&
       transitionDuration.includes('0.32s')
     return {
@@ -6661,6 +6816,7 @@ export const BANNER_GLOW_CAPTURE_CHECK = `(async () => {
       haloPositionB,
       linePositionA,
       linePositionB,
+      shimmerAnimation: shimmerStyle === null ? '' : shimmerStyle.animationName,
       motionChanged,
       bandOk,
       pass,

@@ -4,13 +4,15 @@ import type { UpdateState } from '@aurora/shared'
 import {
   UpdateService,
   describeUpdateError,
+  normalizeReleaseNotes,
   resolveUpdateFeeds,
+  RELEASE_NOTES_MAX,
   type UpdaterPort,
 } from './updater.js'
 
 interface FakePortOptions {
   supported?: boolean
-  checkResult?: { version: string } | null
+  checkResult?: { version: string; releaseNotes?: string; releaseDate?: string } | null
   checkError?: unknown
   downloadError?: unknown
   feed?: string
@@ -220,5 +222,52 @@ describe('describeUpdateError', () => {
     expect(describeUpdateError(new Error('Cannot find latest.yml'))).toContain('还没有可用的发行版')
     expect(describeUpdateError(new Error('sha512 checksum mismatch'))).toContain('校验失败')
     expect(describeUpdateError(new Error('something else'))).toContain('something else')
+  })
+})
+
+describe('更新说明（releaseNotes）', () => {
+  it('string 直取并 trim；空白说明按无说明处理', () => {
+    expect(normalizeReleaseNotes('  ## 更新\n- 内容  ', '1.0.0')).toBe('## 更新\n- 内容')
+    expect(normalizeReleaseNotes('   ', '1.0.0')).toBeUndefined()
+    expect(normalizeReleaseNotes(undefined, '1.0.0')).toBeUndefined()
+    expect(normalizeReleaseNotes({ note: 'x' }, '1.0.0')).toBeUndefined()
+  })
+
+  it('数组优先取匹配版本，其次取最后一条', () => {
+    const notes = [
+      { version: '0.9.0', note: '旧版说明' },
+      { version: '1.0.0', note: '新版说明' },
+    ]
+    expect(normalizeReleaseNotes(notes, '1.0.0')).toBe('新版说明')
+    expect(normalizeReleaseNotes(notes, '9.9.9')).toBe('新版说明')
+    expect(normalizeReleaseNotes([{ version: '1.0.0' }], '1.0.0')).toBeUndefined()
+  })
+
+  it('超长说明截断并标注', () => {
+    const long = 'a'.repeat(RELEASE_NOTES_MAX + 50)
+    const normalized = normalizeReleaseNotes(long, '1.0.0') ?? ''
+    expect(normalized.length).toBeLessThan(long.length)
+    expect(normalized.endsWith('（更新说明过长，已截断）')).toBe(true)
+  })
+
+  it('available 透传说明与日期；转为 up-to-date 时清空', async () => {
+    const { port } = createFakePort()
+    port.checkForUpdates = async () => ({
+      version: '0.4.0',
+      releaseNotes: '## 本版更新\n- 弹窗显示更新内容',
+      releaseDate: '2026-12-01T00:00:00.000Z',
+    })
+    const service = new UpdateService({ port, currentVersion: '0.3.0', autoCheckDelayMs: 0 })
+    let next = await service.check()
+    expect(next.status).toBe('available')
+    expect(next.releaseNotes).toContain('弹窗显示更新内容')
+    expect(next.releaseDate).toBe('2026-12-01T00:00:00.000Z')
+
+    port.checkForUpdates = async () => null
+    next = await service.check()
+    expect(next.status).toBe('up-to-date')
+    expect(next.releaseNotes).toBeUndefined()
+    expect(next.releaseDate).toBeUndefined()
+    expect(next.availableVersion).toBeUndefined()
   })
 })

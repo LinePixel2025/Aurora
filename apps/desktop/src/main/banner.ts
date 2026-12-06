@@ -14,12 +14,14 @@
  * 失败口径：`show()` 永不抛错，一律折成 `{ ok, reason }` 回报 —— 提醒只是锦上添花，
  * 不能因为窗口没建起来把 Agent 的工具循环或插件调用带崩。
  */
-import type {
-  BannerCardSize,
-  BannerLevel,
-  BannerRequest,
-  BannerShowPayload,
-  Logger,
+import {
+  bannerEffectiveDurationMs,
+  clampBannerPageCount,
+  type BannerCardSize,
+  type BannerLevel,
+  type BannerRequest,
+  type BannerShowPayload,
+  type Logger,
 } from '@aurora/shared'
 import type { SmartGateVerdict } from './smart-reminder.js'
 
@@ -142,6 +144,8 @@ export class BannerService {
   private readonly queue: PendingBanner[] = []
   /** 兜底收尾定时器（只在有 `current` 时存在） */
   private backstop: ReturnType<typeof setTimeout> | undefined
+  /** 当前这条已上报的分页数（渲染层量完回报；0 = 未分页） */
+  private reportedPages = 0
   private sequence = 0
   private shown = 0
   private disposed = false
@@ -272,6 +276,36 @@ export class BannerService {
     return this.current?.sessionId ?? ''
   }
 
+  /**
+   * 渲染层量完分页后的页数回报（2026-12，docs/07 §2.2.3）。
+   *
+   * 只认当前 id（迟到 / 旧卡片的上报按幂等口径丢弃）；>1 页时按共享公式
+   * `bannerEffectiveDurationMs` 延长兜底定时器 —— 渲染层排队计时用的是同一公式，
+   * 两端不漂移。只延长、不缩短（用户设置时长是下限）。
+   */
+  reportPages(id: string, pages: number): boolean {
+    const current = this.current
+    if (current === undefined || current.id !== id) {
+      this.logger.debug('忽略迟到的流光提醒分页上报', { id, current: current?.id ?? '' })
+      return false
+    }
+    if (!Number.isFinite(pages)) return false
+    const pageCount = clampBannerPageCount(pages)
+    if (pageCount <= 1) return false
+    if (pageCount === this.reportedPages) return true
+    this.reportedPages = pageCount
+    const effective = bannerEffectiveDurationMs(current.durationMs, pageCount, this.maxDurationMs)
+    if (effective <= current.durationMs) return true
+    this.armBackstop(current, effective)
+    this.logger.debug('流光提醒按分页延长兜底', {
+      id,
+      pages: pageCount,
+      durationMs: current.durationMs,
+      effectiveMs: effective,
+    })
+    return true
+  }
+
   /** 应用退出：清掉定时器与队列，不再尝试操作已经销毁的窗口。 */
   dispose(): void {
     this.disposed = true
@@ -314,6 +348,7 @@ export class BannerService {
       return
     }
     this.shown += 1
+    this.reportedPages = 0
     this.armBackstop(payload)
     // 正文可能含用户输入（提问的卡片内容也在内），日志只留标题与长度
     this.logger.info('流光提醒', {
@@ -327,14 +362,14 @@ export class BannerService {
     })
   }
 
-  private armBackstop(payload: BannerShowPayload): void {
+  private armBackstop(payload: BannerShowPayload, durationMs = payload.durationMs): void {
     this.clearBackstop()
     this.backstop = setTimeout(() => {
       this.backstop = undefined
       if (this.current?.id !== payload.id) return
       this.logger.debug('流光提醒超时未收到回执，强制收尾', { id: payload.id })
       this.finishCurrent()
-    }, payload.durationMs + BACKSTOP_GRACE_MS)
+    }, durationMs + BACKSTOP_GRACE_MS)
     // 定时器不该拖住进程退出（主进程里 `unref` 存在；浏览器环境没有它）
     this.backstop.unref?.()
   }

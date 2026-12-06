@@ -184,6 +184,13 @@ electron-builder 首次打包会下载两样东西：Electron 发行包与打包
   等模块真正加载时再挂一条原生监听统一转发。
 - 启动后延迟 20s 静默检查一次（失败只记 warn，不打断启动）；
   设置页与托盘菜单提供手动检查/下载/安装入口。
+- **更新说明与弹窗（2026-12）**：`updateInfo.releaseNotes`（GitHub 源的 Release 正文即
+  `docs/release-notes/vX.Y.Z.md`；generic 源可读 `latest.yml` 的可选 `releaseNotes` 字段）
+  归一后写入 `UpdateState.releaseNotes`，**只随 `update:getState` 返回**，`update:stateChanged`
+  广播剥离文本。发现新版本时经内部窗口 `update-notice` 自动弹一次（每版本一次，
+  `<userData>/update-notice.json` 记录 seen / ignored，不进配置 Schema），
+  托盘「发现新版本：查看更新内容」可重开；无说明时窗口回落「在浏览器查看发布页」链接。
+  关闭 / 稍后 / 忽略经 `update:noticeAck` 回执（07 §2.2.4）。
 
 ### 渲染层
 
@@ -199,12 +206,12 @@ electron-builder 首次打包会下载两样东西：Electron 发行包与打包
 
 | 命令 | 覆盖内容 | 是否需要网络 |
 |---|---|---|
-| `pnpm test` | `UpdateService` 状态机 13 项（含错误降级、busy 去重、进度换算） | 否 |
+| `pnpm test` | `UpdateService` 状态机 13 项（含错误降级、busy 去重、进度换算）+ 更新说明归一 / 弹窗策略（`update-notice`）单测 | 否 |
 | `pnpm verify:release` | 产物验收 14 项：安装包/`latest.yml` 版本一致、**sha512 与 size 与实际文件一致**、blockmap、asar、内置 skills、`app-update.yml` 指向、无明文密钥 | 否 |
 | `pnpm verify:update` | **端到端**：本地起更新源（伪装新版本），启动已打包应用 → 真的报告"发现新版本" | 否（需先打包） |
 | `AURORA_SMOKE=1 pnpm dev` | 开发态 `update:getState` 为 `disabled` 且 `check` 安全降级 | 否 |
 
-`pnpm verify:update` 会打印 5 项断言，覆盖"feed 解析 → 版本比较 → 状态事件"全链路，
+`pnpm verify:update` 会打印 6 项断言，覆盖"feed 解析 → 版本比较 → 状态事件 → 自动弹窗"全链路，
 这是"软件可以正常更新"这一目标的主要证据。
 
 ## 7. 首个版本与后续

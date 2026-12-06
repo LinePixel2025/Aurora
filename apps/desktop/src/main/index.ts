@@ -172,6 +172,7 @@ import {
 import { createNodeOfficePort } from './tools/office-port.js'
 import { UpdateService } from './updater.js'
 import { createUpdaterPort } from './updater-port.js'
+import { UpdateNoticeStore } from './update-notice.js'
 import { createTray, type TrayController } from './tray.js'
 import { SMOKE_FLAG, SMOKE_RESULT_PREFIX, smokeScript } from './smoke.js'
 import {
@@ -206,7 +207,10 @@ import {
   AWARENESS_GLOW_CAPTURE_CHECK,
   AWARENESS_GLOW_SETTLE_ACT,
   BANNER_CARD_CAPTURE_CHECK,
+  BANNER_CARD_PAGES_ACT,
+  BANNER_CARD_PAGES_CAPTURE_CHECK,
   BANNER_GLOW_CAPTURE_CHECK,
+  UPDATE_NOTICE_CAPTURE_CHECK,
   SETTINGS_NOTIFICATIONS_SCHEDULE_ACT,
   SETTINGS_NOTIFICATIONS_SCHEDULE_CHECK,
   SETTINGS_NOTIFICATIONS_SMART_ACT,
@@ -476,6 +480,8 @@ let agent: DesktopAgentHost | undefined
 let sessions: SessionStore | undefined
 let mcp: McpController | undefined
 let updater: UpdateService | undefined
+/** 更新说明弹窗策略（07 §2.2.4）：`<userData>/update-notice.json` 记录 seen / ignored */
+let updateNoticeStore: UpdateNoticeStore | undefined
 /** 分类管线（docs/05 §3）：监听 → 队列 → 提取 → 判定 → 落盘 → 通知 */
 let classification: ClassificationService | undefined
 let fileWatcher: AuroraFileWatcher | undefined
@@ -3320,6 +3326,27 @@ async function bootstrap(): Promise<void> {
     ...(readAutoCheckDelay() === undefined ? {} : { autoCheckDelayMs: readAutoCheckDelay() }),
   })
 
+  // 7.3b 更新说明弹窗（docs/07 §2.2.4、docs/09 §5）：发现新版本自动弹一次（每版本），
+  //      托盘文案随状态变化刷新（修复旧版「托盘菜单可能停在旧状态」）。
+  updateNoticeStore = new UpdateNoticeStore({ userData, logger: logger?.child('updater') })
+  {
+    let lastStatus = updater.getState().status
+    updater.onStateChanged((state) => {
+      if (state.status !== lastStatus) {
+        lastStatus = state.status
+        tray?.refresh()
+      }
+      if (state.status !== 'available') return
+      void (async () => {
+        const version = await updateNoticeStore?.shouldAutoShow(state)
+        if (version === undefined) return
+        if (windows?.showUpdateNotice() === true) await updateNoticeStore?.markSeen(version)
+      })().catch((error: unknown) => {
+        logger?.warn('自动打开更新说明窗口失败', { error: String(error) })
+      })
+    })
+  }
+
   // 7.4 全局快捷键（docs/07 §5）：`general.hotkey` 之前只是个存了不注册的死字段
   hotkeys = new HotkeyManager({
     port: {
@@ -3544,6 +3571,24 @@ async function bootstrap(): Promise<void> {
       }
     },
     updater,
+    updateNoticeAck: async (request) => {
+      const state = updater?.getState()
+      // 版本以状态机为准：渲染层传来的版本只做等值比较（07 §2.2.4）
+      if (
+        state === undefined ||
+        state.availableVersion === undefined ||
+        state.availableVersion !== request.version
+      ) {
+        return false
+      }
+      await updateNoticeStore?.acknowledge(request.version, request.ignore === true)
+      windows?.hideUpdateNotice()
+      logger?.info('更新说明窗口已回执', {
+        version: request.version,
+        ignore: request.ignore === true,
+      })
+      return true
+    },
     center: {
       status: () => centerStatus(),
       login: (request) => centerLogin(request),
@@ -3612,8 +3657,13 @@ async function bootstrap(): Promise<void> {
      * 不存在"把别的卡片量歪"的风险。
      */
     bannerCardResize: (request) => {
+      const id = request.id ?? ''
       const current = bannerService?.currentId() ?? ''
-      if (request.id !== '' && current !== '' && request.id !== current) return false
+      if (id !== '' && current !== '' && id !== current) return false
+      // 分页数先于窗口 resize 落到服务：两者都只认当前 id，迟到上报自动丢弃
+      if (id !== '' && request.pages !== undefined) {
+        bannerService?.reportPages(id, request.pages)
+      }
       return windows?.resizeBannerCard(request.height) ?? false
     },
     /**
@@ -4295,6 +4345,41 @@ async function runCapture(dir: string): Promise<void> {
               coversDisplay,
             coversDisplay,
             targetBounds: `${target.x},${target.y},${target.width},${target.height}`,
+            ...state,
+          }
+        },
+      },
+      // 长文分页（2026-12，docs/07 §2.2.3）：`?preview=pages` 固定长文；
+      // act 等页码点出现后点最后一页，check 断言正文变化与视口高度稳定。
+      {
+        name: 'banner-card-pages',
+        file: 'banner-card-pages.png',
+        query: { layer: 'card', preview: 'pages' },
+        act: BANNER_CARD_PAGES_ACT,
+        settleMs: 520,
+        check: BANNER_CARD_PAGES_CAPTURE_CHECK,
+        nativeCheck: () => {
+          const card = manager.getBannerDiagnostics().card
+          return { pass: card.exists && card.visible, ...card }
+        },
+      },
+      // 更新说明窗口（docs/07 §2.2.4，2026-12）：`preview=1` 渲染固定示例 + 长说明，
+      // 不依赖真实更新状态（dev 下 updater 恒 disabled）。
+      {
+        name: 'update-notice',
+        file: 'update-notice.png',
+        query: { preview: '1' },
+        check: UPDATE_NOTICE_CAPTURE_CHECK,
+        nativeCheck: () => {
+          const state = manager.getUpdateNoticeDiagnostics()
+          return {
+            // 说明窗：可见、可聚焦、可调尺寸、**不置顶**（普通窗口，不抢长期置顶层级）
+            pass:
+              state.exists &&
+              state.visible &&
+              state.focusable === true &&
+              state.resizable === true &&
+              state.alwaysOnTop === false,
             ...state,
           }
         },

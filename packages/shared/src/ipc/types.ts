@@ -745,8 +745,28 @@ export interface UpdateState {
   feed?: string
   /** 最近一次检查时间（ISO） */
   checkedAt?: string
+  /**
+   * 新版本的更新说明（Markdown，2026-12）：electron-updater `updateInfo.releaseNotes`
+   * 归一后的文本。**只随 `update:getState` 全量返回**，`update:stateChanged` 广播会剥离它
+   * （下载进度每秒 tick，不该重复携带几 KB 文本）。
+   */
+  releaseNotes?: string
+  /** 新版本发布日期（ISO；updateInfo.releaseDate 归一，可为空） */
+  releaseDate?: string
   /** 是否处于可用状态（disabled 时为 false） */
   enabled: boolean
+}
+
+/**
+ * 渲染层 → 主进程：更新说明窗口的回执（`update:noticeAck`）。
+ *
+ * `version` 只做等值比较 —— 是否「当前有可用更新」一律以主进程 `update:getState().availableVersion`
+ * 为准，渲染层不能自选版本。`ignore` 为 true 表示「忽略此版本」（记入 `ignoredVersion`，
+ * 新版本到来自动失效）；false / 缺省表示「稍后」（只记 `seenVersion`）。
+ */
+export interface UpdateNoticeAckRequest {
+  version: string
+  ignore?: boolean
 }
 
 // ───────────────────────── MCP ─────────────────────────
@@ -1460,6 +1480,12 @@ export interface BannerMeasureRequest {
   id?: string
   /** 卡片内容的真实高度（CSS 像素） */
   height: number
+  /**
+   * 分页后的页数（2026-12）：>1 时主进程用共享公式
+   * `bannerEffectiveDurationMs` 重设兜底定时器（与渲染层的停留时长对齐）。
+   * 未分页 / 旧渲染层缺省不带。
+   */
+  pages?: number
 }
 
 /** 渲染层 → 主进程的关闭回执（`banner:dismiss`）。 */
@@ -3411,6 +3437,8 @@ export interface AuroraApi {
     /** 退出并安装；调用后进程会结束 */
     install(): Promise<Result<boolean>>
     onStateChanged(listener: (state: UpdateState) => void): () => void
+    /** 更新说明窗口回执（稍后 / 忽略此版本）：主进程按自身 availableVersion 校验 */
+    ackNotice(request: UpdateNoticeAckRequest): Promise<Result<boolean>>
   }
   /** Aurora Center 连接（docs/12）：设置页展示连接机与诊断信息 + 账号 / 设备授权登录 */
   center: {

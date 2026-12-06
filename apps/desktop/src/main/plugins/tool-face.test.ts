@@ -5,11 +5,7 @@ import {
   type PluginSummary,
 } from '@aurora/shared'
 import type { PluginToolContribution } from './manager.js'
-import {
-  applyToolFace,
-  pluginInstallToolFaceWarnings,
-  selectPluginTools,
-} from './tool-face.js'
+import { applyToolFace, pluginInstallToolFaceWarnings, selectPluginTools } from './tool-face.js'
 
 function contribution(
   pluginId: string,

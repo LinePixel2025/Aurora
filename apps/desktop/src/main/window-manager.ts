@@ -42,6 +42,11 @@ import {
 } from './edge-bar-geometry.js'
 import { awarenessGlowBounds, type AwarenessGlowRect } from './awareness-glow.js'
 import { BANNER_CARD, bannerCardBounds, clampBannerCardHeight } from './banner-geometry.js'
+import {
+  UPDATE_NOTICE_WINDOW,
+  updateNoticeBounds,
+  type UpdateNoticeRect,
+} from './update-notice-geometry.js'
 import { nextZoomFactor, zoomActionForInput } from './zoom-shortcuts.js'
 import { clampBoundsToWorkArea, fitSizeToWorkArea, relaxedMinSize } from './window-geometry.js'
 import {
@@ -99,8 +104,18 @@ export interface BannerWindowDiagnostics {
   mousePassthrough: boolean
 }
 
+/** 更新说明窗口的原生状态（截图 / 自测用）。 */
+export interface UpdateNoticeDiagnostics {
+  exists: boolean
+  visible: boolean
+  focusable?: boolean
+  resizable?: boolean
+  alwaysOnTop?: boolean
+  bounds?: UpdateNoticeRect
+}
+
 /** 内部窗口名：不属于 `WINDOW_NAMES`，没有窗口状态机，只由业务直接驱动。 */
-type InternalWindowName = 'awareness-glow' | 'banner' | 'computer-use'
+type InternalWindowName = 'awareness-glow' | 'banner' | 'computer-use' | 'update'
 
 interface WindowSpec {
   width: number
@@ -352,6 +367,13 @@ export class WindowManager {
   private bannerGlowMousePassthrough = false
   private bannerCardWindow: BrowserWindow | undefined
   private bannerCardLoad: Promise<void> | undefined
+  /**
+   * 更新说明窗口（docs/07 §2.2.4，2026-12）：发现新版本时自动弹出的内部窗口。
+   * 单例、居中、可聚焦、可调尺寸；**关闭即销毁**（重开重建并重新 getState），
+   * 不进 `WINDOW_NAMES`、不写几何、不参与全局缩放。
+   */
+  private updateNoticeWindow: BrowserWindow | undefined
+  private updateNoticeLoad: Promise<void> | undefined
   /**
    * Computer Use 浮层（v39，docs/06 §28）：每块显示器一扇透明置顶窗 + 一扇 HUD。
    * 都不在 `WINDOW_NAMES` 里、不写几何、不占任务栏；**不做内容保护**（远程桌面会看不到），
@@ -674,6 +696,147 @@ export class WindowManager {
     if (!sameBounds(win.getBounds(), bounds)) win.setBounds(bounds)
     this.reassertBannerTopmost('glow', win)
     if (!win.isVisible()) win.showInactive()
+  }
+
+  // ───────────────────────── 更新说明窗口（docs/07 §2.2.4） ─────────────────────────
+
+  /**
+   * 显示更新说明窗口（发现新版本自动弹 / 托盘「查看更新内容」重开）。
+   *
+   * 单例、居中、**可聚焦**（用户要读说明、点按钮）；创建后等 `ready-to-show`
+   * 再显示，避免非透明窗口先闪一帧空底色。返回 false = 窗口没能建起来。
+   */
+  showUpdateNotice(): boolean {
+    const win = this.ensureUpdateNotice()
+    if (win === undefined) return false
+    const reveal = (): void => {
+      if (win.isDestroyed()) return
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    }
+    if (win.webContents.isLoadingMainFrame()) win.once('ready-to-show', reveal)
+    else reveal()
+    this.options.logger.info('更新说明窗口已打开')
+    return true
+  }
+
+  /** 关闭更新说明窗口（稍后 / 忽略的回执落盘后由主进程调用）；销毁后下次打开重建。 */
+  hideUpdateNotice(): boolean {
+    const win = this.updateNoticeWindow
+    if (win === undefined || win.isDestroyed()) return false
+    win.close()
+    return true
+  }
+
+  getUpdateNoticeDiagnostics(): UpdateNoticeDiagnostics {
+    const win = this.updateNoticeWindow
+    if (win === undefined || win.isDestroyed()) return { exists: false, visible: false }
+    return {
+      exists: true,
+      visible: win.isVisible(),
+      focusable: win.isFocusable(),
+      resizable: win.isResizable(),
+      alwaysOnTop: win.isAlwaysOnTop(),
+      bounds: win.getBounds(),
+    }
+  }
+
+  /** 截图核对：取说明窗（内部窗口不在 `WINDOW_NAMES` 里，只能现取）。 */
+  ensureUpdateNoticeForCapture(): BrowserWindow {
+    return (
+      this.ensureUpdateNotice() ??
+      (() => {
+        throw new Error('更新说明窗口创建失败')
+      })()
+    )
+  }
+
+  /** 截图核对：等首次加载完成。 */
+  async whenUpdateNoticeLoaded(): Promise<void> {
+    await this.updateNoticeLoad
+  }
+
+  /** 截图核对：带 query 重载（`preview=1` 渲染固定示例内容）。 */
+  async reloadUpdateNoticeForCapture(query: Record<string, string>): Promise<void> {
+    const win = this.ensureUpdateNoticeForCapture()
+    const task = this.load(win, 'update', query)
+    this.updateNoticeLoad = task
+    await task
+  }
+
+  /** 截图核对：显示说明窗（内容由 query / preview 决定，不推数据）。 */
+  showUpdateNoticeForCapture(): void {
+    const win = this.ensureUpdateNoticeForCapture()
+    if (!win.isVisible()) win.show()
+  }
+
+  private ensureUpdateNotice(): BrowserWindow | undefined {
+    const existing = this.updateNoticeWindow
+    if (existing !== undefined && !existing.isDestroyed()) return existing
+
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    const bounds = updateNoticeBounds(display.workArea)
+    const win = new BrowserWindow({
+      ...bounds,
+      show: false,
+      frame: false,
+      transparent: false,
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1c1e' : '#f5f5f7',
+      resizable: true,
+      minimizable: true,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: false,
+      focusable: true,
+      minWidth: UPDATE_NOTICE_WINDOW.minWidth,
+      minHeight: UPDATE_NOTICE_WINDOW.minHeight,
+      title: 'Aurora 更新',
+      webPreferences: {
+        preload: this.options.preloadPath,
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        devTools: this.options.isDev,
+        backgroundThrottling: this.options.backgroundThrottling ?? true,
+      },
+    })
+    win.setMenuBarVisibility(false)
+
+    // 外链（发布页 / 说明里的链接）只放行 http(s) 交给系统浏览器，其余一律拒绝。
+    // 与记忆库窗口同一口径：Markdown 渲染器给外链加 target=_blank，会走到 window-open。
+    const openExternal = (url: string): void => {
+      if (!/^https?:\/\//i.test(url)) return
+      void shell.openExternal(url).catch((error: unknown) => {
+        this.options.logger.warn('打开更新说明外链失败', { url, error: String(error) })
+      })
+    }
+    win.webContents.setWindowOpenHandler(({ url }) => {
+      openExternal(url)
+      return { action: 'deny' }
+    })
+    win.webContents.on('will-navigate', (event, url) => {
+      const current = win.webContents.getURL()
+      if (url === current) return
+      event.preventDefault()
+      openExternal(url)
+    })
+
+    win.on('closed', () => {
+      if (this.updateNoticeWindow === win) {
+        this.updateNoticeWindow = undefined
+        this.updateNoticeLoad = undefined
+      }
+    })
+    win.webContents.on('render-process-gone', (_event, details) => {
+      this.options.logger.error('更新说明窗口渲染进程异常退出', { reason: details.reason })
+      if (!win.isDestroyed()) win.destroy()
+    })
+
+    this.updateNoticeWindow = win
+    this.updateNoticeLoad = this.load(win, 'update')
+    this.options.logger.debug('更新说明窗口已创建', { bounds })
+    return win
   }
 
   /**
@@ -2109,7 +2272,7 @@ export class WindowManager {
     if (glow !== undefined && !glow.isDestroyed()) glow.destroy()
     this.awarenessGlowWindow = undefined
     this.awarenessGlowLoad = undefined
-    for (const win of [this.bannerGlowWindow, this.bannerCardWindow]) {
+    for (const win of [this.bannerGlowWindow, this.bannerCardWindow, this.updateNoticeWindow]) {
       if (win !== undefined && !win.isDestroyed()) win.destroy()
     }
     this.bannerGlowWindow = undefined
@@ -2117,6 +2280,8 @@ export class WindowManager {
     this.bannerGlowMousePassthrough = false
     this.bannerCardWindow = undefined
     this.bannerCardLoad = undefined
+    this.updateNoticeWindow = undefined
+    this.updateNoticeLoad = undefined
     this.removeComputerUseDisplayListener()
     for (const entry of this.computerUseOverlays.values()) {
       if (!entry.win.isDestroyed()) entry.win.destroy()
