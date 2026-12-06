@@ -585,6 +585,68 @@ describe('TtsSynthesizer · dashscope（docs/06 §13.6）', () => {
     expect(second.mimeType).toBe('audio/flac')
   })
 
+  it('output.audio.data 内联 base64url 音频：直接解码并使用 provider 格式', async () => {
+    const audio = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), Buffer.alloc(64)])
+    const { fetchImpl, requests } = sequenceFetch([
+      new Response(
+        JSON.stringify({
+          output: { audio: { data: audio.toString('base64url') }, finish_reason: 'stop' },
+          usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, characters: 2 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    ])
+    const result = await make(
+      fakeSettings({ provider: { type: 'dashscope', baseUrl: DASH_BASE, format: 'mp3' } }),
+      fetchImpl,
+    ).synthesize({ text: '你好' })
+    expect(requests).toHaveLength(1)
+    expect(result.bytes).toBe(audio.length)
+    expect(Buffer.from(result.audioBase64, 'base64')).toEqual(audio)
+    expect(result.mimeType).toBe('audio/mpeg')
+  })
+
+  it('output.audio.data 支持 data URI 并采用其中的 MIME', async () => {
+    const audio = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(64)])
+    const { fetchImpl } = sequenceFetch([
+      new Response(
+        JSON.stringify({
+          output: {
+            audio: { data: 'data:audio/wav;base64,' + audio.toString('base64') },
+            finish_reason: 'stop',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    ])
+    const result = await make(
+      fakeSettings({ provider: { type: 'dashscope-audio', baseUrl: DASH_BASE, format: 'mp3' } }),
+      fetchImpl,
+    ).synthesize({ text: '你好' })
+    expect([...Buffer.from(result.audioBase64, 'base64')]).toEqual([...audio])
+    expect(result.mimeType).toBe('audio/wav')
+  })
+
+  it('内联音频也兼容 output.choices[0].message.content（带音频魔数校验）', async () => {
+    const audio = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), Buffer.alloc(64)])
+    const { fetchImpl } = sequenceFetch([
+      new Response(
+        JSON.stringify({
+          output: {
+            choices: [{ message: { content: audio.toString('base64url') }, finish_reason: 'stop' }],
+            finish_reason: 'stop',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    ])
+    const result = await make(
+      fakeSettings({ provider: { type: 'dashscope-audio', baseUrl: DASH_BASE, format: 'mp3' } }),
+      fetchImpl,
+    ).synthesize({ text: '你好' })
+    expect(Buffer.from(result.audioBase64, 'base64')).toEqual(audio)
+  })
+
   it('output.audio.url 缺失时抛中文错误，附响应体尾巴便于自查', async () => {
     const { fetchImpl } = sequenceFetch([
       new Response(JSON.stringify({ output: {} }), { status: 200 }),

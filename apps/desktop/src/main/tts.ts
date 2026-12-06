@@ -599,18 +599,20 @@ export class TtsSynthesizer {
       }
     }
 
-    return this.downloadDashscopeAudio(response, resolved, timeoutMs, scene)
+    return this.downloadDashscopeAudio(response, resolved, timeoutMs, scene, endpoint)
   }
 
   /**
-   * DashScope 系共用的响应尾段（docs/06 §13.6 / §13.7）：2xx 响应体是 JSON，
-   * 音频在 `output.audio.url`（24h 有效的签名地址），需要二次 GET 下载。
+   * DashScope 系共用的响应尾段（docs/06 §13.6 / §13.7）：2xx 响应体是 JSON。
+   * 正常返回 `output.audio.url`（24h 签名地址，需二次 GET）；部分网关 / 区域会直接
+   * 返回 `output.audio.data`（base64 / base64url，含可选 data URI 前缀）—— 两条都接。
    */
   private async downloadDashscopeAudio(
     response: Response,
     resolved: ResolvedProvider,
     timeoutMs: number,
     scene: '合成' | '连接测试',
+    endpoint: string,
   ): Promise<SynthesisOutcome> {
     const { provider } = resolved
     const raw = await response.text()
@@ -623,11 +625,38 @@ export class TtsSynthesizer {
         message: `合成响应不是合法 JSON（无法取出音频地址）：${sanitizeSignedQuery(tailOf(raw))}`,
       }
     }
+    const inline = extractDashscopeAudioData(body)
+    if (inline !== null) {
+      const { buffer, mimeType } = decodeInlineAudio(inline)
+      if (
+        buffer.length > 0 &&
+        looksLikeAudio(buffer, mimeType ?? MIME_BY_FORMAT[provider.format])
+      ) {
+        return {
+          ok: true,
+          buffer,
+          mimeType: mimeType ?? MIME_BY_FORMAT[provider.format],
+          httpStatus: response.status,
+        }
+      }
+    }
     const audioUrl = extractDashscopeAudioUrl(body)
     if (audioUrl === null) {
+      const output = (body as { output?: unknown }).output
+      const outputKeys =
+        typeof output === 'object' && output !== null ? Object.keys(output).join(',') : ''
+      const audioKeys =
+        typeof output === 'object' &&
+        output !== null &&
+        typeof (output as { audio?: unknown }).audio === 'object' &&
+        (output as { audio?: unknown }).audio !== null
+          ? Object.keys((output as { audio: object }).audio).join(',')
+          : ''
       return {
         ok: false,
-        message: `合成响应缺少音频地址（output.audio.url）：${sanitizeSignedQuery(tailOf(raw))}`,
+        message:
+          `合成响应缺少音频地址（output.audio.url）：端点 ${endpoint}；` +
+          `output=[${outputKeys}] audio=[${audioKeys}] ${sanitizeSignedQuery(tailOf(raw))}`,
       }
     }
 
@@ -1078,6 +1107,59 @@ function extractDashscopeAudioUrl(body: unknown): string | null {
     return null
   }
   return url
+}
+
+/** 取内联音频：优先 `output.audio.data`，其次 `output.choices[0].message.content`；缺失返回 null。 */
+function extractDashscopeAudioData(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null) return null
+  const output = (body as { output?: unknown }).output
+  if (typeof output !== 'object' || output === null) return null
+  const audio = (output as { audio?: unknown }).audio
+  if (typeof audio === 'object' && audio !== null) {
+    const data = (audio as { data?: unknown }).data
+    if (typeof data === 'string' && data.trim() !== '') return data.trim()
+  }
+  const choices = (output as { choices?: unknown }).choices
+  if (!Array.isArray(choices) || choices.length === 0) return null
+  const first = choices[0] as { message?: { content?: unknown } } | null
+  const content = first?.message?.content
+  return typeof content === 'string' && content.trim() !== '' ? content.trim() : null
+}
+
+/** 音频魔数校验：兼容部分网关把音频内联到 choices.content 的返回，避免把文本误当音频。 */
+function looksLikeAudio(buffer: Buffer, mimeType: string): boolean {
+  if (buffer.length < 16) return false
+  if (mimeType === 'audio/wav') return buffer.toString('latin1', 0, 4) === 'RIFF'
+  if (mimeType === 'audio/ogg') return buffer.toString('latin1', 0, 4) === 'OggS'
+  if (mimeType === 'audio/flac') return buffer.toString('latin1', 0, 4) === 'fLaC'
+  if (mimeType === 'audio/L16') return true
+  if (mimeType === 'audio/aac') return buffer[0] === 0xff && (buffer[1]! & 0xf0) === 0xf0
+  // audio/mpeg：ID3 头或 MPEG frame sync
+  return (
+    (buffer[0] === 0x49 && buffer[1] === 0x44 && buffer[2] === 0x33) ||
+    (buffer[0] === 0xff && (buffer[1]! & 0xe0) === 0xe0)
+  )
+}
+
+/** 解码内联音频：兼容 base64url 与 `data:audio/...;base64,` 前缀，返回可选 MIME。 */
+function decodeInlineAudio(value: string): { buffer: Buffer; mimeType?: string } {
+  let payload = value
+  let mimeType: string | undefined
+  if (payload.startsWith('data:')) {
+    const comma = payload.indexOf(',')
+    if (comma !== -1) {
+      const header = payload.slice(5, comma)
+      const semicolon = header.indexOf(';')
+      const declared = semicolon === -1 ? header : header.slice(0, semicolon)
+      if (declared.startsWith('audio/')) mimeType = declared
+      payload = payload.slice(comma + 1)
+    }
+  }
+  const normalized = payload.replaceAll('-', '+').replaceAll('_', '/')
+  return {
+    buffer: Buffer.from(normalized, 'base64'),
+    ...(mimeType === undefined ? {} : { mimeType }),
+  }
 }
 
 /** 从 URL 扩展名猜 MIME（认不出返回 null，交给上层回落 `provider.format`）。 */
