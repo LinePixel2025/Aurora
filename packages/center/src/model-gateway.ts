@@ -212,7 +212,7 @@ export class ModelGateway {
         return
       }
       if (isDashscopeTts) {
-        await this.proxyDashscopeTts(res, response, abort.touch)
+        await this.proxyDashscopeTts(res, response, abort.touch, upstreamUrl, service, body)
         return
       }
       res.writeHead(response.status, passthroughHeaders(response))
@@ -304,6 +304,9 @@ export class ModelGateway {
     res: ServerResponse,
     response: Response,
     touch: () => void,
+    upstreamUrl: string,
+    service: ResolvedOfficialService,
+    requestBody: Buffer,
   ): Promise<void> {
     const raw = await readAll(response, touch)
     let parsed: unknown
@@ -314,13 +317,23 @@ export class ModelGateway {
       res.end(raw)
       return
     }
-    const output = (parsed as { output?: { audio?: { url?: unknown } } }).output
+    const output = (parsed as { output?: { audio?: { url?: unknown }; choices?: unknown } }).output
     const audioUrl = output?.audio?.url
     if (typeof audioUrl === 'string' && audioUrl !== '') {
       const ticket = this.options.secrets.encrypt(
         JSON.stringify({ url: audioUrl, expiresAt: Date.now() + AUDIO_TICKET_TTL_MS }),
       )
       output!.audio!.url = `/api/model-gateway/tts/audio/${encodeURIComponent(ticket)}`
+    } else {
+      // 有些上游 / 网关会把 TTS 请求路由成 chat 形状（output.choices），或者模型与端点
+      // 不匹配。只记转发地址与响应骨架，不记文本、音频或密钥。
+      this.options.logger?.warn('DashScope TTS 响应缺少 audio.url', {
+        type: service.type,
+        upstream: upstreamUrl,
+        outputKeys: output !== undefined && typeof output === 'object' ? Object.keys(output) : [],
+        choices: Array.isArray(output?.choices) ? output.choices.length : 0,
+        request: ttsRequestSummary(requestBody),
+      })
     }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(parsed))
@@ -433,6 +446,24 @@ function multipartField(body: Buffer, field: string): string | undefined {
   const text = body.toString('latin1')
   const match = new RegExp(`name="${field}"\\r\\n\\r\\n([^\\r\\n]+)`, 'i').exec(text)
   return match?.[1]
+}
+
+/** TTS 请求体骨架（排障用）：只留模型名与字段名，不记文本 / 音色 / 密钥。 */
+function ttsRequestSummary(body: Buffer): Record<string, unknown> {
+  try {
+    const value = JSON.parse(body.toString('utf8')) as Record<string, unknown>
+    const input = value['input']
+    return {
+      model: typeof value['model'] === 'string' ? value['model'] : undefined,
+      inputKeys:
+        input !== undefined && typeof input === 'object' && input !== null
+          ? Object.keys(input)
+          : undefined,
+      hasAudio: value['audio'] !== undefined,
+    }
+  } catch {
+    return { parsed: false }
+  }
 }
 
 function requestModel(_req: IncomingMessage, body: Buffer): string {
