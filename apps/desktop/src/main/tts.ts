@@ -542,7 +542,11 @@ export class TtsSynthesizer {
       isAudio
         ? dashscopeAudioSpeechBody({ ...provider, model }, input)
         : dashscopeSpeechBody({ ...provider, model }, input)
-    const fallbackModel = FALLBACK_BY_TYPE[provider.type]
+    // Center 官方 TTS 的模型空间由服务端 allowlist 管理：硬编码备用模型多半不在
+    // 开放列表里，重试只会得到误导性的 E_MODEL_NOT_ALLOWED。官方档不做模型级回退。
+    const fallbackModel = provider.id.startsWith('center-')
+      ? undefined
+      : FALLBACK_BY_TYPE[provider.type]
     const postOnce = (model: string): Promise<Response> =>
       this.post(
         { ...resolved, provider: { ...provider, model } },

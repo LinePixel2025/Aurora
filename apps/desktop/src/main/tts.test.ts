@@ -22,6 +22,8 @@ interface FakeSettingsOptions {
   }>
   /** true 时完全不放 provider 条目（模拟「模型不存在」） */
   omitProvider?: boolean
+  /** 整体覆盖 Settings（如把 active provider 换成 center-tts） */
+  overrides?: Partial<Settings>
 }
 
 /** 只实现 `TtsSynthesizer` 需要的两个方法，避免拉起整个 SettingsStore。 */
@@ -701,6 +703,41 @@ describe('TtsSynthesizer · dashscope（docs/06 §13.6）', () => {
     expect(error.message).toContain('配置的模型「qwen-tts」不可用（HTTP 404')
     expect(error.message).toContain('备用模型 qwen3-tts-flash 也失败')
     expect(error.message).toContain('不走当前 HTTP 合成端点')
+  })
+
+  it('Center 官方 TTS 不做模型级回退（模型空间由服务端 allowlist 管理）', async () => {
+    const { fetchImpl, requests } = sequenceFetch([
+      errorResponse(400, '{"code":"InvalidParameter","message":"url error, please check url！"}'),
+    ])
+    const settings = fakeSettings({
+      overrides: {
+        tts: {
+          enabled: true,
+          active: 'center-tts',
+          autoRead: false,
+          maxChars: 2000,
+          providers: {
+            'center-tts': {
+              type: 'dashscope',
+              baseUrl: DASH_BASE,
+              apiKeyEnc: '',
+              model: 'qwen-audio-3.1-tts-flash',
+              voice: 'xuyuyuan_v3.1',
+              speed: 1,
+              format: 'mp3',
+              instructions: '',
+              language: 'auto',
+            },
+          },
+        },
+      },
+    })
+    const error = (await make(settings, fetchImpl)
+      .synthesize({ text: 'hi' })
+      .catch((reason: unknown) => reason)) as Error
+    expect(requests).toHaveLength(1)
+    expect(error.message).toContain('该模型不走当前 HTTP 合成端点')
+    expect(error.message).not.toContain('备用模型')
   })
 
   it('非模型级失败（401 / 429 / 5xx）不触发备用模型重试', async () => {

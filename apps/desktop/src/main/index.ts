@@ -730,6 +730,8 @@ let classIslandTools: ClassIslandToolsRegistry | undefined
 // Aurora Center（docs/12）：连接器 / 会话桥 / 工具表
 let centerConnector: CenterConnector | undefined
 let centerModelServices: CenterModelServices | undefined
+/** 在线时定期重拉官方目录（管理员改协议 / 模型后无需重启客户端） */
+let centerCatalogTimer: ReturnType<typeof setInterval> | undefined
 let sessionBridge: SessionBridge | undefined
 let centerTools: { sync(): string[] } | undefined
 /**
@@ -3033,6 +3035,14 @@ async function bootstrap(): Promise<void> {
     },
   })
   centerConnector.start()
+  // 目录只在「连接建立」时刷新会漏掉服务端在线改协议：长连期间管理员把 TTS
+  // 从 dashscope 改成 dashscope-audio 后，镜像类型会一直停在旧值（2026-12 线上
+  // 400 url error 的直接原因）。在线时每 30s 补拉一次，变更最迟半分钟生效。
+  const CENTER_CATALOG_POLL_MS = 30_000
+  centerCatalogTimer = setInterval(() => {
+    if (centerConnector?.connectionState().state !== 'connected') return
+    centerModelServices?.refreshIfStale(CENTER_CATALOG_POLL_MS - 5_000)
+  }, CENTER_CATALOG_POLL_MS)
   settings.onChange(() => centerConnector?.onConfigChanged())
 
   // 确认卡双通道（docs/12 §5 第 4 步）：center- 会话的敏感工具确认在本地卡片之外，
@@ -7317,6 +7327,10 @@ async function shutdown(): Promise<void> {
   // PTY shell 先收掉：孤儿 conpty 进程会一直挂着，比任何落盘失败都难看
   terminalService?.dispose()
   centerConnector?.dispose()
+  if (centerCatalogTimer !== undefined) {
+    clearInterval(centerCatalogTimer)
+    centerCatalogTimer = undefined
+  }
   sessionBridge?.dispose()
   agentActivityDetach?.()
   agentActivityDetach = undefined
