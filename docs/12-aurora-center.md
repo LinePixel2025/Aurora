@@ -7,6 +7,7 @@ v0.3.3：§4/§5 追加 `ask.request` / `ask.resolve`（提问中转）、§6.1 
 页面型面板参数直传与断流修复（0.5.2）、插件临时对话框清单校验 `ui.dialogs`（0.5.3）；
 2026-11-15：鸿蒙遥控台接入（§15：持久会话与令牌轮换、推送登记 / 偏好 / AGC 通道、
 待办快照、`web.hello` 连接标识、REST 快捷批复、管理端会话与推送配置）。
+2026-12：Web 控制台全站改为编辑杂志风（§10），官方 TTS 对齐客户端三协议（§12）。
 当前 Center 服务器为 **0.7.0**。）
 
 Aurora Center 是与 Aurora 桌面客户端配套的**独立服务器 + Web 控制台**：
@@ -679,7 +680,9 @@ aurora-center version
 
 ## 10. Web UI（官网入口 + 登录后工作台）
 
-- 技术栈：Vue 3 + vite + 原生 CSS（不引 UI 库）。hash 路由：`#/login`（登录 / 注册切换）、
+- 技术栈：Vue 3 + vite + 原生 CSS（不引 UI 库）；动效使用 `motion-v`（底层
+  `framer-motion/dom`，不引入 React），根组件以 `<MotionConfig reducedMotion="user">`
+  尊重系统减少动效设置。hash 路由：`#/login`（登录 / 注册切换）、
   `#/`（未登录官网，登录后控制台）、`#/files`（文件管理）、`#/device`（设备授权确认页，未登录可访问）、
   `#/admin`（用户 / 全部客户端）、`#/automations`（自动化）、
   `#/plugin?client=&plugin=&panel=`（插件侧栏面板镜像，§6.5）。
@@ -687,17 +690,25 @@ aurora-center version
   “进入控制台”入口与真实控制台预览；后续依次是三个能力区、更新与安全区、下载区和页脚。
   官网只读公开 `/api/updates/current`，不连接 WebSocket、不读取客户端列表；未发布或接口失败时
   仍保持完整页面并提供通用下载入口。
-- **登录后工作台**：左侧 220px 固定导航（品牌 / 控制台 / 用量 / 自动化 / 文件 / 管理 /
-  账号 / 退出），右侧是页面工作区。顶栏只保留当前页标题、设备在线数、WebSocket 状态
-  和移动端菜单；不再是五枚导航按钮横排。主导航下方是**动态「插件」分区**（§6.5）：
-  只列当前账号自有且在线设备的侧栏面板，每个面板一条入口，无条目时整块不渲染。
+- **登录后工作台**：左侧 224px 固定导航（品牌 / 期号 / 功能索引 / 设备在线数 / 控制台 /
+  用量 / 自动化 / 市场 / 文件 / 管理 / 账号 / 退出），右侧是页面工作区。顶栏保留当前页标题、
+  功能索引入口（`Ctrl/⌘+K`）、设备在线数与 WebSocket 状态；移动端收为菜单。主导航下方是
+  **动态「插件」分区**（§6.5）：只列当前账号自有且在线设备的侧栏面板，每个面板一条入口，
+  无条目时整块不渲染。`Ctrl/⌘+K` 或 `?` 打开命令面板，索引全部页面与能力入口。
 - **控制台（保留三栏语义，重做层级）**：`设备列表(280px) | 会话流(1fr, 内容列 860px 中轴)
   | 控制面板(320px, 可收起，状态存 localStorage)`；待办栏常驻会话流上方。
   设备行、会话行、消息行使用 CSS containment 降低重排外溢；长消息流不再对整表启用逐条过渡。
-- **视觉基调**：Center Web 保留共享 `theme.css` 的令牌与暗浅语义，但官网与工作台使用
-  Center 自己的“控制面”组合：石墨黑 / 雾白底、冰青信号色、直线轨道和低圆角面板。
-  公开首屏是视觉主体，后台不再堆叠同等强度的装饰。暗浅两档仍由
+- **视觉基调（编辑杂志风，2026-12 重设计）**：Center Web 保留共享 `theme.css` 的令牌名与
+  暗浅驱动，但在自身 `style.css` 覆盖为「纸白 / 墨夜」双主题：衬线大标题（系统衬线回退，
+  零字体下载）+ 无衬线正文、1px hairline 分栏、大留白、单一朱砂强调色（暗 `#d9633f` /
+  浅 `#a63b27`）、2–4px 低圆角与账本式表格；纸面横线与极轻噪点由 `body::before/::after`
+  固定层提供，**`--center-workspace` 保持纯色**（验收会比对 body 背景）。暗浅两档仍由
   `prefers-color-scheme` 驱动（**没有**独立主题开关）。
+- **动效规范**：页面切换用 keyed `motion.div` 做 320ms 淡入上移；卡片 / 列表用 variants +
+  stagger（仅前 8 项）；抽屉、浮层、命令面板用 `AnimatePresence` + spring；落地页用
+  `whileInView` 滚动揭示；ECharts 自身 600ms 绘入。`prefers-reduced-motion` 下由
+  `MotionConfig` 与共享 `--dur-*` 兜底；**不对断言文本 / 数字做滚动 tween**，
+  不给验收关键节点设初始隐藏，不改变 drawer / composer flyout 的几何算法。
 - **性能**：所有非首屏页面通过动态 `import()` 拆包；ECharts、管理端组件和 Markdown /
   Mermaid / KaTeX 不再进入官网首包。Center Web 明确回落到系统优先字体栈，避免首屏为
   中文字体下载约 24MB TTF；桌面端字体口径不变。列表行使用 CSS containment，
@@ -738,7 +749,8 @@ aurora-center version
   因此两端组件的 `data-field` / `data-action` 命名保持同名（`chat.mic` /
   `chat.ask-user-card` / `chat.trace-live` / `chat.task-card` / `chat.todo-card` …），
   探针判据也就能逐条对齐。
-  Center Web 只在自身 `style.css` 覆盖官网字体栈与工作台壳层，不反向影响桌面端。
+  Center Web 只在自身 `style.css` 覆盖色板、字体栈与工作台壳层，不反向影响桌面端；
+  `packages/shared/src/browser/**` 仍保持两端单源，重设计不改共享资产。
 - **自动跟随滚动**：与桌面端同一套「吸底」语义（`stickToBottomCore`，v0.3.3 起
   是**同一份实现**而不是搬运版）——跟随状态只由真实用户输入（滚轮 / 拖动 / 翻页键）关闭，
   流式增量的 scroll 事件不关；250ms 意图窗口按之后的读数重判；非跟随态显示「回到最新」。
@@ -753,7 +765,7 @@ aurora-center version
   （子串过滤；特殊值 `failed` = 只重跑上次失败的）、`AURORA_CWEB_THEME=dark|light`、
   `AURORA_CWEB_VIEWPORT=mobile`、`AURORA_CWEB_KEEP=1`（保留子服务器与数据目录排障）、
   `AURORA_CWEB_BROWSER`（指定浏览器；找不到浏览器时**明确 SKIP 并退出 0**）。
-  覆盖 54 个场景定义 → **106 条断言**（52 个按暗/浅两档各跑一遍，`theme-dark` / `theme-light`
+  覆盖 55 个场景定义 → **108 条断言**（53 个按暗/浅两档各跑一遍，`theme-dark` / `theme-light`
   两个固定档各一条）：官网首页（下载信息、真实控制台预览、无重型分包） /
   登录 / 设备授权 / 空态控制台 / 设备能力位芯片 /
   语音门控两态 / 建会话 / 用户气泡 / 流式光标 / Markdown 代码块与外链（含复制按钮回执）/
@@ -764,6 +776,8 @@ aurora-center version
   文件条与文件页 / **文件页「发送到客户端」发出 `file.send`**（本轮）/ 自动化 /
   管理员 / **官方模型配置卡**（`official-models`，v0.4.7：字段说明、拉取合并不替换、
   全开全关、行内空 / 重复 ID 校验、保存前拦截、能力页签状态与脏点） /
+  **官方 TTS 三协议与语气指令 / 合成语言**（`official-tts`：语言列随协议显隐、
+  字段保存后刷新回读） /
   自托管 Release 管理卡 / **Token 用量页**（总量卡 + 折线图画布 + 管理员筛选 +
   `usage` 场景新增的分页断言：一页 15 条、共 20 条 → 第 2 页 5 条、边界按钮禁用） /
   三个面板 / **会话行模型下拉发出 `session.setModel`**（`panel-session-model`，本轮）/
@@ -884,8 +898,9 @@ Center 可为登录客户端提供语言模型、生图、TTS 与 STT 四类官�
 
 - LLM：`reasoningEffort` / `contextWindow` / `vision`；
 - imagegen：`size`；
-- TTS：`voice` / `speed` / `format`；
-- STT：`language`。
+- TTS：`voice` / `speed` / `format` / `instructions`（语气指令，≤1000 字符）/ `language`
+  （合成语言短码，含 `auto`）；
+- STT：`language`（识别语言；与 TTS 的 `language` 同名不同义，条目各归属单一能力）。
 
 上游 API Key 以 `AURORA_CENTER_SECRET` 经 HKDF 派生 AES-256-GCM 密钥后落盘。主密钥缺失、
 轮换导致旧密文无法解密时，Center 仍可启动，但对应能力视为未配置并在管理页显示原因；
@@ -917,6 +932,7 @@ GET  /api/model-gateway/llm/models
 POST /api/model-gateway/imagegen/images/generations
 POST /api/model-gateway/tts/audio/speech
 POST /api/model-gateway/tts/api/v1/services/aigc/multimodal-generation/generation
+POST /api/model-gateway/tts/api/v1/services/audio/tts/SpeechSynthesizer
 POST /api/model-gateway/stt/audio/transcriptions
 POST /api/model-gateway/stt/api/v1/services/aigc/multimodal-generation/generation
 ```
@@ -953,6 +969,11 @@ Center 短期签名代理地址，客户端不直接访问上游。网关不持�
   追加并**默认未开放**（一次拉回上百个模型不该自动对客户端开放）；手写「新增模型」默认开放。
 - **模型表有列名与行内校验**：空 / 重复的模型 ID 当场标红并拦住保存；未开放的行弱化显示；
   窄屏（≤720px）走全局 `.ui-table--cards` 卡片化（`td[data-label]` 提供字段名）。
+- **TTS 三协议与字段显隐（对齐客户端 v43）**：协议为 `openai-compat` / `dashscope` /
+  `dashscope-audio`；模型表新增「语气指令」「合成语言」两列。语言列只在 dashscope 系协议可编辑
+  （OpenAI 兼容没有该参数），语速列在 `dashscope` 下禁用（该协议不发语速），
+  `dashscope-audio` 全部可用（语速按客户端口径夹到 0.5–2.0）。字段随目录下发到客户端
+  `center-tts` 镜像，由客户端按协议写入请求体。
 
 前端的保存前校验只是服务端规则的提前版，服务端报错原文照旧展示。
 

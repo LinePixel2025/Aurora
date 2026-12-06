@@ -6,6 +6,7 @@
  * （选中项 → defaultModel → models[0]），参数归一化也只在这里写一份。
  * 纯 Node 模块，不依赖 Electron。
  */
+import { TTS_INSTRUCTIONS_MAX_CHARS, TTS_LANGUAGES } from '@aurora/shared'
 import type {
   CenterOfficialModelCatalogEntry,
   CenterOfficialServiceCatalog,
@@ -26,6 +27,17 @@ export function normalizeTtsFormat(value: string | undefined): TtsProviderConfig
   return (allowed as readonly string[]).includes(value ?? '')
     ? (value as TtsProviderConfig['format'])
     : 'mp3'
+}
+
+export function normalizeTtsInstructions(value: string | undefined): string {
+  return (value ?? '').trim().slice(0, TTS_INSTRUCTIONS_MAX_CHARS)
+}
+
+export function normalizeTtsLanguage(value: string | undefined): TtsProviderConfig['language'] {
+  const language = (value ?? '').trim()
+  return (TTS_LANGUAGES as readonly string[]).includes(language)
+    ? (language as TtsProviderConfig['language'])
+    : 'auto'
 }
 
 export interface ResolvedOfficialModel {
@@ -70,6 +82,8 @@ export function withOfficialTtsModel(
     // speed 已在 Center 服务端夹到 [0.25, 4]，这里不再夹第二份
     speed: entry.speed ?? 1,
     format: normalizeTtsFormat(entry.format),
+    instructions: normalizeTtsInstructions(entry.instructions),
+    language: normalizeTtsLanguage(entry.language),
   }
 }
 

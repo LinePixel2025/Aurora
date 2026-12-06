@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { CenterOfficialServiceConfig } from '@aurora/shared'
 import {
+  TTS_LANGUAGE_OPTIONS,
+  capabilityTypes,
   createModelEntry,
   isDirty,
   mergeFetchedModels,
   modelRowIssues,
+  ttsFieldEnabled,
   validateDraft,
 } from './official-models.js'
 
@@ -113,6 +116,58 @@ describe('官方模型配置纯逻辑', () => {
 
     const rows = validateDraft(service({ models: [{ id: '', enabled: true }] }), '')
     expect(rows[0]).toContain('模型 ID')
+  })
+
+  it('TTS 三协议与字段可用性对齐客户端请求体', () => {
+    expect(capabilityTypes('tts').map((item) => item.value)).toEqual([
+      'openai-compat',
+      'dashscope',
+      'dashscope-audio',
+    ])
+    expect(createModelEntry('tts')).toMatchObject({
+      voice: '',
+      speed: 1,
+      format: 'mp3',
+      instructions: '',
+      language: 'auto',
+    })
+    expect(TTS_LANGUAGE_OPTIONS.some((item) => item.value === 'auto')).toBe(true)
+
+    // openai-compat：无语言参数，支持语速
+    expect(ttsFieldEnabled('openai-compat', 'language')).toBe(false)
+    expect(ttsFieldEnabled('openai-compat', 'speed')).toBe(true)
+    expect(ttsFieldEnabled('openai-compat', 'instructions')).toBe(true)
+    // dashscope：不发语速，支持语言
+    expect(ttsFieldEnabled('dashscope', 'speed')).toBe(false)
+    expect(ttsFieldEnabled('dashscope', 'language')).toBe(true)
+    // dashscope-audio：全部支持
+    expect(ttsFieldEnabled('dashscope-audio', 'speed')).toBe(true)
+    expect(ttsFieldEnabled('dashscope-audio', 'language')).toBe(true)
+  })
+
+  it('TTS 脏值：语气指令与合成语言参与比较', () => {
+    const saved = service({
+      type: 'dashscope-audio',
+      models: [
+        {
+          id: 'qwen',
+          enabled: true,
+          voice: 'Cherry',
+          speed: 1,
+          format: 'mp3',
+          instructions: '温柔',
+          language: 'en',
+        },
+      ],
+    })
+    const draft = { ...saved, models: saved.models.map((model) => ({ ...model })) }
+    expect(isDirty(draft, saved, '')).toBe(false)
+    expect(
+      isDirty({ ...saved, models: [{ ...saved.models[0]!, instructions: '缓慢' }] }, saved, ''),
+    ).toBe(true)
+    expect(
+      isDirty({ ...saved, models: [{ ...saved.models[0]!, language: 'auto' }] }, saved, ''),
+    ).toBe(true)
   })
 
   it('脏值判定：只看改动，不吃键序 / 缺省值差异', () => {

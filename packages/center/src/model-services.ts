@@ -11,6 +11,8 @@ import {
   CENTER_OFFICIAL_PROVIDER_IDS,
   LlmProviderTypes,
   SttProviderTypes,
+  TTS_INSTRUCTIONS_MAX_CHARS,
+  TTS_LANGUAGES,
   TTS_PROVIDER_TYPES,
   type CenterOfficialCapability,
   type CenterOfficialModelCatalog,
@@ -322,7 +324,14 @@ function normalizeModels(
       const speed = Number(value['speed'] ?? 1)
       entry.speed = Number.isFinite(speed) ? Math.max(0.25, Math.min(4, speed)) : 1
       entry.format = stringOf(value['format']).trim() || 'mp3'
+      const instructions = stringOf(value['instructions']).trim()
+      if (instructions !== '')
+        entry.instructions = instructions.slice(0, TTS_INSTRUCTIONS_MAX_CHARS)
+      const language = stringOf(value['language']).trim()
+      // 与 STT 的 language 同名不同义：每条目只归属一个能力，这里按 TTS 短码校验。
+      entry.language = (TTS_LANGUAGES as readonly string[]).includes(language) ? language : 'auto'
     } else {
+      // STT 识别语言保持自由字符串（服务端不做白名单校验，历史行为不变）。
       entry.language = stringOf(value['language']).trim()
     }
     out.push(entry)

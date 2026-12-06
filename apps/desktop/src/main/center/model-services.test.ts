@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createDefaultSettings, createMemoryLogger } from '@aurora/shared'
+import { CENTER_OFFICIAL_PROVIDER_IDS } from '@aurora/shared'
 import type { CenterOfficialModelCatalog, Settings } from '@aurora/shared'
 import { CenterModelServices } from './model-services.js'
 
@@ -127,5 +128,68 @@ describe('CenterModelServices · 目录快照', () => {
     services.refreshIfStale()
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(calls).toBe(1)
+  })
+
+  it('目录同步把 TTS 语气指令与合成语言写进镜像，STT 语言不受影响', async () => {
+    const settings = settingsOf()
+    let updated: Record<string, unknown> | undefined
+    const ttsCatalog: CenterOfficialModelCatalog = {
+      revision: 'rev-tts',
+      services: {
+        tts: {
+          type: 'dashscope-audio',
+          defaultModel: 'qwen',
+          models: [
+            {
+              id: 'qwen',
+              voice: 'Cherry',
+              speed: 1.2,
+              format: 'wav',
+              instructions: '温柔地朗读',
+              language: 'en',
+            },
+          ],
+        },
+        stt: {
+          type: 'dashscope-native',
+          defaultModel: 'stt-1',
+          models: [{ id: 'stt-1', language: 'zh-CN' }],
+        },
+      },
+    }
+    const services = new CenterModelServices({
+      settings: {
+        get: () => settings,
+        update: (patch) => {
+          updated = patch
+          return settings
+        },
+      },
+      logger: createMemoryLogger(),
+      fetchImpl: () =>
+        (async () =>
+          new Response(JSON.stringify(ttsCatalog), { status: 200 })) as unknown as typeof fetch,
+      config: () => ({
+        enabled: true,
+        serverUrl: 'http://center.test:8787',
+        token: 'ac-token',
+        clientId: 'client-1',
+      }),
+      cache: { read: () => null, write: () => undefined },
+    })
+
+    await services.refresh()
+    const tts = updated?.['tts'] as Settings['tts'] | undefined
+    const stt = updated?.['stt'] as Settings['stt'] | undefined
+    expect(tts?.providers[CENTER_OFFICIAL_PROVIDER_IDS.tts]).toMatchObject({
+      type: 'dashscope-audio',
+      model: 'qwen',
+      instructions: '温柔地朗读',
+      language: 'en',
+    })
+    expect(stt?.providers[CENTER_OFFICIAL_PROVIDER_IDS.stt]).toMatchObject({
+      model: 'stt-1',
+      language: 'zh-CN',
+    })
   })
 })

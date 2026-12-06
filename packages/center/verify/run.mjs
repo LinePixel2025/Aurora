@@ -201,6 +201,27 @@ async function configureLlmFixture(baseUrl, upstreamPort) {
   }
 }
 
+/** 把官方 TTS 能力复位成「未启用、无模型」，保证 TTS 场景两档主题从同一状态起跑 */
+async function resetTtsFixture(baseUrl) {
+  const response = await fetch(`${baseUrl}/api/admin/model-services/tts`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${await adminToken(baseUrl)}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      enabled: false,
+      type: 'openai-compat',
+      baseUrl: '',
+      defaultModel: '',
+      models: [],
+    }),
+  })
+  if (!response.ok) {
+    throw new Error(`夹具：复位官方 TTS 失败 HTTP ${response.status} ${await response.text()}`)
+  }
+}
+
 /** 用桩机的 client token 真调网关 N 次，生成真实用量明细（不伪造 NDJSON） */
 async function seedUsageRecords({ baseUrl, clientToken }) {
   for (let index = 0; index < SEED_USAGE_REQUESTS; index += 1) {
@@ -483,6 +504,7 @@ async function main() {
     // 用桩机**自己的** client token，不重新 /api/client/login（那会顶掉桩机的会话）。
     upstream = await startUpstream()
     await configureLlmFixture(baseUrl, upstream.port)
+    await resetTtsFixture(baseUrl)
     await seedUsageRecords({ baseUrl, clientToken: stub.token })
     await seedPluginFixture(baseUrl)
     console.log(
@@ -508,6 +530,7 @@ async function main() {
       // 换主题前把官方模型夹具复位：管理端场景会改这份服务端配置，
       // 不复位的话第一档留下的状态会让第二档从不同的起点起跑（实测被污染过）。
       await configureLlmFixture(baseUrl, upstream.port)
+      await resetTtsFixture(baseUrl)
       // CDP 设置 prefers-color-scheme：theme.css 只有 `:root` + light 媒体查询，
       // 不设这一项浏览器默认按 light 走（headless 的缺省是 light）
       await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])

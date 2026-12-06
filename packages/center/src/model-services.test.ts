@@ -46,6 +46,48 @@ describe('Center 官方模型目录', () => {
     expect(JSON.stringify(catalog)).not.toContain('apiKey')
   })
 
+  it('TTS 保留语气指令与合成语言，非法语言归一 auto；STT 语言不受影响', async () => {
+    const service = await store()
+    await service.updateService('tts', {
+      enabled: true,
+      type: 'dashscope-audio',
+      baseUrl: 'https://tts.example',
+      apiKey: 'tts-key',
+      defaultModel: 'qwen',
+      models: [
+        {
+          id: 'qwen',
+          enabled: true,
+          voice: 'Cherry',
+          speed: 1.2,
+          format: 'wav',
+          instructions: '  温柔地朗读  ',
+          language: 'en',
+        },
+        { id: 'off', enabled: false, language: 'klingon' },
+      ],
+    })
+    const saved = service.adminConfig().tts.models
+    expect(saved[0]).toMatchObject({ instructions: '温柔地朗读', language: 'en' })
+    expect(saved[1]?.language).toBe('auto')
+
+    const catalog = service.catalog()
+    expect(catalog.services.tts?.models[0]).toMatchObject({
+      instructions: '温柔地朗读',
+      language: 'en',
+    })
+
+    await service.updateService('stt', {
+      enabled: true,
+      type: 'dashscope-native',
+      baseUrl: 'https://stt.example',
+      apiKey: 'stt-key',
+      defaultModel: 'stt-1',
+      models: [{ id: 'stt-1', enabled: true, language: 'zh-CN' }],
+    })
+    expect(service.adminConfig().stt.models[0]?.language).toBe('zh-CN')
+  })
+
   it('主密钥丢失后能力不可用且管理端给出错误', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'aurora-center-models-'))
     dirs.push(dir)

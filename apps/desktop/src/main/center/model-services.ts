@@ -23,6 +23,8 @@ import { httpBaseUrlOf } from './client-login.js'
 import {
   normalizeImageSize,
   normalizeTtsFormat,
+  normalizeTtsInstructions,
+  normalizeTtsLanguage,
   resolveOfficialModelEntry,
 } from './official-selection.js'
 
@@ -195,10 +197,8 @@ export class CenterModelServices {
         voice: entry?.voice ?? '',
         speed: entry?.speed ?? 1,
         format: normalizeTtsFormat(entry?.format),
-        // 官方目录不下发语气指令 / 语言（v43）：镜像保持「不发送」默认
-        // （官方行只支持选模，与 voice / speed / format 同口径由目录管理）
-        instructions: '',
-        language: 'auto',
+        instructions: normalizeTtsInstructions(entry?.instructions),
+        language: normalizeTtsLanguage(entry?.language),
       } satisfies TtsProviderConfig
     }
 

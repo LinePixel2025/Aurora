@@ -3,6 +3,8 @@ import type { CenterOfficialServiceCatalog } from '@aurora/shared'
 import {
   normalizeImageSize,
   normalizeTtsFormat,
+  normalizeTtsInstructions,
+  normalizeTtsLanguage,
   resolveOfficialModelEntry,
   withOfficialImageGenModel,
   withOfficialSttModel,
@@ -126,6 +128,45 @@ describe('withOfficial* 覆写', () => {
     } as const
     const next = withOfficialTtsModel(provider, { id: 'new' })
     expect(next).toMatchObject({ voice: '', speed: 1, format: 'mp3' })
+  })
+
+  it('TTS：语气指令与语言透传并归一', () => {
+    const provider = {
+      type: 'dashscope-audio',
+      baseUrl: 'https://x',
+      apiKeyEnc: '',
+      model: 'old',
+      voice: 'alloy',
+      speed: 1,
+      format: 'mp3',
+      instructions: '',
+      language: 'auto',
+    } as const
+    const next = withOfficialTtsModel(provider, {
+      id: 'new',
+      voice: 'Cherry',
+      instructions: '  温柔地朗读  ',
+      language: 'en',
+    })
+    expect(next).toMatchObject({ instructions: '温柔地朗读', language: 'en' })
+
+    const invalid = withOfficialTtsModel(provider, {
+      id: 'new',
+      instructions: 'x'.repeat(1200),
+      language: 'klingon',
+    })
+    expect(invalid.instructions).toHaveLength(1000)
+    expect(invalid.language).toBe('auto')
+    expect(provider.instructions).toBe('')
+  })
+
+  it('TTS 归一化辅助函数与 schema 同口径', () => {
+    expect(normalizeTtsInstructions('  语气  ')).toBe('语气')
+    expect(normalizeTtsInstructions('x'.repeat(1200))).toHaveLength(1000)
+    expect(normalizeTtsInstructions(undefined)).toBe('')
+    expect(normalizeTtsLanguage('zh')).toBe('zh')
+    expect(normalizeTtsLanguage('klingon')).toBe('auto')
+    expect(normalizeTtsLanguage(undefined)).toBe('auto')
   })
 
   it('STT：写 model 与 language，缺省 zh', () => {

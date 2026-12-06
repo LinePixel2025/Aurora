@@ -21,12 +21,14 @@ import type {
 import { api } from '../lib/api'
 import {
   CAPABILITIES,
+  TTS_LANGUAGE_OPTIONS,
   capabilityMeta,
   capabilityTypes,
   createModelEntry,
   isDirty,
   mergeFetchedModels,
   modelRowIssues,
+  ttsFieldEnabled,
   validateDraft,
 } from '../lib/official-models'
 
@@ -97,6 +99,16 @@ const endpointHint = computed(() => {
 function tabEnabled(id: CenterOfficialCapability): boolean {
   return services.value?.[id].enabled === true
 }
+
+/** TTS 三种协议实际发送的参数不同（对应桌面 tts.ts 的三套请求体）。 */
+const ttsHint = computed(() => {
+  if (active.value !== 'tts') return ''
+  const type = drafts.value?.['tts'].type ?? ''
+  if (type === 'openai-compat') return 'OpenAI 兼容：支持语气指令，协议没有合成语言参数。'
+  if (type === 'dashscope') return 'DashScope 原生：支持语气指令与合成语言，语速不发送。'
+  if (type === 'dashscope-audio') return 'Qwen-Audio-TTS：语气指令、合成语言与 0.5–2.0 语速均生效。'
+  return ''
+})
 
 function tabOpenCount(id: CenterOfficialCapability): number {
   const draft = drafts.value?.[id]
@@ -249,9 +261,12 @@ onMounted(() => void load())
 <template>
   <section class="ui-card official-admin" data-panel="official-models">
     <header class="official-head">
-      <div class="official-head-copy">
-        <h2>官方模型</h2>
-        <p>每类能力配一个上游，开放后的模型供所有登录客户端选择；API Key 只写不回显。</p>
+      <div class="official-masthead">
+        <span class="official-no ed-folio" aria-hidden="true">01</span>
+        <div class="official-head-copy">
+          <h2>官方模型</h2>
+          <p>每类能力配一个上游，开放后的模型供所有登录客户端选择；API Key 只写不回显。</p>
+        </div>
       </div>
       <div class="official-head-actions">
         <span v-if="dirty" class="official-dirty" data-field="official.dirty">有未保存的修改</span>
@@ -281,9 +296,10 @@ onMounted(() => void load())
     <p v-if="loading" class="official-loading">加载中…</p>
 
     <template v-if="drafts !== null && services !== null">
+      <!-- 能力页签：刊目式（编号 / 能力名 / 状态与开放数） -->
       <nav class="official-tabs" role="tablist" aria-label="官方能力">
         <button
-          v-for="item in CAPABILITIES"
+          v-for="(item, index) in CAPABILITIES"
           :key="item.id"
           type="button"
           role="tab"
@@ -293,6 +309,9 @@ onMounted(() => void load())
           :data-action="`official.tab-${item.id}`"
           @click="selectTab(item.id)"
         >
+          <span class="official-tab-no ed-folio" aria-hidden="true">
+            {{ String(index + 1).padStart(2, '0') }}
+          </span>
           <span class="official-tab-label">{{ item.label }}</span>
           <span class="official-tab-state">
             <span
@@ -321,101 +340,118 @@ onMounted(() => void load())
         <span>上游密钥当前不可用：{{ savedConfig().error }}</span>
       </p>
 
+      <!-- 接入区：两列表格式表单（左字段名 / 右控件与说明） -->
       <section class="official-connect">
-        <div class="official-field official-field--switch">
-          <label class="official-switch">
-            <input v-model="currentDraft().enabled" type="checkbox" data-field="official.enabled" />
-            <span>启用「{{ capability.label }}」</span>
-          </label>
-          <small>未启用时客户端目录里不会出现这类能力。</small>
-        </div>
-
-        <label class="official-field">
-          <span class="official-field-label">协议</span>
-          <select v-model="currentDraft().type" class="ui-input" data-field="official.type">
-            <option v-for="item in capabilityTypes(active)" :key="item.value" :value="item.value">
-              {{ item.label }}
-            </option>
-          </select>
-          <small>{{ endpointHint }}</small>
-        </label>
-
-        <label class="official-field official-field--wide">
-          <span class="official-field-label">Base URL</span>
-          <input
-            v-model="currentDraft().baseUrl"
-            class="ui-input"
-            spellcheck="false"
-            placeholder="https://api.example.com/v1"
-            data-field="official.baseurl"
-          />
-          <small>填到版本路径即可，末尾不要带 /。</small>
-        </label>
-
-        <div class="official-field official-field--wide">
-          <span id="official-apikey-label" class="official-field-label">API Key</span>
-          <div class="official-key-row">
-            <input
-              v-model="apiKeys[active]"
-              class="ui-input"
-              :type="showKey ? 'text' : 'password'"
-              autocomplete="off"
-              spellcheck="false"
-              aria-labelledby="official-apikey-label"
-              :placeholder="currentDraft().apiKeySet ? '已保存，留空不修改' : '至少填写一次'"
-              data-field="official.apikey"
-            />
-            <button
-              class="ui-btn ui-btn--ghost"
-              type="button"
-              :aria-pressed="showKey"
-              data-action="official.reveal-key"
-              @click="showKey = !showKey"
-            >
-              <Eye :size="14" :stroke-width="1.9" aria-hidden="true" />
-              {{ showKey ? '隐藏' : '显示' }}
-            </button>
-            <button
-              class="ui-btn ui-btn--ghost"
-              type="button"
-              :disabled="!currentDraft().apiKeySet"
-              data-action="official.clear-key"
-              @click="clearKey"
-            >
-              清除
-            </button>
+        <div class="official-row official-row--switch">
+          <span class="official-row-label">启用</span>
+          <div class="official-row-body">
+            <label class="official-switch">
+              <input
+                v-model="currentDraft().enabled"
+                type="checkbox"
+                data-field="official.enabled"
+              />
+              <span>启用「{{ capability.label }}」</span>
+            </label>
+            <small>未启用时客户端目录里不会出现这类能力。</small>
           </div>
-          <small class="official-key-foot">
-            <span
-              class="ui-chip"
-              :class="currentDraft().apiKeySet ? 'ui-chip--ok' : 'ui-chip--muted'"
-              data-field="official.apikey-state"
-            >
-              {{ currentDraft().apiKeySet ? '已保存' : '未设置' }}
-            </span>
-            <span>服务端加密保存，网页不显示明文。</span>
-          </small>
         </div>
 
-        <label class="official-field official-field--wide">
-          <span class="official-field-label">默认模型</span>
-          <select
-            v-model="currentDraft().defaultModel"
-            class="ui-input"
-            data-field="official.default-model"
-          >
-            <option value="">（自动：首个开放模型）</option>
-            <option v-for="model in openModelOptions" :key="model.id" :value="model.id">
-              {{ modelLabel(model) }}
-            </option>
-          </select>
-          <small>客户端没有指定模型时用它。</small>
+        <label class="official-row">
+          <span class="official-row-label">协议</span>
+          <span class="official-row-body">
+            <select v-model="currentDraft().type" class="ui-input" data-field="official.type">
+              <option v-for="item in capabilityTypes(active)" :key="item.value" :value="item.value">
+                {{ item.label }}
+              </option>
+            </select>
+            <small>{{ endpointHint }}</small>
+            <small v-if="ttsHint !== ''" data-field="official.tts-hint">{{ ttsHint }}</small>
+          </span>
+        </label>
+
+        <label class="official-row">
+          <span class="official-row-label">Base URL</span>
+          <span class="official-row-body">
+            <input
+              v-model="currentDraft().baseUrl"
+              class="ui-input"
+              spellcheck="false"
+              placeholder="https://api.example.com/v1"
+              data-field="official.baseurl"
+            />
+            <small>填到版本路径即可，末尾不要带 /。</small>
+          </span>
+        </label>
+
+        <div class="official-row">
+          <span id="official-apikey-label" class="official-row-label">API Key</span>
+          <div class="official-row-body">
+            <div class="official-key-row">
+              <input
+                v-model="apiKeys[active]"
+                class="ui-input"
+                :type="showKey ? 'text' : 'password'"
+                autocomplete="off"
+                spellcheck="false"
+                aria-labelledby="official-apikey-label"
+                :placeholder="currentDraft().apiKeySet ? '已保存，留空不修改' : '至少填写一次'"
+                data-field="official.apikey"
+              />
+              <button
+                class="ui-btn ui-btn--ghost"
+                type="button"
+                :aria-pressed="showKey"
+                data-action="official.reveal-key"
+                @click="showKey = !showKey"
+              >
+                <Eye :size="14" :stroke-width="1.9" aria-hidden="true" />
+                {{ showKey ? '隐藏' : '显示' }}
+              </button>
+              <button
+                class="ui-btn ui-btn--ghost"
+                type="button"
+                :disabled="!currentDraft().apiKeySet"
+                data-action="official.clear-key"
+                @click="clearKey"
+              >
+                清除
+              </button>
+            </div>
+            <small class="official-key-foot">
+              <span
+                class="ui-chip"
+                :class="currentDraft().apiKeySet ? 'ui-chip--ok' : 'ui-chip--muted'"
+                data-field="official.apikey-state"
+              >
+                {{ currentDraft().apiKeySet ? '已保存' : '未设置' }}
+              </span>
+              <span>服务端加密保存，网页不显示明文。</span>
+            </small>
+          </div>
+        </div>
+
+        <label class="official-row">
+          <span class="official-row-label">默认模型</span>
+          <span class="official-row-body">
+            <select
+              v-model="currentDraft().defaultModel"
+              class="ui-input"
+              data-field="official.default-model"
+            >
+              <option value="">（自动：首个开放模型）</option>
+              <option v-for="model in openModelOptions" :key="model.id" :value="model.id">
+                {{ modelLabel(model) }}
+              </option>
+            </select>
+            <small>客户端没有指定模型时用它。</small>
+          </span>
         </label>
       </section>
 
       <section class="official-models">
         <header class="official-models-head">
-          <div>
+          <div class="official-models-copy">
             <h3>开放模型</h3>
             <p>只有勾选「开放」的条目会进客户端目录，未开放的留着备用。</p>
           </div>
@@ -487,6 +523,8 @@ onMounted(() => void load())
                   <th>音色</th>
                   <th class="official-col-num">语速</th>
                   <th>格式</th>
+                  <th>语气指令</th>
+                  <th>合成语言</th>
                 </template>
                 <template v-else>
                   <th>语言</th>
@@ -593,6 +631,7 @@ onMounted(() => void load())
                       max="4"
                       step="0.05"
                       aria-label="语速"
+                      :disabled="!ttsFieldEnabled(currentDraft().type, 'speed')"
                     />
                   </td>
                   <td data-label="格式">
@@ -603,6 +642,34 @@ onMounted(() => void load())
                       <option value="flac">flac</option>
                       <option value="wav">wav</option>
                       <option value="pcm">pcm</option>
+                    </select>
+                  </td>
+                  <td data-label="语气指令">
+                    <textarea
+                      v-model="item.instructions"
+                      class="ui-input official-instructions"
+                      rows="2"
+                      maxlength="1000"
+                      placeholder="可选，例如：温柔、缓慢"
+                      aria-label="语气指令"
+                      data-field="official.model-instructions"
+                    />
+                  </td>
+                  <td data-label="合成语言">
+                    <select
+                      v-model="item.language"
+                      class="ui-input"
+                      aria-label="合成语言"
+                      data-field="official.model-language"
+                      :disabled="!ttsFieldEnabled(currentDraft().type, 'language')"
+                    >
+                      <option
+                        v-for="option in TTS_LANGUAGE_OPTIONS"
+                        :key="option.value"
+                        :value="option.value"
+                      >
+                        {{ option.label }}
+                      </option>
                     </select>
                   </td>
                 </template>
@@ -644,9 +711,11 @@ onMounted(() => void load())
 <style scoped>
 .official-admin {
   display: grid;
-  gap: var(--space-4);
-  padding: var(--space-4);
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-3);
 }
+
+/* ── 刊头：编号 + 衬线标题 + 右侧动作 ── */
 
 .official-head {
   display: flex;
@@ -654,17 +723,45 @@ onMounted(() => void load())
   justify-content: space-between;
   gap: var(--space-3);
   align-items: flex-start;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--ed-rule);
+}
+
+.official-masthead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  min-width: 0;
+}
+
+.official-no {
+  color: var(--center-signal);
+  font-size: clamp(24px, 2.4vw, 34px);
+  letter-spacing: 0;
+  line-height: 0.95;
+}
+
+.official-head-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
 }
 
 .official-head h2 {
-  margin: 0 0 var(--space-1);
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(20px, 1.9vw, 25px);
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .official-head p {
   margin: 0;
-  max-width: 62ch;
+  max-width: var(--ed-measure);
   color: var(--text-secondary);
   font-size: var(--text-sm);
+  line-height: 1.7;
 }
 
 .official-head-actions {
@@ -675,82 +772,113 @@ onMounted(() => void load())
 }
 
 .official-dirty {
-  padding: 2px var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--warning-fill);
-  color: var(--warning-text);
+  padding: 2px 7px;
+  border: 1px solid var(--center-signal);
+  color: var(--center-signal);
   font-size: var(--text-xs);
   white-space: nowrap;
 }
 
-/* ── 能力页签：状态 + 开放数 + 脏点，一眼看清哪类能力被改过 ── */
+/* ── 能力页签：刊目式，四栏等宽、细竖线分隔 ── */
 
 .official-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--ed-rule-strong);
+  border-bottom: 1px solid var(--ed-rule-strong);
 }
 
 .official-tab {
   position: relative;
   display: grid;
-  gap: 2px;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--fill-1);
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: 3px var(--space-2);
+  align-items: baseline;
+  padding: 10px var(--space-3) 11px;
+  border: 0;
+  border-left: 1px solid var(--ed-rule);
+  border-radius: 0;
+  background: transparent;
   color: var(--text-secondary);
   font: inherit;
   text-align: left;
   cursor: pointer;
   transition:
-    border-color var(--transition-fast),
     background var(--transition-fast),
-    color var(--transition-fast);
+    color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.official-tab:first-child {
+  border-left: 0;
 }
 
 .official-tab:hover {
+  background: var(--center-card);
   color: var(--text-primary);
 }
 
 .official-tab--active {
-  border-color: var(--center-signal);
-  background: var(--center-active);
+  background: var(--ed-accent-soft);
+  box-shadow: inset 0 -2px 0 var(--center-signal);
   color: var(--text-primary);
 }
 
+.official-tab-no {
+  grid-column: 1;
+  grid-row: 1;
+  color: var(--text-muted);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.official-tab--active .official-tab-no {
+  color: var(--center-signal);
+}
+
 .official-tab-label {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+  grid-column: 2;
+  grid-row: 1;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: var(--text-base);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .official-tab-state {
   display: inline-flex;
+  grid-column: 1 / -1;
+  grid-row: 2;
   align-items: center;
   gap: var(--space-1);
   color: var(--text-muted);
   font-size: var(--text-xs);
+  font-variant-numeric: var(--num-tabular);
 }
 
 .official-dot {
   flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
   background: var(--status-idle);
 }
 
 .official-dot--on {
-  background: var(--status-ok);
+  background: var(--center-signal);
 }
 
 .official-tab-dirty {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
+  top: 8px;
+  right: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
   background: var(--warning-text);
 }
 
@@ -760,50 +888,62 @@ onMounted(() => void load())
   gap: var(--space-2);
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
+  border-left: 2px solid var(--warning-text);
   background: var(--warning-fill);
   color: var(--warning-text);
   font-size: var(--text-sm);
   word-break: break-all;
 }
 
-/* ── 接入区：字段名 + 说明成对，窄屏单列 ── */
+/* ── 接入区：两列表格式表单（左字段名 / 右控件 + 说明） ── */
 
 .official-connect {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
+  border-top: 1px solid var(--ed-rule-strong);
 }
 
-.official-field {
+.official-row {
   display: grid;
-  gap: var(--space-1);
-  align-content: start;
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  align-items: start;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--ed-rule);
 }
 
-.official-field-label {
-  color: var(--text-secondary);
+.official-row-label {
+  padding-top: 7px;
+  color: var(--text-muted);
+  font-family: var(--font-display);
   font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
+  font-style: italic;
+  letter-spacing: 0.03em;
 }
 
-.official-field small {
+.official-row-body {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.official-row-body small {
   color: var(--text-muted);
   font-size: var(--text-xs);
-  line-height: var(--leading-normal);
-}
-
-.official-field--wide {
-  grid-column: 1 / -1;
+  line-height: 1.6;
 }
 
 .official-switch {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  padding-top: 5px;
   color: var(--text-primary);
   font-size: var(--text-sm);
   cursor: pointer;
+}
+
+.official-switch input {
+  accent-color: var(--center-signal);
 }
 
 .official-key-row {
@@ -828,15 +968,13 @@ onMounted(() => void load())
   gap: var(--space-2);
 }
 
-/* ── 模型区 ── */
+/* ── 模型区：账本表 ── */
 
 .official-models {
   display: grid;
   gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--fill-1);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--ed-rule-strong);
 }
 
 .official-models-head {
@@ -847,15 +985,25 @@ onMounted(() => void load())
   align-items: flex-start;
 }
 
+.official-models-copy {
+  display: grid;
+  gap: 3px;
+}
+
 .official-models-head h3 {
-  margin: 0 0 2px;
-  font-size: var(--text-base);
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  letter-spacing: -0.005em;
 }
 
 .official-models-head p {
   margin: 0;
+  max-width: 52ch;
   color: var(--text-secondary);
   font-size: var(--text-xs);
+  line-height: 1.6;
 }
 
 .official-model-tools {
@@ -869,23 +1017,50 @@ onMounted(() => void load())
   overflow: auto;
 }
 
+.official-models-table {
+  width: 100%;
+}
+
 .official-models-table thead th {
   position: sticky;
   top: 0;
   z-index: 1;
+  padding: 7px 8px;
   background: var(--bg-raised);
+  font-size: 10.5px;
 }
 
 .official-models-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--ed-rule);
   vertical-align: top;
+}
+
+.official-models-table th:first-child,
+.official-models-table td:first-child {
+  padding-left: 0;
 }
 
 .official-models-table .ui-input {
   min-width: 132px;
 }
 
+.official-models-table input[type='checkbox'] {
+  accent-color: var(--center-signal);
+}
+
 .official-num {
   max-width: 108px;
+}
+
+.official-instructions {
+  min-width: 180px;
+  resize: vertical;
+}
+
+.official-models-table .ui-input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .official-col-open,
@@ -903,13 +1078,14 @@ onMounted(() => void load())
 }
 
 .official-model-row--off {
-  opacity: 0.6;
+  opacity: 0.55;
 }
 
 .official-row-error {
   display: block;
-  margin-top: 2px;
-  color: var(--danger-text) !important;
+  margin-top: 3px;
+  color: var(--danger-text);
+  font-size: var(--text-xs);
 }
 
 .official-models-empty {
@@ -925,6 +1101,7 @@ onMounted(() => void load())
   color: var(--text-muted);
   font-size: var(--text-xs);
   font-variant-numeric: var(--num-tabular);
+  letter-spacing: 0.02em;
 }
 
 .ui-ok {
@@ -1030,7 +1207,7 @@ select.ui-input {
   display: inline-flex;
   align-items: center;
   padding: 2px var(--space-2);
-  border-radius: var(--radius-pill);
+  border-radius: 2px;
   background: var(--fill-2);
   color: var(--text-secondary);
   font-size: var(--text-xs);
@@ -1049,7 +1226,7 @@ select.ui-input {
 .ui-error {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   background: var(--error-fill);
   color: var(--error-text);
   font-size: var(--text-sm);
@@ -1062,8 +1239,34 @@ select.ui-input {
     padding: var(--space-3);
   }
 
-  .official-connect {
+  .official-masthead {
     grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+
+  .official-no {
+    font-size: 24px;
+  }
+
+  .official-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .official-tab:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .official-tab:nth-child(n + 3) {
+    border-top: 1px solid var(--ed-rule);
+  }
+
+  .official-row {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+
+  .official-row-label {
+    padding-top: 0;
   }
 
   .official-head,
@@ -1078,10 +1281,6 @@ select.ui-input {
   .official-head-actions .ui-btn {
     flex: 1 1 auto;
     min-height: var(--hit-target);
-  }
-
-  .official-tab {
-    flex: 1 1 calc(50% - var(--space-2));
   }
 
   .official-models-scroll {

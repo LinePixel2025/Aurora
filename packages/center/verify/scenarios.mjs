@@ -2173,6 +2173,99 @@ export const SCENARIOS = [
     },
   },
 
+  // ── 26b. 官方 TTS：三协议 + 语气指令 / 合成语言透传与回读 ──
+  {
+    name: 'official-tts',
+    async run(ctx) {
+      await fresh(ctx, { hash: '#/admin', expect: '[data-panel="admin-page"]' })
+      await ctx.page.click('[data-action="official.tab-tts"]')
+      await ctx.page.waitForSelector('.official-models-empty', { timeout: TIMEOUT })
+
+      const read = () =>
+        ctx.page.evaluate(() => {
+          const type = document.querySelector('[data-field="official.type"]')
+          const language = document.querySelector('[data-field="official.model-language"]')
+          const row = document.querySelector('[data-field="official.model-row"]')
+          const valueOf = (selector) => document.querySelector(selector)?.value ?? ''
+          return {
+            protocols: type === null ? 0 : type.querySelectorAll('option').length,
+            type: type?.value ?? '',
+            rows: document.querySelectorAll('[data-field="official.model-row"]').length,
+            languageVisible: language !== null,
+            languageDisabled: language === null ? null : language.disabled,
+            languageValue: language?.value ?? '',
+            modelId: valueOf('[data-field="official.model-id"]'),
+            voice: valueOf('input[aria-label="音色"]'),
+            instructions: valueOf('[data-field="official.model-instructions"]'),
+            hint:
+              document.querySelector('[data-field="official.tts-hint"]')?.textContent?.trim() ?? '',
+            message:
+              document.querySelector('[data-field="official.message"]')?.textContent?.trim() ?? '',
+            error:
+              document.querySelector('[data-field="official.error"]')?.textContent?.trim() ?? '',
+            row: row === null ? null : (row.textContent?.trim() ?? ''),
+          }
+        })
+
+      const initial = await read()
+
+      // openai-compat：语言列存在但禁用（协议没有语言参数）
+      await ctx.page.click('[data-action="official.add-model"]')
+      const openaiRow = await waitForTraceState(read, (state) => state.rows === 1)
+
+      // 切到 Qwen-Audio-TTS：语言列启用
+      await ctx.page.select('[data-field="official.type"]', 'dashscope-audio')
+      const audio = await waitForTraceState(
+        read,
+        (state) => state.languageVisible && state.languageDisabled === false,
+      )
+
+      const idInput = await ctx.page.$('[data-field="official.model-id"]')
+      if (idInput === null) throw new Error('新增的 TTS 模型行没有 ID 输入框')
+      await idInput.type('qwen3-tts-flash')
+      const voiceInput = await ctx.page.$('input[aria-label="音色"]')
+      if (voiceInput === null) throw new Error('TTS 行没有音色输入框')
+      await voiceInput.type('Cherry')
+      const instructions = await ctx.page.$('[data-field="official.model-instructions"]')
+      if (instructions === null) throw new Error('TTS 行没有语气指令输入框')
+      await instructions.type('温柔地朗读')
+      await ctx.page.select('[data-field="official.model-language"]', 'en')
+
+      await ctx.page.click('[data-action="official.save"]')
+      const saved = await waitForTraceState(
+        read,
+        (state) => state.message.includes('已保存') || state.error !== '',
+      )
+
+      // 刷新后回读：服务端归一 + 管理端回填闭环
+      await ctx.page.reload({ waitUntil: 'domcontentloaded' })
+      await ctx.page.waitForSelector('[data-action="official.tab-tts"]', { timeout: TIMEOUT })
+      await ctx.page.click('[data-action="official.tab-tts"]')
+      const restored = await waitForTraceState(
+        read,
+        (state) => state.rows === 1 && state.modelId !== '',
+      )
+
+      return verdict(
+        {
+          protocols: initial.protocols === 3,
+          openaiDefault: initial.type === 'openai-compat' && initial.hint.includes('没有合成语言'),
+          openaiLanguageDisabled: openaiRow.languageVisible && openaiRow.languageDisabled === true,
+          audioLanguageEnabled: audio.languageVisible && audio.languageDisabled === false,
+          audioHint: audio.hint.includes('Qwen-Audio-TTS'),
+          saved: saved.error === '' && saved.message.includes('已保存'),
+          restored:
+            restored.modelId === 'qwen3-tts-flash' &&
+            restored.voice === 'Cherry' &&
+            restored.instructions === '温柔地朗读' &&
+            restored.languageValue === 'en',
+        },
+        { initial, openaiRow, audio, saved, restored },
+        ['官方 TTS：三协议 / 字段按协议显隐 / 语气指令与合成语言保存回读'],
+      )
+    },
+  },
+
   // ── 26b. 用量：普通用户视图与折线图画布 + 「最近请求」每页 15 条的分页 ──
   {
     name: 'usage',

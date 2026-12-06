@@ -9,8 +9,9 @@
  * 这里这一份只是把明显能拦的错误提前到点击保存之前，**别在两边各写一半规则**：
  * 服务端报错原文照旧展示，前端不替它下结论。
  *
- * ⚠️ 运行时零依赖 `@aurora/shared`（见 `api.ts` 顶部注释），只 `import type`。
+ * ⚠️ 运行时值只从 `@aurora/shared/browser` 子路径取（渲染层允许的入口）；协议类型仍 `import type`。
  */
+import { TTS_LANGUAGES, TTS_LANGUAGE_LABELS } from '@aurora/shared/browser'
 import type {
   CenterOfficialCapability,
   CenterOfficialModelEntry,
@@ -59,6 +60,11 @@ export const CAPABILITIES: CapabilityMeta[] = [
         label: 'DashScope 原生',
         endpoint: '/api/v1/services/aigc/multimodal-generation/generation',
       },
+      {
+        value: 'dashscope-audio',
+        label: 'Qwen-Audio-TTS',
+        endpoint: '/api/v1/services/audio/tts/SpeechSynthesizer',
+      },
     ],
   },
   {
@@ -85,13 +91,42 @@ export function capabilityTypes(id: CenterOfficialCapability): CapabilityTypeOpt
   return capabilityMeta(id).types
 }
 
+/** TTS 合成语言选项（与桌面 schema 同一份短码与文案）。 */
+export const TTS_LANGUAGE_OPTIONS = TTS_LANGUAGES.map((value) => ({
+  value,
+  label: TTS_LANGUAGE_LABELS[value],
+}))
+
+export type TtsModelField = 'voice' | 'speed' | 'format' | 'instructions' | 'language'
+
+/**
+ * 字段是否对该 TTS 协议生效（对应 `apps/desktop/src/main/tts.ts` 的三套请求体）：
+ * - openai-compat 无语言参数；dashscope 不发语速；dashscope-audio 全支持（语速 0.5–2.0）。
+ * 值仍保留在草稿里，切协议不会丢。
+ */
+export function ttsFieldEnabled(type: string, field: TtsModelField): boolean {
+  if (field === 'language') return type === 'dashscope' || type === 'dashscope-audio'
+  if (field === 'speed') return type === 'openai-compat' || type === 'dashscope-audio'
+  return true
+}
+
 /** 新建 / 拉取到一个模型时的默认参数：与服务端 `normalizeModels` 的缺省值保持一致 */
 export function createModelEntry(capability: CenterOfficialCapability): CenterOfficialModelEntry {
   if (capability === 'llm') {
     return { id: '', enabled: true, reasoningEffort: 'auto', contextWindow: 0, vision: false }
   }
   if (capability === 'imagegen') return { id: '', enabled: true, size: 'auto' }
-  if (capability === 'tts') return { id: '', enabled: true, voice: '', speed: 1, format: 'mp3' }
+  if (capability === 'tts') {
+    return {
+      id: '',
+      enabled: true,
+      voice: '',
+      speed: 1,
+      format: 'mp3',
+      instructions: '',
+      language: 'auto',
+    }
+  }
   return { id: '', enabled: true, language: 'zh' }
 }
 
@@ -182,6 +217,7 @@ function modelSignature(model: CenterOfficialModelEntry): string {
     (model.voice ?? '').trim(),
     String(model.speed ?? 1),
     (model.format ?? '').trim(),
+    (model.instructions ?? '').trim(),
     (model.language ?? '').trim(),
   ].join('\u0000')
 }

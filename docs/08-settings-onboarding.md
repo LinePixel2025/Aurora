@@ -1471,7 +1471,7 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
   `createProviderFactory` 处理（选中项 → `defaultModel` → 首个），不提示「回落本机」。
 - **`officialModels.<cap>.model` 的生效口径（v0.4.8）**：四类能力的 `model` 都是**真实选模**——
   主进程在 `createCenterAwareSettingsStore`（`apps/desktop/src/main/center/aware-settings.ts`）
-  **读时**把所选模型与其目录参数（生图 `size`、TTS `voice`/`speed`/`format`、STT `language`）
+  **读时**把所选模型与其目录参数（生图 `size`、TTS `voice`/`speed`/`format`/`instructions`/`language`、STT `language`）
   覆写进 `center-*` Provider 的返回副本，三条能力链与 TTS 试听 / 拉模型、Center 远程中转共用
   同一副本；落盘镜像仍由目录同步维护为 defaultModel。解析链与镜像同源
   （选中项 → defaultModel → 首个；空串 = 未选择），所选模型被 Center 下线时自动回落

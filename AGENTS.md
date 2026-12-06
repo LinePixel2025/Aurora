@@ -81,8 +81,8 @@ pnpm package          # 构建 + electron-builder NSIS 安装包
   迭代期只跑相关单测子集与定向截图，不要每轮任务收尾都全量。
 - **Center 网页端验收（视觉 + 行为）**：`pnpm --filter @aurora/center build && pnpm --filter @aurora/center verify:web`
   —— 真实服务器子进程（临时数据目录）+ 协议忠实的桩客户端 + 系统 Edge，逐场景截图 / 读 DOM 并写 `report.json`
-  （口径同 `capture.ts`：任一条 `ok: false` → 退出码 2），当前基线 **106/106**
-  （54 个场景定义：52 个 × 暗/浅两档 + `theme-dark` / `theme-light` 各一条）。
+  （口径同 `capture.ts`：任一条 `ok: false` → 退出码 2），当前基线 **108/108**
+  （55 个场景定义：53 个 × 暗/浅两档 + `theme-dark` / `theme-light` 各一条）。
   整轮开跑前会用假上游 + 临时 `AURORA_CENTER_SECRET` 灌 20 条真实用量明细当夹具（见 docs/12 §10）。
   开关：`AURORA_CWEB_ONLY`（子串过滤 / 特殊值 `failed`）、`AURORA_CWEB_THEME=dark|light`、
   `AURORA_CWEB_VIEWPORT=mobile`、`AURORA_CWEB_OUT`、`AURORA_CWEB_KEEP=1`（保留子服务器与数据目录排障）、

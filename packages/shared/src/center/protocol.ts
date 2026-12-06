@@ -158,6 +158,12 @@ export interface CenterOfficialModelEntry {
   voice?: string
   speed?: number
   format?: string
+  /** TTS 语气指令（v43，≤1000 字符）；仅 TTS 条目使用，缺省 = 不发送。 */
+  instructions?: string
+  /**
+   * 语言：TTS 为合成语言短码（`TTS_LANGUAGES`，含 `auto`），STT 为识别语言。
+   * 每条目只归属一个能力，两处语义互不冲突。
+   */
   language?: string
 }
 
@@ -188,6 +194,9 @@ export interface CenterOfficialModelCatalogEntry {
   voice?: string
   speed?: number
   format?: string
+  /** TTS 语气指令（v43）；与管理面同口径。 */
+  instructions?: string
+  /** TTS 合成语言 / STT 识别语言；与 `CenterOfficialModelEntry.language` 同口径。 */
   language?: string
 }
 
