@@ -212,7 +212,7 @@ export class ModelGateway {
         return
       }
       if (isDashscopeTts) {
-        await this.proxyDashscopeTts(res, response, abort.touch, upstreamUrl, service, body)
+        await this.proxyDashscopeTts(res, response, abort.touch, upstreamUrl, service, body, req)
         return
       }
       res.writeHead(response.status, passthroughHeaders(response))
@@ -307,6 +307,7 @@ export class ModelGateway {
     upstreamUrl: string,
     service: ResolvedOfficialService,
     requestBody: Buffer,
+    req: IncomingMessage,
   ): Promise<void> {
     const raw = await readAll(response, touch)
     let parsed: unknown
@@ -323,7 +324,14 @@ export class ModelGateway {
       const ticket = this.options.secrets.encrypt(
         JSON.stringify({ url: audioUrl, expiresAt: Date.now() + AUDIO_TICKET_TTL_MS }),
       )
-      output!.audio!.url = `/api/model-gateway/tts/audio/${encodeURIComponent(ticket)}`
+      // 返回**绝对地址**：客户端只接受 http(s) URL（历史实现会拒绝相对路径）。
+      // 反代部署时优先取 X-Forwarded-*，否则按请求自身的 Host / HTTP 拼。
+      const forwardedProto = firstHeader(req.headers['x-forwarded-proto'])
+      const forwardedHost = firstHeader(req.headers['x-forwarded-host'])
+      const host = forwardedHost ?? req.headers.host ?? ''
+      const proto = forwardedProto ?? 'http'
+      const ticketPath = `/api/model-gateway/tts/audio/${encodeURIComponent(ticket)}`
+      output!.audio!.url = host === '' ? ticketPath : `${proto}://${host}${ticketPath}`
     } else {
       // 有些上游 / 网关会把 TTS 请求路由成 chat 形状（output.choices），或者模型与端点
       // 不匹配。只记转发地址与响应骨架，不记文本、音频或密钥。
@@ -503,6 +511,12 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined
+}
+
+function firstHeader(value: string | string[] | undefined): string | undefined {
+  const raw = Array.isArray(value) ? value[0] : value
+  const first = raw?.split(',')[0]?.trim() ?? ''
+  return first === '' ? undefined : first
 }
 
 function numberField(record: Record<string, unknown>, keys: string[]): number | undefined {
