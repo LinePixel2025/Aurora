@@ -1,8 +1,11 @@
 # ─────────────────────────────────────────────────────────────
 # Aurora .gitignore
 #
-# 只忽略「本机构建 / 运行 / 验收产物」与「本地工具状态」；
-# 源码、文档、示例、品牌资产与发布说明一律进版本库。
+# 入库范围（只提交这些）：
+#   workspace 源码、docs、skills、examples、plugin-dev-kit、设备桥源码、
+#   根配置与 .github，以及必要运行资产（图标 / 字体 / README 截图）。
+# 其余一律忽略：本机构建、运行、验收产物、临时文档与工具状态。
+# 新增顶层目录前先判断：属于源码或必要文档才提交，否则在这里加忽略。
 # ─────────────────────────────────────────────────────────────
 
 # ── 依赖与包管理器 ──
@@ -102,11 +105,16 @@ latest*.yml
 *.tar
 *.tar.gz
 *.tgz
+*.mp4
+*.mov
+*.webm
 
 # ── 测试 / 验收 / 截图产物 ──
 /.e2e-tmp/
 /.readme-capture/
 /.capture-*/
+/aurora-capture*/
+/report.json
 test-results/
 playwright-report/
 blob-report/
@@ -174,11 +182,21 @@ Desktop.ini
 /.promo-cache/
 /cu-test/
 
+# ── 根目录临时文档（手工测试 / 导出物，不属于源码）──
+/*.doc
+/*.docx
+/*.ppt
+/*.pptx
+/*.xls
+/*.xlsx
+/*.pdf
+
 # ── 项目特定生成物 ──
 /apps/desktop/resources/officecli/
 /apps/desktop/*.docx
 /apps/desktop/*.xlsx
 /apps/desktop/*.pptx
+/apps/desktop/*.pdf
 /integrations/classisland-bridge/bin/
 /integrations/classisland-bridge/obj/
 /integrations/classisland-bridge/dist/
