@@ -640,7 +640,8 @@ export class TtsSynthesizer {
         }
       }
     }
-    const audioUrl = extractDashscopeAudioUrl(body)
+    const rawUrl = extractDashscopeAudioUrl(body)
+    const audioUrl = rawUrl === null ? null : resolveAudioUrl(rawUrl, provider.baseUrl)
     if (audioUrl === null) {
       const output = (body as { output?: unknown }).output
       const outputKeys =
@@ -1092,6 +1093,10 @@ function sanitizeSignedQuery(text: string): string {
  * 从 DashScope 合成响应取音频地址：`output.audio.url` 必须是 http(s) 字符串（24h 有效的签名地址）；
  * 缺失 / 非法（含非 http(s) 协议）返回 null，由调用方折成中文错误（附响应体尾巴便于自查）。
  */
+/**
+ * 从 DashScope 合成响应取音频地址：兼容绝对 URL 与网关返回的相对路径
+ * （如 `/api/model-gateway/tts/audio/<ticket>`）。合法性由 `resolveAudioUrl` 校验。
+ */
 function extractDashscopeAudioUrl(body: unknown): string | null {
   if (typeof body !== 'object' || body === null) return null
   const output = (body as { output?: unknown }).output
@@ -1099,14 +1104,18 @@ function extractDashscopeAudioUrl(body: unknown): string | null {
   const audio = (output as { audio?: unknown }).audio
   if (typeof audio !== 'object' || audio === null) return null
   const url = (audio as { url?: unknown }).url
-  if (typeof url !== 'string' || url === '') return null
+  return typeof url === 'string' && url.trim() !== '' ? url.trim() : null
+}
+
+/** 相对音频地址按 provider.baseUrl 解析为绝对 http(s) URL；非法返回 null。 */
+function resolveAudioUrl(raw: string, baseUrl: string): string | null {
   try {
-    const protocol = new URL(url).protocol
-    if (protocol !== 'https:' && protocol !== 'http:') return null
+    const resolved = new URL(raw, baseUrl)
+    if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') return null
+    return resolved.toString()
   } catch {
     return null
   }
-  return url
 }
 
 /** 取内联音频：优先 `output.audio.data`，其次 `output.choices[0].message.content`；缺失返回 null。 */

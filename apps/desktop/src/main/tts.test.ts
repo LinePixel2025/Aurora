@@ -647,6 +647,27 @@ describe('TtsSynthesizer · dashscope（docs/06 §13.6）', () => {
     expect(Buffer.from(result.audioBase64, 'base64')).toEqual(audio)
   })
 
+  it('output.audio.url 为网关相对路径时按 baseUrl 解析后下载', async () => {
+    const audio = [7, 8, 9]
+    const { fetchImpl, requests } = sequenceFetch([
+      dashJsonResponse('/api/model-gateway/tts/audio/ticket-1'),
+      audioResponse(audio),
+    ])
+    const result = await make(
+      fakeSettings({
+        provider: {
+          type: 'dashscope-audio',
+          baseUrl: 'http://center.test:8787/api/model-gateway/tts',
+          format: 'mp3',
+        },
+      }),
+      fetchImpl,
+    ).synthesize({ text: '你好' })
+    expect(requests).toHaveLength(2)
+    expect(requests[1]!.url).toBe('http://center.test:8787/api/model-gateway/tts/audio/ticket-1')
+    expect([...Buffer.from(result.audioBase64, 'base64')]).toEqual(audio)
+  })
+
   it('output.audio.url 缺失时抛中文错误，附响应体尾巴便于自查', async () => {
     const { fetchImpl } = sequenceFetch([
       new Response(JSON.stringify({ output: {} }), { status: 200 }),
