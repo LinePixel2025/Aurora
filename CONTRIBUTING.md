@@ -77,7 +77,9 @@ pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 - 前端改动：跑一次定向截图（`AURORA_CAPTURE_ONLY`），视觉验收基线见 [docs/07 §5.3](./docs/07-ui-spec.md)
 - 涉及 `packages/shared/src/browser/**`：桌面与 Center Web **两端**都要截图核对（单源资产）
 - 涉及配置 Schema / IPC 契约 / 发布流程：先读 [AGENTS.md](./AGENTS.md) 与对应文档分册
-- 准备合并或发布前再跑全量冒烟与全量截图；迭代期只跑定向，别每轮都全量
+- 冒烟按改动范围裁量（2026-12-06 起）：默认只跑定向；命中 [AGENTS.md](./AGENTS.md) 的
+  「全量冒烟触发面」才跑全量
+- 发布（打 tag / 打包）仍必须全量单测 + 全量冒烟 + 全量截图，口径不降级
 
 CI（`.github/workflows/ci.yml`）刻意**按需触发**，不跟随 push / PR 自动运行，原理见
 [docs/09 §2](./docs/09-packaging-release.md)。需要云端干净环境时手动发起：

@@ -70,7 +70,14 @@ pnpm package          # 构建 + electron-builder NSIS 安装包
   示例插件缺席等环境差异会少 3 条，以当轮 SUMMARY 为准）**——
   **先把基线修绿再动被测代码**。
   聚焦用 `$env:AURORA_SMOKE_ONLY='2.3'`；跨进程续跑用 `AURORA_SMOKE_PHASE='resume'` + `AURORA_SMOKE_WORKSPACE=<同一目录>`。
-  **全量冒烟只在用户说「提交」时跑**（2026-10-31 口径）；
+  **冒烟按改动范围裁量（2026-12-06 起，取代「说提交就全量」）**：默认只跑定向
+  （`AURORA_SMOKE_ONLY=<相关段>`）；只有命中「全量冒烟触发面」才跑全量：
+  ① 主进程启动 / IPC 装配：`main/index.ts`、`main/ipc.ts`、`main/window-manager.ts`、`main/smoke.ts`；
+  ② preload 与 IPC 契约：`preload/**`、`shared/src/ipc/**`；
+  ③ Agent 内核：`agent-core/src/{agentHost,loop,session,tools}/**`、`main/tools/**`；
+  ④ 跨窗口联动：提醒 / Computer Use / 计划模式 / 插件宿主 / 自动化引擎；
+  ⑤ 冒烟夹具：`smoke.ts`、`smoke-llm.ts`。
+  其余改动按下方「验收档位」降档；**发布（打 tag / 打包）仍必须全量**。
   迭代期只跑相关单测子集与定向截图，不要每轮任务收尾都全量。
 - **Center 网页端验收（视觉 + 行为）**：`pnpm --filter @aurora/center build && pnpm --filter @aurora/center verify:web`
   —— 真实服务器子进程（临时数据目录）+ 协议忠实的桩客户端 + 系统 Edge，逐场景截图 / 读 DOM 并写 `report.json`
@@ -123,10 +130,20 @@ pnpm package          # 构建 + electron-builder NSIS 安装包
   失败判定 = `ok === false` **或**（`checked === true` 且 `result == null`）**或** `result.pass === false`
   （只按 `pass === false` 会把纯截图场景误判成失败）。`AURORA_CAPTURE_ONLY` 是**子串**匹配
   （`'chat.png'` 连带命中 `theme-chat.png`），且**每轮必须写独立目录**（同目录会覆盖上一轮 `report.json`）。
-  **跑法预算（2026-10-31 用户口径）**：
-  **迭代期只跑定向**（`AURORA_CAPTURE_ONLY` / 相关窗口 + `pnpm vitest run <相关文件>` + 必要 typecheck，7–15s/轮）；
-  **全量验收（全量单测 / 冒烟 / 全量截图）等用户明确说「提交」时再跑**，不要每轮任务收尾自动全量。
-  提交前的全量验收口径不降级：绿了才提交并推送，红了先修。
+  **验收档位（2026-12-06 起按改动范围裁量）**：
+
+  | 改动范围 | 提交前必跑 |
+  | --- | --- |
+  | 文档 / 注释 / 文案 | `pnpm format:check`；改 UI 文案再加定向截图 |
+  | 单包纯逻辑（agent-core / shared / modes / center/src） | `pnpm vitest run <相关文件>` + `pnpm typecheck` |
+  | 渲染层 UI / 样式 / `shared/src/browser/**` | `pnpm typecheck` + 定向截图（单源视觉资产两端都截） |
+  | 主进程 / preload / IPC / 内核 / 跨窗口联动 | 定向冒烟 + 相关单测 + `pnpm typecheck` |
+  | 命中「全量冒烟触发面」 | **全量冒烟** + 相关单测 |
+  | 发布（tag / 打包） | 全量单测 + 全量冒烟 + 全量截图，不降级 |
+
+  迭代期只跑定向（`AURORA_CAPTURE_ONLY` / 相关窗口 + 相关 vitest + 必要 typecheck，7–15s/轮）；
+  **全量 capture（3–5 分钟）只用于发布或排查筛选跑无法定位的问题**，不当日常探针。
+  提交前按上表验收，绿了再提交推送；红了先修。
 - **CI 按需触发，不跟随 push / PR**（`.github/workflows/ci.yml`，Windows）：顺序
   `format:check → lint → typecheck → test → build`。日常验证靠本地
   `pnpm typecheck && pnpm test && pnpm build`（与 CI 同一套检查、全量约 30 秒）；
