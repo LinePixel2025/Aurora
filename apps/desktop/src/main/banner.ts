@@ -20,6 +20,7 @@ import {
   type BannerCardSize,
   type BannerLevel,
   type BannerRequest,
+  type BannerProgressRequest,
   type BannerShowPayload,
   type Logger,
 } from '@aurora/shared'
@@ -52,6 +53,12 @@ export interface BannerShowOptions {
 interface PendingBanner {
   payload: BannerShowPayload
   options: BannerShowOptions
+}
+
+interface ActiveProgress {
+  payload: BannerShowPayload
+  ownerId?: string
+  updatedAt: number
 }
 
 export interface BannerServiceOptions {
@@ -142,6 +149,7 @@ export class BannerService {
   private readonly recent = new Map<string, number>()
   private current: BannerShowPayload | undefined
   private readonly queue: PendingBanner[] = []
+  private readonly progress = new Map<string, ActiveProgress>()
   /** 兜底收尾定时器（只在有 `current` 时存在） */
   private backstop: ReturnType<typeof setTimeout> | undefined
   /** 当前这条已上报的分页数（渲染层量完回报；0 = 未分页） */
@@ -225,17 +233,118 @@ export class BannerService {
         })
         return { ok: false, reason: `提醒队列已满（${this.maxQueue} 条），本条未显示` }
       }
-      this.queue.push({ payload, options: { ...options } })
-      this.logger.info('流光提醒已排队', {
-        source: options.source ?? 'unknown',
-        title,
-        pending: this.queue.length,
-      })
-      return { ok: true, id: payload.id, queued: true }
+      if (this.current.kind === 'progress') {
+        // 普通提醒优先于进度卡：先收起，队列清空后由 presentProgress 恢复
+        this.current = undefined
+        try {
+          this.hide()
+        } catch {
+          // 收起失败不影响下面正常展示
+        }
+      } else {
+        this.queue.push({ payload, options: { ...options } })
+        this.logger.info('流光提醒已排队', {
+          source: options.source ?? 'unknown',
+          title,
+          pending: this.queue.length,
+        })
+        return { ok: true, id: payload.id, queued: true }
+      }
     }
 
     this.display(payload, options.source)
     return { ok: true, id: payload.id, queued: false }
+  }
+
+  startProgress(
+    request: BannerProgressRequest,
+    options: { source?: 'plugin' | 'system'; ownerId?: string } = {},
+  ): string | undefined {
+    if (this.disposed || this.progress.size >= 20) return undefined
+    const title = clampText(request.title, BANNER_TITLE_MAX) || '正在处理'
+    const body = clampText(request.body ?? '', BANNER_BODY_MAX)
+    const now = this.now()
+    const id = `banner-progress-${now.toString(36)}-${(this.sequence += 1)}`
+    const prefs = this.safePreferences()
+    const payload: BannerShowPayload = {
+      id,
+      kind: 'progress',
+      title,
+      body,
+      progress: normalizeProgress(request.progress),
+      detail: clampText(request.detail ?? '', 160),
+      speak: false,
+      sound: false,
+      volume: clampUnit(prefs.volume),
+      durationMs: 0,
+      level: 'info',
+      size: prefs.size ?? 'standard',
+    }
+    this.progress.set(id, {
+      payload,
+      updatedAt: now,
+      ...(options.ownerId === undefined ? {} : { ownerId: options.ownerId }),
+    })
+    // 抑制期间只记账不建窗：调用方仍拿到句柄，后续更新在闸门放行后可恢复显示。
+    if (this.current === undefined) this.presentProgress()
+    this.logger.info('流光进度卡', { source: options.source ?? 'system', id, title })
+    return id
+  }
+
+  updateProgress(id: string, request: Partial<BannerProgressRequest>, ownerId?: string): boolean {
+    const entry = this.progress.get(id)
+    if (entry === undefined || (ownerId !== undefined && entry.ownerId !== ownerId)) return false
+    const title =
+      request.title === undefined ? entry.payload.title : clampText(request.title, BANNER_TITLE_MAX)
+    const body =
+      request.body === undefined ? entry.payload.body : clampText(request.body, BANNER_BODY_MAX)
+    if (this.isSuppressed({ title, body })) {
+      if (this.current?.id === id) {
+        this.current = undefined
+        try {
+          this.hide()
+        } catch {
+          // 智慧提醒抑制时进度卡保持隐藏
+        }
+        this.startNext()
+      }
+      return true
+    }
+    entry.payload = {
+      ...entry.payload,
+      title,
+      body,
+      progress:
+        request.progress === undefined
+          ? entry.payload.progress
+          : normalizeProgress(request.progress),
+      detail: request.detail === undefined ? entry.payload.detail : clampText(request.detail, 160),
+    }
+    entry.updatedAt = this.now()
+    if (this.current?.id === id) {
+      this.current = entry.payload
+      if (!this.present(entry.payload)) {
+        this.current = undefined
+        return false
+      }
+    } else if (this.current === undefined) {
+      this.presentProgress()
+    }
+    return true
+  }
+
+  finishProgress(id: string, ownerId?: string): boolean {
+    const entry = this.progress.get(id)
+    if (entry === undefined || (ownerId !== undefined && entry.ownerId !== ownerId)) return false
+    this.progress.delete(id)
+    if (this.current?.id === id) this.finishCurrent()
+    return true
+  }
+
+  finishProgressOwner(ownerId: string): void {
+    for (const [id, entry] of this.progress) {
+      if (entry.ownerId === ownerId) this.finishProgress(id, ownerId)
+    }
   }
 
   /**
@@ -245,6 +354,11 @@ export class BannerService {
    */
   dismiss(id: string): { dismissed: boolean; pending: number } {
     const current = this.current
+    if (this.progress.has(id)) {
+      this.progress.delete(id)
+      if (current?.id === id) this.finishCurrent()
+      return { dismissed: true, pending: this.queue.length }
+    }
     if (current === undefined || current.id !== id) {
       this.logger.debug('忽略迟到的流光提醒回执', { id, current: current?.id ?? '' })
       return { dismissed: false, pending: this.queue.length }
@@ -312,6 +426,7 @@ export class BannerService {
     this.clearBackstop()
     this.current = undefined
     this.queue.length = 0
+    this.progress.clear()
   }
 
   // ───────────────────────── 内部 ─────────────────────────
@@ -410,6 +525,24 @@ export class BannerService {
       this.display(next.payload, next.options.source)
       return
     }
+    this.presentProgress()
+  }
+
+  private presentProgress(): void {
+    if (this.current !== undefined || this.progress.size === 0) return
+    const candidates = [...this.progress.values()].sort(
+      (left, right) => right.updatedAt - left.updatedAt,
+    )
+    const next = candidates.find((entry) => !this.isSuppressed(entry.payload))
+    if (next === undefined) return
+    this.current = next.payload
+    try {
+      if (!this.present(next.payload)) this.current = undefined
+      else this.shown += 1
+    } catch (error) {
+      this.current = undefined
+      this.logger.warn('流光进度卡展示失败', { error: String(error) })
+    }
   }
 
   private pruneRecent(now: number): void {
@@ -439,4 +572,9 @@ function clampUnit(value: number): number {
 
 function normalizeLevel(level: BannerLevel | undefined): BannerLevel {
   return level === 'success' || level === 'warning' || level === 'error' ? level : 'info'
+}
+
+function normalizeProgress(value: number | undefined): number | undefined {
+  if (value === undefined || !Number.isFinite(value)) return undefined
+  return Math.min(100, Math.max(0, Math.round(value)))
 }

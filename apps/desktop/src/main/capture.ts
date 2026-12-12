@@ -154,6 +154,7 @@ export type CaptureWindowName =
   | 'dialog'
   | 'banner-card'
   | 'banner-card-pages'
+  | 'banner-card-progress'
   | 'banner-glow'
   | 'computer-use-overlay'
   | 'computer-use-hud'
@@ -329,7 +330,9 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
       const internalGlow = requestedName === 'awareness-glow'
       // 流光提醒的两个内部窗口：卡片（可点）/ 光带（整屏穿透）。它们同样不走 ensure/show
       const bannerKind: 'card' | 'glow' | undefined =
-        requestedName === 'banner-card' || requestedName === 'banner-card-pages'
+        requestedName === 'banner-card' ||
+        requestedName === 'banner-card-pages' ||
+        requestedName === 'banner-card-progress'
           ? 'card'
           : requestedName === 'banner-glow'
             ? 'glow'
@@ -6601,6 +6604,66 @@ export const BANNER_CARD_CAPTURE_CHECK = `(async () => {
       fillsWindow,
       conditions,
       pass,
+    }
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
+
+/**
+ * 进度卡静态预览（2026-12，docs/07 §2.2.3）：固定 62% 的载荷，断言进度条结构、
+ * 填充比例、百分比文案与状态行；进度卡不渲染正文与页码点（同一位置交给进度条）。
+ */
+export const BANNER_CARD_PROGRESS_CAPTURE_CHECK = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    await wait(700)
+    const card = document.querySelector('[data-field="banner.card"]')
+    const progress = document.querySelector('[data-field="banner.progress"]')
+    const track = progress === null ? null : progress.querySelector('.banner-progress-track')
+    const fill = progress === null ? null : progress.querySelector('.banner-progress-fill')
+    const percent = document.querySelector('[data-field="banner.progress-percent"]')
+    const status = document.querySelector('[data-field="banner.progress-status"]')
+    const detail = document.querySelector('[data-field="banner.progress-detail"]')
+    const body = document.querySelector('[data-field="banner.body"]')
+    const rectOf = (element) => {
+      if (element === null) return null
+      const rect = element.getBoundingClientRect()
+      return {
+        left: Math.round(rect.left),
+        top: Math.round(rect.top),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      }
+    }
+    const trackRect = rectOf(track)
+    const fillRect = rectOf(fill)
+    const ratio =
+      trackRect === null || fillRect === null || trackRect.width === 0
+        ? 0
+        : fillRect.width / trackRect.width
+    const conditions = {
+      cardPresent: card !== null,
+      progressPresent: progress !== null,
+      progressBar: track !== null && track.getAttribute('role') === 'progressbar',
+      // 演示载荷固定 62%：填充宽度落在 58%–66%（留 transition 与取整余量）
+      fillMatches: ratio >= 0.58 && ratio <= 0.66,
+      percentText: (percent === null ? '' : (percent.textContent || '').trim()) === '62%',
+      statusText: (status === null ? '' : (status.textContent || '').trim()) !== '',
+      detailText:
+        detail !== null && (detail.textContent || '').includes('Center 中转'),
+      // 进度卡不显示正文与页码点：同一位置换成进度条
+      bodyHidden: body === null,
+      noPager: document.querySelector('[data-field="banner.pager"]') === null,
+    }
+    return {
+      track: trackRect,
+      fill: fillRect,
+      ratio: Math.round(ratio * 100),
+      percentText: percent === null ? '' : (percent.textContent || '').trim(),
+      detailText: detail === null ? '' : (detail.textContent || '').trim(),
+      conditions,
+      pass: Object.keys(conditions).every((key) => conditions[key] === true),
     }
   } catch (error) {
     return { reason: String(error), pass: false }

@@ -69,7 +69,7 @@ const pageIndex = computed(() => {
   const max = pageCount.value - 1
   return Math.min(max, Math.max(0, props.page ?? 0))
 })
-const multiPage = computed(() => pageCount.value > 1)
+const multiPage = computed(() => props.payload?.kind !== 'progress' && pageCount.value > 1)
 const pageText = computed(() => pages.value[pageIndex.value] ?? '')
 const titleTokens = computed(() =>
   props.payload === null ? [] : tokenizeBannerTitle(props.payload.title),
@@ -278,7 +278,7 @@ onUnmounted(() => {
                 >{{ token }}</span
               >
             </h1>
-            <template v-if="payload.body !== ''">
+            <template v-if="payload.kind !== 'progress' && payload.body !== ''">
               <div
                 ref="bodyViewportEl"
                 class="banner-card-body-viewport"
@@ -310,6 +310,39 @@ onUnmounted(() => {
                 />
               </div>
             </template>
+            <div
+              v-if="payload.kind === 'progress'"
+              class="banner-progress"
+              data-field="banner.progress"
+            >
+              <div
+                class="banner-progress-track"
+                role="progressbar"
+                :aria-valuenow="payload.progress"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-label="payload.title"
+              >
+                <span
+                  class="banner-progress-fill"
+                  :class="{ 'is-indeterminate': payload.progress === undefined }"
+                  :style="
+                    payload.progress === undefined ? undefined : { width: `${payload.progress}%` }
+                  "
+                />
+              </div>
+              <div class="banner-progress-meta">
+                <span v-if="payload.body" data-field="banner.progress-status">{{
+                  payload.body
+                }}</span>
+                <span v-if="payload.detail" data-field="banner.progress-detail">{{
+                  payload.detail
+                }}</span>
+                <span v-if="payload.progress !== undefined" data-field="banner.progress-percent">
+                  {{ payload.progress }}%
+                </span>
+              </div>
+            </div>
           </div>
         </div>
         <button
@@ -380,6 +413,59 @@ onUnmounted(() => {
   cursor: default;
   transform-origin: 50% 0;
   will-change: transform, opacity;
+}
+
+.banner-progress {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.banner-progress-track {
+  height: clamp(4px, 0.5cqw, 7px);
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+}
+
+.banner-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--banner-level-color);
+  transition: width 180ms ease-out;
+}
+
+.banner-progress-fill.is-indeterminate {
+  width: 34%;
+  animation: banner-progress-sweep 1.3s ease-in-out infinite alternate;
+}
+
+.banner-progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--text-secondary);
+  font-size: clamp(11px, 1.5cqw, 15px);
+}
+
+@keyframes banner-progress-sweep {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(190%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner-progress-fill {
+    transition: none;
+  }
+  .banner-progress-fill.is-indeterminate {
+    animation: none;
+  }
 }
 
 /*

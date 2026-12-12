@@ -343,3 +343,96 @@ describe('BannerService', () => {
     expect(service.currentSessionId()).toBe('second')
   })
 })
+
+describe('BannerService · 进度卡（2026-12，docs/07 §2.2.3）', () => {
+  it('不按停留时长自动关闭；更新复用同一张卡，结束后让位队列', () => {
+    vi.useFakeTimers()
+    try {
+      const { service, shown, hide } = createHarness()
+      const id = service.startProgress({
+        title: '正在接收文件',
+        body: '报告.pdf',
+        progress: 12.6,
+      })
+      expect(id).toBeDefined()
+      expect(shown).toHaveLength(1)
+      expect(shown[0]).toMatchObject({
+        kind: 'progress',
+        title: '正在接收文件',
+        body: '报告.pdf',
+        progress: 13,
+        durationMs: 0,
+        speak: false,
+        sound: false,
+      })
+
+      // 进度卡没有普通提醒的兜底定时器：放再久也不能自己消失
+      vi.advanceTimersByTime(120_000)
+      expect(hide).not.toHaveBeenCalled()
+      expect(service.diagnostics().visible).toBe(true)
+
+      // 更新刷新当前这张卡；进度值钳到 0–100
+      expect(service.updateProgress(id!, { progress: 140, detail: '已保存' })).toBe(true)
+      expect(shown).toHaveLength(2)
+      expect(shown[1]).toMatchObject({ progress: 100, detail: '已保存' })
+
+      expect(service.finishProgress(id!)).toBe(true)
+      expect(hide).toHaveBeenCalledTimes(1)
+      expect(service.diagnostics().visible).toBe(false)
+      // 结束之后同一 id 的更新不再生效（插件据此停止轮询）
+      expect(service.updateProgress(id!, { progress: 50 })).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('普通提醒优先：到达时收起进度卡，队列清空后恢复显示', () => {
+    const { service, shown } = createHarness()
+    const id = service.startProgress({ title: '长时间任务' })
+    const notice = service.show({ title: '普通提醒', body: '先看这个' })
+    expect(shown.map((item) => item.title)).toEqual(['长时间任务', '普通提醒'])
+    expect(service.currentId()).toBe(notice.id)
+
+    service.dismiss(notice.id ?? '')
+    expect(service.currentId()).toBe(id)
+    expect(shown.map((item) => item.title)).toEqual(['长时间任务', '普通提醒', '长时间任务'])
+  })
+
+  it('智慧提醒抑制期间创建也保留句柄；闸门放行后由更新恢复显示', () => {
+    let verdict: 'deliver' | 'suppress' = 'suppress'
+    const { service, shown } = createHarness({ smartGate: () => verdict })
+    const id = service.startProgress({ title: '后台导出', body: '准备中' })
+    expect(id).toBeDefined()
+    expect(shown).toHaveLength(0)
+
+    expect(service.updateProgress(id!, { progress: 10 })).toBe(true)
+    expect(shown).toHaveLength(0)
+
+    verdict = 'deliver'
+    expect(service.updateProgress(id!, { progress: 20 })).toBe(true)
+    expect(shown).toHaveLength(1)
+    expect(shown[0]).toMatchObject({ kind: 'progress', progress: 20 })
+  })
+
+  it('owner 隔离：只能更新 / 结束自己的卡；用户关闭后更新返回 false', () => {
+    const { service, shown } = createHarness()
+    const mine = service.startProgress({ title: 'A' }, { ownerId: 'p1' })
+    const other = service.startProgress({ title: 'B' }, { ownerId: 'p2' })
+    expect(mine).toBeDefined()
+    expect(other).toBeDefined()
+    // A 先插入且 updatedAt 相同，按插入序先展示
+    expect(service.currentId()).toBe(mine)
+
+    expect(service.updateProgress(other!, { progress: 1 }, 'p1')).toBe(false)
+    expect(service.finishProgress(other!, 'p1')).toBe(false)
+
+    service.finishProgressOwner('p1')
+    expect(service.updateProgress(mine!, { progress: 1 })).toBe(false)
+    // A 结束后 B 自动接上
+    expect(service.currentId()).toBe(other)
+    expect(shown.map((item) => item.title)).toEqual(['A', 'B'])
+
+    expect(service.dismiss(other!)).toEqual({ dismissed: true, pending: 0 })
+    expect(service.updateProgress(other!, { progress: 2 })).toBe(false)
+  })
+})

@@ -245,6 +245,13 @@
   - 主进程 `BannerService`（`main/banner.ts`，**不 import electron**）负责**队列、去重、时长、
     超时兜底**：同时只显示一条，其余排队（上限 8 条，超出拒绝并回原因）；去重按
     `dedupeKey`（缺省 `title\0body`）在 3 秒窗口内合并；`durationMs` 缺省 **6000ms**、钳制 2–30s。
+  - **进度卡（2026-12）**：与普通提醒共用屏幕顶端流光和卡片载体，标题下显示进度条、百分比与一行状态；
+    可选进度（未知时显示活动指示）和状态文字随任务更新。任务卡没有普通提醒的时长与超时兜底，
+    直到调用方结束或用户关闭。一次显示一张进度卡；普通提醒到达时暂时收起进度卡，普通提醒队列结束后恢复。
+    用户关闭进度卡后该任务卡结束，调用方后续更新不会重新弹出。进度卡每次创建和更新都经过智慧提醒闸，
+    被抑制时保持隐藏，后续更新在闸门放行后可重新显示。
+    插件在既有 `notifications` 权限下通过 `ctx.progress.start/update/finish` 管理进度卡，插件停用时自动结束其进度卡。
+    文件接收进度显示文件名、百分比、实时速度和传输方式（Center 中转）。
   - **动效（2026-10-24 修过一次「弹出来没有动画」）**：
     - **入场**：卡片走 Vue `<Transition>` 的 enter —— 从流光里落下（`translate3d(0, -26px, 0)`
       + `scale(0.93)` + 淡入，540ms `--ease-spring` 收尾）；标题 token 依次上浮 +
@@ -301,8 +308,10 @@
   06 §14）；② 插件 `ctx.banner`（`notifications` 权限，15 §3）；③ `ask_user` 提问卡片弹出时
   —— **仅当交互窗未在前台**（不可见或没有键盘焦点）才补一条，`speak: false`、`sound: true`。
   三者都走同一个 `BannerService.show()`，排队与去重因此只有一份实现。
-- **截图与探针**：`banner-card.png` / `banner-card-pages.png` / `banner-glow.png` 三个场景
-  （内部窗口由 `captureWindows` 现取，`?preview=1` / `?preview=pages` 渲染固定示例内容）。
+- **截图与探针**：`banner-card.png` / `banner-card-pages.png` / `banner-card-progress.png` /
+  `banner-glow.png` 四个场景
+  （内部窗口由 `captureWindows` 现取，`?preview=1` / `?preview=pages` / `?preview=progress`
+  渲染固定示例内容）。
   判据只量矩形 + 计算样式：
   卡片必须与窗口同大（四边各留 8–16px）、卡宽 ≥440px、标题单行（高度按 computed
   line-height 推）、正文字号 ≥17px、标题字号 ≥20px、关闭按钮 ≥28px、正文在卡片内；
@@ -313,6 +322,8 @@
   **2026-12 增补**：卡片需有语义徽章与 `.banner-token`（标题/正文 token 各 ≥1）；
   新场景 `banner-card-pages.png`（`?preview=pages` 长文）断言页码点 ≥2、点击末页后正文变化
   且卡高差 ≤1px；光带新增 shimmer 层（`banner-glow-drift`）。
+  **进度卡**：`banner-card-progress.png`（`?preview=progress`，固定 62%）断言进度条
+  填充比例 58%–66%、百分比文案、状态行存在，且正文与页码点不出现。
 
 ### 2.2.4 更新说明窗口（update-notice）
 

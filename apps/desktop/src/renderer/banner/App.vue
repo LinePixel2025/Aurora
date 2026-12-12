@@ -29,6 +29,7 @@ const layer: 'glow' | 'card' = params.get('layer') === 'glow' ? 'glow' : 'card'
 /** 截图核对用：固定渲染示例卡片，不自动关闭（`AURORA_CAPTURE_ONLY='banner'`） */
 const preview = params.has('preview')
 const previewPages = params.get('preview') === 'pages'
+const previewProgress = params.get('preview') === 'progress'
 
 /** 示例内容：与真实卡片走**同一套**渲染与探针（截图证明的是这张卡，而不是另一段静态 HTML） */
 const PREVIEW_PAYLOAD: BannerShowPayload = {
@@ -61,13 +62,33 @@ const PREVIEW_PAGES_PAYLOAD: BannerShowPayload = {
   size: 'standard',
 }
 
-const payload = ref<BannerShowPayload | null>(
-  preview ? (previewPages ? PREVIEW_PAGES_PAYLOAD : PREVIEW_PAYLOAD) : null,
-)
+/** 进度卡示例（2026-12）：固定 62%，截图断言进度条 / 百分比 / 状态行 */
+const PREVIEW_PROGRESS_PAYLOAD: BannerShowPayload = {
+  id: 'banner-preview-progress',
+  kind: 'progress',
+  title: '正在接收文件',
+  body: '课件合集.zip',
+  progress: 62,
+  detail: 'Center 中转 · 3.4 MB/s · 12.6 MB / 20.3 MB',
+  speak: false,
+  sound: false,
+  volume: 0.6,
+  durationMs: 0,
+  level: 'info',
+  size: 'standard',
+}
+
+const previewPayload = previewPages
+  ? PREVIEW_PAGES_PAYLOAD
+  : previewProgress
+    ? PREVIEW_PROGRESS_PAYLOAD
+    : PREVIEW_PAYLOAD
+
+const payload = ref<BannerShowPayload | null>(preview ? previewPayload : null)
 /** 光带层是否点亮（退场时先关掉，让光带跟着淡出） */
 const visible = ref(preview)
 /** 当前展示的 id：载荷退场后仍要用它回执（迟到 / 重复回执由主进程按 id 丢弃） */
-const currentId = ref(preview ? (previewPages ? PREVIEW_PAGES_PAYLOAD.id : PREVIEW_PAYLOAD.id) : '')
+const currentId = ref(preview ? previewPayload.id : '')
 /** 当前页 / 页数：卡片量完经 `pages` 事件回填，App 是唯一的计时方 */
 const pageIndex = ref(0)
 const pageCount = ref(1)
@@ -114,6 +135,7 @@ function startLeave(): void {
 /** 按「从展示起点算起的剩余时间」重排淡出 / 回执（分页延长后也走这里）。 */
 function scheduleTimeline(totalMs: number): void {
   clearTimers()
+  if (payload.value?.kind === 'progress') return
   effectiveMs = totalMs
   const elapsed = preview ? 0 : performance.now() - presentedAt
   const remaining = Math.max(0, totalMs - elapsed)
@@ -158,7 +180,7 @@ function onPages(count: number): void {
   pageIndex.value = 0
   if (preview) return
   const current = payload.value
-  if (current === null || pageCount.value <= 1) return
+  if (current === null || current.kind === 'progress' || pageCount.value <= 1) return
   const effective = bannerEffectiveDurationMs(current.durationMs, pageCount.value)
   scheduleTimeline(effective)
   startPageTicker()
@@ -190,6 +212,7 @@ function present(next: BannerShowPayload): void {
   pageCount.value = 1
   presentedAt = performance.now()
   if (preview) return
+  if (next.kind === 'progress') return
   scheduleTimeline(next.durationMs)
 }
 

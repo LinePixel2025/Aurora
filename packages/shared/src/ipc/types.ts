@@ -1439,6 +1439,14 @@ export interface BannerRequest {
   sessionId?: string
 }
 
+/** 持续任务的进度卡更新；不继承普通提醒时长。 */
+export interface BannerProgressRequest {
+  title: string
+  body?: string
+  progress?: number
+  detail?: string
+}
+
 /**
  * 主进程 → banner 渲染层的展示载荷（`banner:show` 推送）。
  *
@@ -1448,6 +1456,12 @@ export interface BannerRequest {
 export interface BannerShowPayload {
   /** 本次展示的 id：渲染层关闭 / 超时回执时带回，主进程据此丢弃迟到的回执 */
   id: string
+  /** `progress` = 持续任务进度卡：不自动关闭、不显示正文与分页，直到调用方结束或用户关闭 */
+  kind?: 'notification' | 'progress'
+  /** 进度百分比 0–100；缺省时显示活动指示（不确定进度） */
+  progress?: number
+  /** 进度卡的一行补充状态（传输方式 / 速度 / 已传字节等） */
+  detail?: string
   title: string
   body: string
   speak: boolean
