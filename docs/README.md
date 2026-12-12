@@ -11,15 +11,16 @@
 
 ## 当前实现状态
 
-**当前发布 v0.8.9：Center 文件双向流转与持续进度卡**（配置 Schema **v47** 不变，无迁移；
-插件 API 仍为 **v1**；Aurora Center 独立版本线为 **0.8.0**）——Center 网页可把文件发送到
-在线客户端，优先局域网直传、失败自动回落中继；桌面端新增文件传输账本 / 详情页，并支持
-插件与文件接收共用持续进度卡。完整更新点与验收结果见
-[release-notes/v0.8.9.md](./release-notes/v0.8.9.md)。
+**当前发布 v0.9.0：文件互传强制双模式、REST API 与分级限额**（配置 Schema **v48**
+（v47 → v48 迁移）；插件 API 仍为 **v1**；Aurora Center 独立版本线为 **0.9.0**）——Center
+文件页与控制台可明确选择「Aurora Center 中转 / 局域网直传」，选定后强制且失败直接报原因；
+新增面向鸿蒙 App 的文件传输 REST API；中转按账号角色限额（普通 500 MB / 管理员 1 GB），
+局域网直传不限大小。完整更新点与验收结果见
+[release-notes/v0.9.0.md](./release-notes/v0.9.0.md)。
 
-**上一发布 v0.8.8：Center 官方 TTS 兼容性修复**——兼容 URL、Base64、Base64URL 和 Data URI
-音频响应，并补充网关脱敏诊断信息。完整说明见
-[release-notes/v0.8.8.md](./release-notes/v0.8.8.md)。
+**上一发布 v0.8.9：Center 文件双向流转与持续进度卡**——新增网页向客户端发送文件、本机文件
+传输账本 / 详情页与插件持续进度卡，流光进度卡按进度点亮。完整说明见
+[release-notes/v0.8.9.md](./release-notes/v0.8.9.md)。
 
 更早的逐版说明（**v0.8.7 及以前**）不再在本文维护，逐版见
 [`release-notes/`](./release-notes/) 与 [04-roadmap.md](./04-roadmap.md) 的「实现说明」；
