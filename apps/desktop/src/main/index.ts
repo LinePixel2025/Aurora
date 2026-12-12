@@ -138,6 +138,7 @@ import { createCenterAwareSettingsStore } from './center/aware-settings.js'
 import { resolveCapabilityRoute } from './center/service-routing.js'
 import { uploadFileToCenter } from './center/ingest.js'
 import { downloadFileFromCenter } from './center/deliver.js'
+import { LanTransfer } from './center/lan-transfer.js'
 import {
   applyWhitelistedPaths,
   buildClientStatus,
@@ -209,6 +210,7 @@ import {
   BANNER_CARD_CAPTURE_CHECK,
   BANNER_CARD_PAGES_ACT,
   BANNER_CARD_PAGES_CAPTURE_CHECK,
+  BANNER_CARD_PROGRESS_CAPTURE_CHECK,
   BANNER_GLOW_CAPTURE_CHECK,
   UPDATE_NOTICE_CAPTURE_CHECK,
   SETTINGS_NOTIFICATIONS_SCHEDULE_ACT,
@@ -1314,6 +1316,18 @@ async function bootstrap(): Promise<void> {
     // 插件 `ctx.banner`（docs/07 §2.2.3）：与 Agent 工具走**同一个** BannerService，
     // 排队 / 去重 / 降级因此不会出现两套行为。返回 false = 没显示（不是异常）。
     banner: (input) => bannerService?.show(input, { source: 'plugin' }).ok ?? false,
+    progress: {
+      start: (pluginId, input) => {
+        const id = bannerService?.startProgress(input, { source: 'plugin', ownerId: pluginId })
+        return id === undefined ? undefined : `plugin:${pluginId}:${id}`
+      },
+      update: (pluginId, id, input) =>
+        bannerService?.updateProgress(id.replace(`plugin:${pluginId}:`, ''), input, pluginId) ??
+        false,
+      finish: (pluginId, id) =>
+        bannerService?.finishProgress(id.replace(`plugin:${pluginId}:`, ''), pluginId) ?? false,
+      finishOwner: (pluginId) => bannerService?.finishProgressOwner(pluginId),
+    },
     // 临时对话框（docs/14 §5.8）：窗口由 `PluginDialogManager` 创建；插件进程退出时
     // 这里把它留下的对话框按取消结算（绝不常驻）。
     openDialog: (input) => {
@@ -2748,6 +2762,12 @@ async function bootstrap(): Promise<void> {
     prepareAttachments: prepareRemoteAttachments,
   })
   centerConnector = new CenterConnector({
+    lanTransfer: new LanTransfer({
+      enabled: () => settings!.get().center.enabled && settings!.get().center.allowFileTransfer,
+      maxBytes: () => settings!.get().center.maxFileMb * 1024 * 1024,
+      targetDir: app.getPath('downloads'),
+      received: (name, path) => notify('已收到文件', `${name}\n${path}`, path),
+    }),
     logger: logger.child('center'),
     config: () => {
       const center = settings!.get().center
@@ -2804,6 +2824,17 @@ async function bootstrap(): Promise<void> {
     fileReceiver: {
       receive: async (input) => {
         const maxBytes = Math.max(1, settings!.get().center.maxFileMb) * 1024 * 1024
+        const progressId = bannerService?.startProgress(
+          {
+            title: '正在接收文件',
+            body: input.name,
+            progress: input.size > 0 ? 0 : undefined,
+            detail: 'Center 中转 · 准备下载',
+          },
+          { source: 'system' },
+        )
+        // 分块回调很密（64KB 级）：进度卡按 200ms 节流，避免把窗口刷新刷成抖动
+        let lastProgressAt = 0
         try {
           const result = await downloadFileFromCenter({
             serverUrl: settings!.get().center.serverUrl,
@@ -2813,6 +2844,23 @@ async function bootstrap(): Promise<void> {
             name: input.name,
             targetDir: app.getPath('downloads'),
             maxBytes,
+            onProgress: ({ receivedBytes, totalBytes, bytesPerSecond }) => {
+              const now = Date.now()
+              if (now - lastProgressAt < 200) return
+              lastProgressAt = now
+              const total = totalBytes ?? input.size
+              const progress = total > 0 ? (receivedBytes / total) * 100 : undefined
+              const speed = formatTransferSpeed(bytesPerSecond)
+              const received = formatTransferSize(receivedBytes)
+              const totalLabel = total > 0 ? ` / ${formatTransferSize(total)}` : ''
+              if (progressId !== undefined) {
+                bannerService?.updateProgress(progressId, {
+                  body: input.name,
+                  ...(progress === undefined ? {} : { progress }),
+                  detail: `Center 中转 · ${speed} · ${received}${totalLabel}`,
+                })
+              }
+            },
           })
           logger?.info('已接收来自 Aurora Center 的文件', {
             fileId: input.fileId,
@@ -2821,6 +2869,13 @@ async function bootstrap(): Promise<void> {
             path: result.path,
           })
           notify('已收到文件', `${input.name}\n${result.path}`, result.path)
+          if (progressId !== undefined) {
+            bannerService?.updateProgress(progressId, {
+              progress: 100,
+              detail: `Center 中转 · 已保存 · ${formatTransferSize(result.size)}`,
+            })
+            bannerService?.finishProgress(progressId)
+          }
           return { ok: true, path: result.path }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
@@ -2828,6 +2883,12 @@ async function bootstrap(): Promise<void> {
             fileId: input.fileId,
             error: message,
           })
+          if (progressId !== undefined) bannerService?.finishProgress(progressId)
+          // 失败要让用户看见：进度卡收起后补一条普通提醒（智慧提醒闸照常生效）
+          bannerService?.show(
+            { title: '文件接收失败', body: `${input.name} · ${message}`, level: 'error' },
+            { source: 'system' },
+          )
           return { ok: false, error: `E_IO: ${message}` }
         }
       },
@@ -3889,6 +3950,17 @@ async function bootstrap(): Promise<void> {
   }
 }
 
+function formatTransferSize(bytes: number): string {
+  if (bytes < 1024) return `${Math.max(0, Math.round(bytes))} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
+}
+
+function formatTransferSpeed(bytesPerSecond: number): string {
+  return `${formatTransferSize(bytesPerSecond)}/s`
+}
+
 /**
  * 视觉核对（`AURORA_CAPTURE=<目录> pnpm dev`，docs/07 §5）：
  * 把四个窗口 + 提示条两态 + 设置页各页截成 PNG 后退出，供前端视觉验收用。
@@ -4369,6 +4441,18 @@ async function runCapture(dir: string): Promise<void> {
         act: BANNER_CARD_PAGES_ACT,
         settleMs: 520,
         check: BANNER_CARD_PAGES_CAPTURE_CHECK,
+        nativeCheck: () => {
+          const card = manager.getBannerDiagnostics().card
+          return { pass: card.exists && card.visible, ...card }
+        },
+      },
+      // 进度卡（2026-12，docs/07 §2.2.3）：`?preview=progress` 固定 62% 示例；
+      // check 断言进度条填充比例 / 百分比 / 状态行，且正文与页码点不出现。
+      {
+        name: 'banner-card-progress',
+        file: 'banner-card-progress.png',
+        query: { layer: 'card', preview: 'progress' },
+        check: BANNER_CARD_PROGRESS_CAPTURE_CHECK,
         nativeCheck: () => {
           const card = manager.getBannerDiagnostics().card
           return { pass: card.exists && card.visible, ...card }

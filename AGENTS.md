@@ -105,8 +105,8 @@ pnpm package          # 构建 + electron-builder NSIS 安装包
   2026-11-14 统一缩放新增 `settings-zoom` / `settings-zoom-reset` 2 个场景；
   v0.8.3 添加弹窗新增 `settings-llm-add`（AI 模型添加 + 取消）与 `settings-mcp-add`
   （MCP 添加 + 取消）2 个场景）：
-  **全量 139 条 checks**（2026-11-22 v0.8.3 发布轮实测）——
-  本机全量单轮 **130 条**（含 `dialog`；2026-11 新增 Agent 五页、计划模式 3 个场景、
+  **全量 140 条 checks**（2026-12 进度卡场景 +1，基线 2026-11-22 v0.8.3 发布轮实测 139）——
+  本机全量单轮 **131 条**（含 `dialog`；2026-11 新增 Agent 五页、计划模式 3 个场景、
   子代理页面 / 查看器 2 个场景、v0.8.1 子代理创建弹窗 1 个场景、v0.8.3 添加弹窗 2 个场景）
   + onboarding 6 + memory/awareness-glow 3。
   四窗 106 含 v36 插件场景 `chat-plugin-panel` /
@@ -116,9 +116,9 @@ pnpm package          # 构建 + electron-builder NSIS 安装包
   桌面 widget 窗口不在 `WindowName` 里，走 `captureWindows` 的 `widgetWindow` 现取。
   唯一恒红项是范围外的 `chat-model-picker.png`；
   **2026-10-18 补充**：本机全量单轮会在 `onboarding-done` 卡住（onboarding 窗口被完成流程隐藏后
-  `capturePage()` 不返回；与 `CHAT_COLLAPSE_CHECK` 注释同款 Windows 坑）。验收改用三轮覆盖全量 139 条：
-  `AURORA_CAPTURE_WINDOWS='edge-bar,chat,settings,automation,widget,plugin-config,banner-card,banner-glow,computer-use-overlay,computer-use-hud,dialog'`
-  （130 checks，仅
+  `capturePage()` 不返回；与 `CHAT_COLLAPSE_CHECK` 注释同款 Windows 坑）。验收改用三轮覆盖全量 140 条：
+  `AURORA_CAPTURE_WINDOWS='edge-bar,chat,settings,automation,widget,plugin-config,banner-card,banner-card-pages,banner-card-progress,banner-glow,computer-use-overlay,computer-use-hud,dialog'`
+  （131 checks，仅
   `chat-model-picker` 红；**两个 Computer Use 内部窗口必须显式列进 `AURORA_CAPTURE_WINDOWS`** ——
   按 `target.name` 精确过滤，漏了它们只会得到 111 条，看起来「少了两张」）
   + `AURORA_CAPTURE_ONLY='onboarding'`（6 checks 全绿）+ `AURORA_CAPTURE_WINDOWS='memory,awareness-glow'`
@@ -126,7 +126,7 @@ pnpm package          # 构建 + electron-builder NSIS 安装包
   **2026-11-10 新增插件临时对话框**：`plugin-dialog`（声明式，真实键入 + 确定）与
   `plugin-dialog-page`（自定义 HTML / CSS，页面内提交）2 个场景，`target.name` 都是 `dialog`；
   定向验收用 `AURORA_CAPTURE_WINDOWS=dialog AURORA_CAPTURE_ONLY=plugin-dialog`（2 条全绿）。
-  它们**不在**上面默认名单里，当前全量单轮已把 `dialog` 加进该列表（合计 130 条）。
+  它们**不在**上面默认名单里，当前全量单轮已把 `dialog` 加进该列表（合计 131 条）。
   失败判定 = `ok === false` **或**（`checked === true` 且 `result == null`）**或** `result.pass === false`
   （只按 `pass === false` 会把纯截图场景误判成失败）。`AURORA_CAPTURE_ONLY` 是**子串**匹配
   （`'chat.png'` 连带命中 `theme-chat.png`），且**每轮必须写独立目录**（同目录会覆盖上一轮 `report.json`）。
