@@ -415,6 +415,12 @@ export type CenterCommand =
       skipped?: boolean
     }
   /**
+   * 网页向客户端申请局域网直传凭据（2026-12，docs/12 §1）：客户端按需起随机端口接收端，
+   * 回执 `{ urls, token }`；网页探测可达即直传，失败回落 `file.send` 中转。
+   * 服务按文件名 / 大小 / 网页 Origin 绑定，令牌五分钟有效且只允许一次写入。
+   */
+  | { kind: 'file.prepare'; requestId: string; name: string; size: number; origin: string }
+  /**
    * 把文件推给客户端落盘（本轮，docs/12 §5）：服务器查 `FileStore` 补齐 `name` / `size`
    * 后下发，客户端校验 `center.allowFileTransfer`，再用**自身令牌**走
    * `GET /api/client/files/:fileId` 流式拉回、写进本机下载目录，回执带 `{ path }`。
@@ -713,6 +719,15 @@ export type CenterWebMessage =
       sessionId: string
       providerId?: string
       model: string
+    }
+  /** 申请局域网直传凭据（2026-12，docs/12 §1）：探测成功走直传，失败回落 `file.send` 中转 */
+  | {
+      type: 'file.prepare'
+      requestId: string
+      clientId: string
+      name: string
+      size: number
+      origin: string
     }
   /** 把暂存文件推给该客户端落盘（本轮，docs/12 §5）：先 `POST /api/uploads` 拿到 fileId 再发它 */
   | { type: 'file.send'; requestId: string; clientId: string; fileId: string }

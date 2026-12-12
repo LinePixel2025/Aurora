@@ -34,6 +34,11 @@ export interface DeliverOptions {
   /** 单文件上限（字节）；超限即中断并删除半截文件 */
   maxBytes: number
   fetchImpl?: typeof fetch
+  onProgress?: (progress: {
+    receivedBytes: number
+    totalBytes?: number
+    bytesPerSecond: number
+  }) => void
 }
 
 export interface DeliverResult {
@@ -86,6 +91,10 @@ export async function downloadFileFromCenter(options: DeliverOptions): Promise<D
     throw new CenterDeliverError('Center 响应没有正文', 'E_HTTP')
   }
 
+  const contentLength = Number(response.headers.get('content-length'))
+  const totalBytes = Number.isFinite(contentLength) && contentLength > 0 ? contentLength : undefined
+  const startedAt = Date.now()
+
   const safeName = basename(options.name.replaceAll('\\', '/')) || `center-${options.fileId}`
   await fs.mkdir(options.targetDir, { recursive: true })
   const finalPath = await uniquePath(options.targetDir, safeName)
@@ -102,6 +111,15 @@ export async function downloadFileFromCenter(options: DeliverOptions): Promise<D
               `文件超过上限（${Math.round(options.maxBytes / 1024 / 1024)} MB）`,
               'E_TOO_LARGE',
             )
+          }
+          try {
+            options.onProgress?.({
+              receivedBytes: size,
+              ...(totalBytes === undefined ? {} : { totalBytes }),
+              bytesPerSecond: size / Math.max((Date.now() - startedAt) / 1000, 0.1),
+            })
+          } catch {
+            // Progress display must not interrupt the file transfer.
           }
           yield chunk
         }

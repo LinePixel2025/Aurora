@@ -8,7 +8,7 @@ v0.3.3：§4/§5 追加 `ask.request` / `ask.resolve`（提问中转）、§6.1 
 2026-11-15：鸿蒙遥控台接入（§15：持久会话与令牌轮换、推送登记 / 偏好 / AGC 通道、
 待办快照、`web.hello` 连接标识、REST 快捷批复、管理端会话与推送配置）。
 2026-12：Web 控制台全站改为编辑杂志风（§10），官方 TTS 对齐客户端三协议（§12）。
-当前 Center 服务器为 **0.7.3**。）
+当前 Center 服务器为 **0.8.0**，新增网页文件发送与局域网直传协商。）
 
 Aurora Center 是与 Aurora 桌面客户端配套的**独立服务器 + Web 控制台**：
 
@@ -24,6 +24,22 @@ Aurora Center 是与 Aurora 桌面客户端配套的**独立服务器 + Web 控�
 
 ## 1. 总体拓扑
 
+### 网页向客户端发送文件
+
+文件页选择在线设备后可选择本机文件发送。网页通过已鉴权的 `file.prepare`
+命令申请短期局域网投递凭据，客户端返回私网 IPv4 地址、随机端口与随机令牌。
+网页并行探测这些地址，实际可达即使用局域网直传。探测失败（跨网段、隔离、
+防火墙、浏览器混合内容或本地网络权限限制）自动通过现有 Center 上传与 `file.send`
+链路中转。界面显示当前通道和进度，成功以客户端落盘回执为准。
+
+直传服务按需启动，复用 `center.allowFileTransfer` 与 `center.maxFileMb`，
+只接受由 Center 已授权命令签发的短期令牌，并绑定文件名、大小与网页 Origin。
+令牌五分钟有效，只允许一次写入，最多保留 20 个待投递请求。传输先写随机临时文件，
+校验字节数后以排他创建方式落到系统下载目录，同名自动改名。关闭 Center、
+连接断开或凭据变化即撤销直传服务与在途请求。直传写入开始后失败需用户重试，
+避免回执丢失时自动中转产生重复文件。旧客户端不支持 `file.prepare` 时自动中转。
+
+
 ```
 ┌──────────────┐  WebSocket(出站, Bearer 登录令牌)  ┌───────────────────────────┐
 │ Aurora 桌面端 │ ────────────────────────────────▶ │ Aurora Center (packages/  │
@@ -37,8 +53,8 @@ Aurora Center 是与 Aurora 桌面客户端配套的**独立服务器 + Web 控�
 └──────────────┘
 ```
 
-- **客户端 → Center 的连接是客户端发起的出站 WebSocket**：客户端无需暴露端口、
-  无需公网 IP；Center 只需自身可达（内网或公网均可）。
+- **客户端 → Center 的连接是客户端发起的出站 WebSocket**，Center 中转只需服务器可达。
+  局域网直传期间客户端临时监听随机端口，网页探测可达后直接上传。
 - Center 单进程单端口：`/api/*`（REST + WS 升级）、`/api/ingest/*`（客户端上传）、
   其余路径静态服务 Web UI（`packages/center/dist-web/`，SPA 用 hash 路由）。
 
@@ -326,7 +342,8 @@ GET /api/client/device/info?code=<userCode>                      （无需登录
    `?clientId=` 指目标）把文件存进同一个 `FileStore`（`source: 'web'` 标记来源）→
    WS `file.send` → 服务器查索引补齐 name/size 后下发 `cmd` → 客户端校验
    `center.allowFileTransfer`，再用**自身令牌**走 `GET /api/client/files/:fileId` 流式拉回，
-   落盘到本机下载目录（重名追加 ` (1)`，超 `center.maxFileMb` 拒绝）并弹系统通知告知路径，
+   落盘到本机下载目录（重名追加 ` (1)`，超 `center.maxFileMb` 拒绝）；客户端显示不受普通提醒时长约束的
+   流光进度卡，包含进度、实时速度与 Center 中转方式，允许用户手动关闭，
    回执带 `{ path }`。该命令的待回执超时**放宽到 10 分钟**（大文件远超 15s，
    否则服务器会先超时把成功下载报成 `E_CLIENT_TIMEOUT`）；
    **网页图片随消息上行（2026-10-18）**：网页端 composer 粘贴图片 → `POST /api/uploads`
@@ -765,7 +782,7 @@ aurora-center version
   （子串过滤；特殊值 `failed` = 只重跑上次失败的）、`AURORA_CWEB_THEME=dark|light`、
   `AURORA_CWEB_VIEWPORT=mobile`、`AURORA_CWEB_KEEP=1`（保留子服务器与数据目录排障）、
   `AURORA_CWEB_BROWSER`（指定浏览器；找不到浏览器时**明确 SKIP 并退出 0**）。
-  覆盖 55 个场景定义 → **108 条断言**（53 个按暗/浅两档各跑一遍，`theme-dark` / `theme-light`
+  覆盖 57 个场景定义 → **112 条断言**（55 个按暗/浅两档各跑一遍，`theme-dark` / `theme-light`
   两个固定档各一条）：官网首页（下载信息、真实控制台预览、无重型分包） /
   登录 / 设备授权 / 空态控制台 / 设备能力位芯片 /
   语音门控两态 / 建会话 / 用户气泡 / 流式光标 / Markdown 代码块与外链（含复制按钮回执）/
@@ -773,7 +790,9 @@ aurora-center version
   展开体实测高度（`--collapse-h` 与 `scrollHeight` 相差 ≤ 2px）/ 子代理卡与**只读**对话视图 /
   任务清单卡 / 历史回放 / 确认卡（会话内 + 批复命令）/ 提问卡（选项 / 自由文本 / 作答命令 /
   过期）/ **提问卡进会话流 + 客户端结算后切成只读**（`ask-in-stream`，本轮）/
-  文件条与文件页 / **文件页「发送到客户端」发出 `file.send`**（本轮）/ 自动化 /
+  文件条与文件页 / **文件页「发送到客户端」发出 `file.send`**（本轮）/
+  **网页选择文件发送**：`file.prepare` → 探测失败回落 `file.send`，状态行显示通道与进度
+  （`files-upload-from-browser`，另有一条移动端视口版 `files-upload-mobile`）/ 自动化 /
   管理员 / **官方模型配置卡**（`official-models`，v0.4.7：字段说明、拉取合并不替换、
   全开全关、行内空 / 重复 ID 校验、保存前拦截、能力页签状态与脏点） /
   **官方 TTS 三协议与语气指令 / 合成语言**（`official-tts`：语言列随协议显隐、

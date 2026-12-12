@@ -85,6 +85,38 @@ async function seedClient(harness: Harness, clientId: string, ownerUserId: strin
 }
 
 describe('Hub · 会话命令路由', () => {
+  it('file.prepare only forwards authorized, valid requests to the selected client', async () => {
+    const harness = await makeHub()
+    await seedClient(harness, 'c1', 'u1')
+    const client = harness.connectClient('c1')
+    const owner = harness.connectWeb({ id: 'u1', username: 'owner', role: 'user' })
+    const stranger = harness.connectWeb({ id: 'u2', username: 'stranger', role: 'user' })
+    const message = {
+      type: 'file.prepare' as const,
+      requestId: 'prepare',
+      clientId: 'c1',
+      name: 'test.txt',
+      size: 5,
+      origin: 'https://center.example',
+    }
+    client.sent.length = 0
+    harness.hub.handleWebMessage(stranger.conn, message)
+    expect(client.sent).toHaveLength(0)
+    harness.hub.handleWebMessage(owner.conn, { ...message, size: -1 })
+    expect(client.sent).toHaveLength(0)
+    harness.hub.handleWebMessage(owner.conn, message)
+    expect(client.sent).toContainEqual({
+      type: 'cmd',
+      cmd: {
+        kind: 'file.prepare',
+        requestId: expect.any(String),
+        name: message.name,
+        size: 5,
+        origin: message.origin,
+      },
+    })
+    harness.hub.removeWeb(owner.id)
+  })
   it('session.create 分配 center- 前缀会话并记账属主；事件只回属主与管理员', async () => {
     const harness = await makeHub()
     await seedClient(harness, 'c1', 'u1')

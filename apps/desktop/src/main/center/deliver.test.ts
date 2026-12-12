@@ -56,6 +56,28 @@ describe('downloadFileFromCenter', () => {
     expect(await fs.readdir(dir)).toEqual(['报告.pdf'])
   })
 
+  it('按实际接收字节回报总量与传输速度', async () => {
+    const onProgress = vi.fn()
+    const fetchImpl = (async () =>
+      new Response(new Uint8Array([1, 2, 3, 4]), {
+        headers: { 'Content-Length': '4' },
+      })) as unknown as typeof fetch
+
+    await downloadFileFromCenter({
+      ...base,
+      name: 'progress.bin',
+      targetDir: dir,
+      maxBytes: 1024,
+      fetchImpl,
+      onProgress,
+    })
+
+    expect(onProgress).toHaveBeenCalledWith(
+      expect.objectContaining({ receivedBytes: 4, totalBytes: 4 }),
+    )
+    expect(onProgress.mock.calls[0]?.[0].bytesPerSecond).toBeGreaterThan(0)
+  })
+
   it('重名不覆盖：第二个同名文件落成「报告 (1).pdf」', async () => {
     await downloadFileFromCenter({
       ...base,

@@ -3697,6 +3697,72 @@ export const SCENARIOS = [
     },
   },
 
+  {
+    name: 'files-upload-mobile',
+    viewport: 'mobile',
+    async run(ctx) {
+      const scenario = SCENARIOS.find((item) => item.name === 'files-upload-from-browser')
+      const result = await scenario.run(ctx)
+      const layout = await ctx.page.evaluate(() => {
+        const button = document
+          .querySelector('[data-action="files.upload"]')
+          ?.getBoundingClientRect()
+        return Boolean(button && button.width > 0 && button.left >= 0 && button.right <= innerWidth)
+      })
+      return verdict({ ...result.conditions, uploadButtonInViewport: layout }, { result })
+    },
+  },
+  {
+    name: 'files-upload-from-browser',
+    async run(ctx) {
+      await fresh(ctx)
+      await ctx.page.evaluate(() => {
+        window.location.hash = '#/files'
+      })
+      await ctx.page.waitForSelector('[data-action="files.upload"]', { timeout: TIMEOUT })
+      const disabledBefore = await ctx.page.$eval(
+        '[data-action="files.upload"]',
+        (button) => button.disabled,
+      )
+      await ctx.page.select('[data-field="files.target-client"]', ctx.stub.clientId)
+      const since = ctx.stub.mark()
+      await ctx.page.evaluate(() => {
+        const input = document.querySelector('input[type="file"]')
+        const selection = new DataTransfer()
+        selection.items.add(
+          new File(['browser upload fixture'], '网页发送.txt', { type: 'text/plain' }),
+        )
+        input.files = selection.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      const prepared = await ctx.stub.waitForCommand('file.prepare', { since, timeout: 8000 })
+      const sent = await ctx.stub.waitForCommand('file.send', { since, timeout: 8000 })
+      const completed = await ctx.page
+        .waitForFunction(
+          () =>
+            (document.querySelector('[role="status"]')?.textContent ?? '').includes('Center 中转'),
+          { timeout: TIMEOUT },
+        )
+        .then(() => true)
+        .catch(() => false)
+      const row = await ctx.page.evaluate(() =>
+        [...document.querySelectorAll('[data-field="files.row"]')].some((item) =>
+          item.textContent.includes('网页发送.txt'),
+        ),
+      )
+      return verdict(
+        {
+          disabledBefore,
+          prepared: prepared !== null,
+          sent: sent?.name === '网页发送.txt',
+          completed,
+          row,
+        },
+        { prepared, sent },
+      )
+    },
+  },
+
   // ── 37. 对话图片：实时事件 → data URL 懒加载，且本地路径不外泄 ──
   {
     name: 'message-images-live',

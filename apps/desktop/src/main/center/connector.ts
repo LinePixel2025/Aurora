@@ -33,6 +33,7 @@ import {
 import type { PluginPanelPayload } from '../plugins/panel-data.js'
 import { isAutomationSession } from '../automation/session-id.js'
 import { checkRemotePatch } from './remote-control.js'
+import type { LanTransfer } from './lan-transfer.js'
 
 export interface WsLike {
   send(data: string): void
@@ -74,6 +75,7 @@ export interface AutomationRemotePort {
 }
 
 export interface CenterConnectorDeps {
+  lanTransfer?: LanTransfer
   logger: Logger
   /** 每次调用即时取值：设置热改立即生效 */
   config: () => CenterConfig
@@ -330,6 +332,7 @@ export class CenterConnector {
 
   /** settings:changed 时调用：enabled / serverUrl / token 变化会驱动连接状态 */
   onConfigChanged(): void {
+    if (!this.deps.config().allowFileTransfer) this.deps.lanTransfer?.close()
     if (this.stopped || this.disposed) return
     const config = this.deps.config()
     if (!config.enabled) {
@@ -626,6 +629,7 @@ export class CenterConnector {
   }
 
   private teardownSocket(): void {
+    this.deps.lanTransfer?.close()
     const socket = this.socket
     this.socket = undefined
     // 订阅表随连接作废：服务器在重连后按网页端现存订阅补发 `plugin.subscribe`
@@ -928,6 +932,23 @@ export class CenterConnector {
         } catch (error) {
           this.logger.warn('远程 LLM 切换执行失败', { error: String(error) })
           reply(false, undefined, 'E_UNKNOWN')
+        }
+        return
+      }
+      case 'file.prepare': {
+        if (!config.allowFileTransfer) {
+          reply(false, undefined, 'E_REMOTE_DISABLED')
+          return
+        }
+        try {
+          const transfer = this.deps.lanTransfer
+          if (!transfer) {
+            reply(false, undefined, 'E_UNSUPPORTED')
+            return
+          }
+          reply(true, await transfer.prepare(cmd))
+        } catch (error) {
+          reply(false, undefined, error instanceof Error ? error.message : 'E_UNKNOWN')
         }
         return
       }

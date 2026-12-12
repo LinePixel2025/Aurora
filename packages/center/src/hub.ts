@@ -464,6 +464,32 @@ export class Hub {
           model: message.model,
         })
         break
+      case 'file.prepare':
+        if (
+          typeof message.name !== 'string' ||
+          message.name.length === 0 ||
+          message.name.length > 255 ||
+          !Number.isSafeInteger(message.size) ||
+          message.size < 0 ||
+          typeof message.origin !== 'string' ||
+          message.origin.length > 2048
+        ) {
+          conn.send({
+            type: 'result',
+            requestId: message.requestId,
+            ok: false,
+            error: 'E_BAD_REQUEST',
+          })
+          break
+        }
+        this.forwardCommand(conn, message.clientId, {
+          kind: 'file.prepare',
+          requestId: message.requestId,
+          name: message.name,
+          size: message.size,
+          origin: message.origin,
+        })
+        break
       case 'file.send':
         // 把暂存文件推给该客户端落盘（本轮，docs/12 §5）：**服务器查索引补齐 name/size**
         // 后再下发（客户端不必自己 HEAD），查不到直接回 E_NOT_FOUND 不进 pending。

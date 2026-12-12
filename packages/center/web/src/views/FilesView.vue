@@ -8,6 +8,7 @@ import type { FileEntryInfo } from '@aurora/shared'
 import { ApiError, api, fileUrl } from '../lib/api'
 import { formatBytes, formatRemaining, formatTime, remainingMs } from '../lib/format'
 import { sendFile, showNotice, state } from '../state'
+import { transferFile, type TransferPhase } from '../lib/file-transfer'
 
 const files = ref<FileEntryInfo[]>([])
 const loading = ref(true)
@@ -76,6 +77,42 @@ onMounted(() => void load())
  * 逐行挂一个设备下拉会让表格挤成一片。离线 / 未允许文件传输的设备不在候选里。 */
 const targetClientId = ref('')
 const sendingFileId = ref('')
+const fileInput = ref<HTMLInputElement>()
+const uploading = ref(false)
+const transferStatus = ref('')
+
+function updateTransfer(phase: TransferPhase, percent: number): void {
+  const labels = {
+    detecting: '正在检测局域网通道…',
+    lan: '局域网直传',
+    relay: 'Center 中转上传中…',
+    saving: '正在保存到客户端…',
+  }
+  transferStatus.value = phase === 'lan' ? `${labels[phase]} ${percent}%` : labels[phase]
+}
+
+async function uploadSelected(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const selected = Array.from(input.files ?? [])
+  input.value = ''
+  const target = targetClientId.value
+  if (!target || selected.length === 0 || uploading.value) return
+  uploading.value = true
+  error.value = ''
+  try {
+    for (const file of selected) {
+      const result = await transferFile(file, target, updateTransfer)
+      transferStatus.value = `已通过${result.channel === 'lan' ? '局域网直传' : 'Center 中转'}发送 ${file.name}${result.path ? `，保存到 ${result.path}` : ''}`
+      showNotice(transferStatus.value)
+    }
+    await load()
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : '文件发送失败'
+    transferStatus.value = ''
+  } finally {
+    uploading.value = false
+  }
+}
 
 const sendTargets = computed(() =>
   [...state.clients.values()].filter(
@@ -132,6 +169,7 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
       <select
         id="files-target-select"
         v-model="targetClientId"
+        :disabled="uploading"
         class="files-dispatch-select"
         data-field="files.target-client"
       >
@@ -144,8 +182,20 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
           {{ item.client.name }}
         </option>
       </select>
-      <span class="files-dispatch-note">选好设备后，从下方账本逐份投递。</span>
+      <input ref="fileInput" type="file" multiple hidden @change="uploadSelected" />
+      <button
+        class="ui-btn ui-btn--ghost"
+        type="button"
+        data-action="files.upload"
+        :disabled="!targetClientId || uploading"
+        @click="fileInput?.click()"
+      >
+        {{ uploading ? '发送中…' : '选择文件发送' }}
+      </button>
+      <span class="files-dispatch-note">优先局域网直传，连接受阻时自动通过 Center 中转。</span>
     </div>
+
+    <p v-if="transferStatus" role="status" class="files-transfer-status">{{ transferStatus }}</p>
 
     <p v-if="error" class="ui-error">{{ error }}</p>
 
@@ -240,6 +290,12 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
 </template>
 
 <style scoped>
+.files-transfer-status {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
 .files-page {
   display: grid;
   gap: var(--space-4);
