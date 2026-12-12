@@ -203,10 +203,10 @@ describe('Center 官方模型网关 · 端到端', () => {
     expect(synthesized.status).toBe(200)
     const body = (await synthesized.json()) as { output: { audio: { url: string } } }
     // 上游 OSS 地址被换成网关签名票（客户端无需上游凭据即可下载）
-    expect(body.output.audio.url.startsWith('/api/model-gateway/tts/audio/')).toBe(true)
+    expect(body.output.audio.url.startsWith(`${base}/api/model-gateway/tts/audio/`)).toBe(true)
 
     // 签名票下载不带客户端令牌（与 dashscope 同口径）
-    const downloaded = await fetch(`${base}${body.output.audio.url}`)
+    const downloaded = await fetch(body.output.audio.url)
     expect(downloaded.status).toBe(200)
     expect(downloaded.headers.get('content-type')).toBe('audio/wav')
     expect(Buffer.from(await downloaded.arrayBuffer())).toEqual(audioBytes)

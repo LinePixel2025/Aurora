@@ -11,16 +11,17 @@
 
 ## 当前实现状态
 
-**当前发布 v0.8.8：Center 官方 TTS 兼容性修复**（配置 Schema **v47** 不变，无迁移；插件 API
-仍为 **v1**；Aurora Center 独立版本线为 **0.7.2**）——桌面端兼容 Center 官方 TTS 返回的
-URL、Base64、Base64URL 和 Data URI 音频，并在网关缺少音频字段时记录脱敏诊断信息。
-完整更新点与验收结果见 [release-notes/v0.8.8.md](./release-notes/v0.8.8.md)。
+**当前发布 v0.8.9：Center 文件双向流转与持续进度卡**（配置 Schema **v47** 不变，无迁移；
+插件 API 仍为 **v1**；Aurora Center 独立版本线为 **0.8.0**）——Center 网页可把文件发送到
+在线客户端，优先局域网直传、失败自动回落中继；桌面端新增文件传输账本 / 详情页，并支持
+插件与文件接收共用持续进度卡。完整更新点与验收结果见
+[release-notes/v0.8.9.md](./release-notes/v0.8.9.md)。
 
-**上一发布 v0.8.7：Center 官方语音与模型目录同步**——客户端对齐三种官方 TTS 协议，并每
-30 秒轮询官方模型目录，在线修改模型配置后无需重启即可同步。完整更新点与验收结果见
-[release-notes/v0.8.7.md](./release-notes/v0.8.7.md)。
+**上一发布 v0.8.8：Center 官方 TTS 兼容性修复**——兼容 URL、Base64、Base64URL 和 Data URI
+音频响应，并补充网关脱敏诊断信息。完整说明见
+[release-notes/v0.8.8.md](./release-notes/v0.8.8.md)。
 
-更早的逐版说明（**v0.8.6 及以前**）不再在本文维护，逐版见
+更早的逐版说明（**v0.8.7 及以前**）不再在本文维护，逐版见
 [`release-notes/`](./release-notes/) 与 [04-roadmap.md](./04-roadmap.md) 的「实现说明」；
 本文只保留最近两次发布，避免与发布说明重复增长。
 

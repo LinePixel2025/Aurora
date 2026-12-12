@@ -3,6 +3,7 @@ dist
 dist-web
 out
 release
+apps/desktop/release-*
 coverage
 pnpm-lock.yaml
 *.md

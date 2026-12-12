@@ -33,6 +33,7 @@ docs/                项目文档（SSOT，01–11 分册）
 ```
 
 版本号以各 `package.json` 为准，**根 `README.md` 的版本与状态可能滞后**，当前进度看 `docs/README.md` 与 `docs/04-roadmap.md`。
+当前桌面发布 **v0.8.9**；Aurora Center 独立版本线为 **0.8.0**。
 
 ## 常用命令
 
@@ -326,6 +327,11 @@ pnpm package          # 构建 + electron-builder NSIS 安装包
   不要复用 `awareness-glow` 的名字（截图探针按 `animationName` 断言，会互相误命中）。
   **两扇窗吃同一份载荷**：`kind: 'progress'` 时卡片层渲染进度条、光带层按进度点亮
   （`GlowBand` 的 `mode` / `progress` 由 `App.vue` 透传，裁切与前沿光斑共用同一个 CSS 变量）。
+- **插件持续进度卡走既有 `notifications` 权限**：`ctx.progress.start/update/finish` 的 id 由宿主按
+  插件命名空间校验，进度卡不参与普通提醒停留时长 / 分页；插件停用或进程退出必须自动收尾。
+- **Center 文件传输账本只存元数据**：`<userData>/center-file-transfers.json` 落方向、通道、文件名、
+  大小、完成时间、fileId 与本地路径，不保存正文、不进配置 Schema；页面打开动作只传记录 id，
+  由主进程重新解析路径，别把任意路径打开能力暴露给渲染层。
 - `agent-core` / `modes` 仍不得 import electron；插件相关的 Electron 代码只在
   `apps/desktop/src/main` 与 `main/plugins/`。
 
