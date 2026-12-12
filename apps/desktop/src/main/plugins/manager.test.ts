@@ -205,6 +205,13 @@ interface Harness {
   automationEvents: Array<{ pluginId: string; event: string; data: unknown }>
   /** 插件 `ctx.banner` 收到的请求（docs/07 §2.2.3） */
   banners: Array<{ title: string; body: string; speak?: boolean; sound?: boolean }>
+  /** 插件 `ctx.progress` 的转发记录（docs/07 §2.2.3，2026-12） */
+  progressCalls: Array<{
+    action: 'start' | 'update' | 'finish' | 'finishOwner'
+    pluginId: string
+    id?: string
+    input?: Record<string, unknown>
+  }>
   /** 插件 `ctx.usage.summary` 的入参（docs/14 §4.1） */
   usageQueries: Array<{ days?: number } | undefined>
   panelEvents: Array<{
@@ -295,6 +302,7 @@ async function createHarness(options: HarnessOptions): Promise<Harness> {
   const automationEvents: Harness['automationEvents'] = []
   const panelEvents: Harness['panelEvents'] = []
   const banners: Harness['banners'] = []
+  const progressCalls: Harness['progressCalls'] = []
   const usageQueries: Harness['usageQueries'] = []
   const openDialogs: Harness['openDialogs'] = []
   const closedDialogs: Harness['closedDialogs'] = []
@@ -332,6 +340,24 @@ async function createHarness(options: HarnessOptions): Promise<Harness> {
       banners.push(input)
       return true
     },
+    // 进度卡（docs/07 §2.2.3，2026-12）：返回宿主带命名空间的 id，供插件回传
+    progress: {
+      start: (pluginId, input) => {
+        progressCalls.push({ action: 'start', pluginId, input: { ...input } })
+        return `plugin:${pluginId}:banner-progress-1`
+      },
+      update: (pluginId, id, input) => {
+        progressCalls.push({ action: 'update', pluginId, id, input: { ...input } })
+        return true
+      },
+      finish: (pluginId, id) => {
+        progressCalls.push({ action: 'finish', pluginId, id })
+        return true
+      },
+      finishOwner: (pluginId) => {
+        progressCalls.push({ action: 'finishOwner', pluginId })
+      },
+    },
     usageSummary: (query) => {
       usageQueries.push(query)
       return fixedUsageSummary()
@@ -348,6 +374,7 @@ async function createHarness(options: HarnessOptions): Promise<Harness> {
     automationEvents,
     panelEvents,
     banners,
+    progressCalls,
     usageQueries,
     openDialogs,
     closedDialogs,
@@ -484,6 +511,9 @@ describe('PluginManager · 宿主 API 权限白名单', () => {
       'net.fetch',
       'notify',
       'banner',
+      'progress.start',
+      'progress.update',
+      'progress.finish',
       'usage.summary',
       'ui.openPanel',
       'unknown.method',
@@ -522,6 +552,67 @@ describe('PluginManager · 宿主 API 权限白名单', () => {
     expect(h.banners[1]?.body).toHaveLength(800)
     expect(h.banners[1]?.speak).toBe(true)
     expect(h.banners[1]?.sound).toBe(false)
+  })
+
+  it('ctx.progress：创建 / 更新 / 结束后转发进度卡，非本插件 id 与非法进度拒绝', async () => {
+    const h = await createHarness({
+      mode: 'dev',
+      manifest: helloManifest({
+        permissions: ['tools', 'storage', 'notifications', 'automation.events'],
+      }),
+    })
+    await h.manager.invokeTool(PLUGIN_ID, 'echo', { text: 'x' })
+    const handle = h.created[0]!
+
+    // 缺省标题回落插件名；正文按 800 截断（与 ctx.banner 同一口径）
+    const started = await hostCall(handle, 'progress.start', {
+      title: '',
+      body: 'x'.repeat(2000),
+      progress: 10,
+    })
+    expect(started.ok).toBe(true)
+    const id =
+      started.ok && typeof started.result === 'object' && started.result !== null
+        ? (started.result as { id?: string }).id
+        : undefined
+    expect(id).toBe(`plugin:${PLUGIN_ID}:banner-progress-1`)
+    expect(h.progressCalls[0]).toMatchObject({ action: 'start', pluginId: PLUGIN_ID })
+    expect(h.progressCalls[0]?.input?.['title']).toBe('Hello')
+    expect(String(h.progressCalls[0]?.input?.['body'])).toHaveLength(800)
+
+    const updated = await hostCall(handle, 'progress.update', {
+      id,
+      body: 'y'.repeat(2000),
+      progress: 42,
+      detail: '写入中',
+    })
+    expect(updated).toMatchObject({ ok: true, result: true })
+    expect(h.progressCalls[1]).toMatchObject({
+      action: 'update',
+      pluginId: PLUGIN_ID,
+      id,
+      input: { body: 'y'.repeat(800), progress: 42, detail: '写入中' },
+    })
+
+    // 别的插件的命名空间不能拿来改（防跨插件关闭 / 篡改进度）
+    const foreign = await hostCall(handle, 'progress.update', {
+      id: 'plugin:other:banner-progress-1',
+      progress: 1,
+    })
+    expect(foreign.ok).toBe(false)
+    if (!foreign.ok) expect(foreign.error.code).toBe('E_PLUGIN_INVALID_ARGS')
+    const foreignFinish = await hostCall(handle, 'progress.finish', {
+      id: 'plugin:other:banner-progress-1',
+    })
+    expect(foreignFinish.ok).toBe(false)
+
+    const badValue = await hostCall(handle, 'progress.update', { id, progress: 'high' })
+    expect(badValue.ok).toBe(false)
+    if (!badValue.ok) expect(badValue.error.code).toBe('E_PLUGIN_INVALID_ARGS')
+
+    const finished = await hostCall(handle, 'progress.finish', { id })
+    expect(finished).toMatchObject({ ok: true, result: true })
+    expect(h.progressCalls.at(-1)).toMatchObject({ action: 'finish', pluginId: PLUGIN_ID, id })
   })
 
   it('ctx.usage.summary：usage 权限下透传 days，非法 days 拒绝（窗口夹取由账本负责）', async () => {

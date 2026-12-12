@@ -109,7 +109,7 @@ aurora-center plugins publish --server http://127.0.0.1:8787 --user admin --dir 
 | `usage` | `ctx.usage.summary`（本机 Token / 缓存命中 / 生图 / 语音用量，只读聚合） |
 | `net` | `ctx.net.fetch`（http/https，≤ 5 MB 响应） |
 | `net.private` | 访问 loopback / 私网（必须同时有 `net`） |
-| `notifications` | `ctx.notify` / `ctx.banner`（系统通知 / 流光提醒） |
+| `notifications` | `ctx.notify` / `ctx.banner` / `ctx.progress`（系统通知 / 流光提醒 / 持续进度卡） |
 | `logging` | 写插件日志（warn/error 不受限） |
 | `ui.panels` | 右栏面板 + `ctx.ui.openPanel` / `toast` / `panelEvent`（面板） |
 | `ui.widgets` | 桌面 / 提示条小组件 + `invokeWidget` + `panelEvent`（小组件） |
@@ -166,6 +166,11 @@ interface PluginContext {
   banner(input: {
     title: string; body: string; speak?: boolean; sound?: boolean
   }): Promise<boolean>
+  progress: {
+    start(input: { title: string; body?: string }): Promise<{ id: string } | null>
+    update(id: string, input: { body?: string; progress?: number; detail?: string }): Promise<boolean>
+    finish(id: string): Promise<boolean>
+  }
   log(level: 'debug' | 'info' | 'warn' | 'error', message: string, detail?: unknown): void
   emitEvent(name: string, payload?: unknown): Promise<void>
   ui: {
@@ -193,6 +198,19 @@ interface PluginContext {
   队列已满 8 条、窗口不可用），**不是错误**，不要重试。
 
 #### 4.1.1 `ctx.banner`：流光提醒（v0.5.6 起）
+
+需要持续反馈的任务使用进度型流光卡。进度卡不会按普通提醒时长自动关闭，插件停用时由宿主收尾，
+用户也可以手动关闭。更新须持续调用 `update`。智慧提醒抑制期间卡片隐藏，后续更新在允许展示时恢复。
+
+```js
+const progress = await ctx.progress.start({ title: '正在导出', body: '准备文件…' })
+await ctx.progress.update(progress.id, { body: '正在写入', progress: 45, detail: '已完成 45%' })
+await ctx.progress.finish(progress.id)
+```
+
+`progress` 需要既有 `notifications` 权限。`progress` 可为 0–100 数字，省略时显示活动状态。
+`body` 与 `detail` 是短状态文字。`finish` 应在完成、失败或取消时调用。用户手动关闭后，更新返回 `false`，
+插件应停止该任务的进度卡更新。
 
 ```js
 // 最小用法：只给标题和正文（标题必填，正文允许空串 —— 此时卡片只显示标题）

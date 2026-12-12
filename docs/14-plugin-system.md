@@ -94,7 +94,8 @@ type PluginRpcMessage =
 **宿主 → 插件**：`plugin.init`、`plugin.activate`、`plugin.deactivate`、`plugin.ping`、`tool.invoke`、
 `command.invoke`、`automation.action`、`panel.invoke`、`widget.invoke`、`dialog.invoke`、`event.deliver`、`config.changed`、`system.event`。
 
-**插件 → 宿主（按权限白名单）**：`storage.get/set/delete/list`、`net.fetch`、`notify`、`banner`、`log`、
+**插件 → 宿主（按权限白名单）**：`storage.get/set/delete/list`、`net.fetch`、`notify`、`banner`、
+`progress.start/update/finish`、`log`、
 `emitEvent`、`ui.openPanel`、`ui.toast`、`ui.panelEvent`、`ui.openDialog`、`config.get/set`、`usage.summary`。
 
 ### 2.4 工具返回

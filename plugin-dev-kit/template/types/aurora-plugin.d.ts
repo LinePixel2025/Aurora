@@ -95,6 +95,14 @@ export interface PluginContext {
   notify(input: { title: string; body: string }): Promise<boolean>
   /** 流光提醒（屏幕顶端流光 + 置顶卡片）：需 `notifications` 权限 */
   banner(input: { title: string; body: string; speak?: boolean; sound?: boolean }): Promise<boolean>
+  progress: {
+    start(input: { title: string; body?: string }): Promise<{ id: string } | null>
+    update(
+      id: string,
+      input: { body?: string; progress?: number; detail?: string },
+    ): Promise<boolean>
+    finish(id: string): Promise<boolean>
+  }
   log(level: 'debug' | 'info' | 'warn' | 'error', message: string, detail?: unknown): void
   emitEvent(name: string, payload?: unknown): Promise<void>
   ui: PluginUi

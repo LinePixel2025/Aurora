@@ -107,6 +107,16 @@ export interface PluginManagerOptions {
    * 返回 false = 没显示（去重 / 队列满 / 窗口不可用），不是异常。
    */
   banner?: (input: { title: string; body: string; speak?: boolean; sound?: boolean }) => boolean
+  progress?: {
+    start(pluginId: string, input: { title: string; body?: string }): string | undefined
+    update(
+      pluginId: string,
+      id: string,
+      input: { body?: string; progress?: number; detail?: string },
+    ): boolean
+    finish(pluginId: string, id: string): boolean
+    finishOwner(pluginId: string): void
+  }
   /**
    * 本机用量统计（`usage` 权限，docs/14 §4.1）：由装配层注入账本实现，
    * 管理器只做权限校验与参数透传，不碰计数口径。
@@ -1200,6 +1210,7 @@ export class PluginManager {
         entry.process = undefined
         handle.kill()
         this.options.closeDialogs?.(entry.manifest.id)
+        this.options.progress?.finishOwner(entry.manifest.id)
         throw error
       } finally {
         entry.startPromise = undefined
@@ -1221,6 +1232,7 @@ export class PluginManager {
     this.clearHeartbeat(entry)
     entry.process = undefined
     this.options.closeDialogs?.(entry.manifest.id)
+    this.options.progress?.finishOwner(entry.manifest.id)
     if (entry.restartTimer !== undefined) {
       clearTimeout(entry.restartTimer)
       entry.restartTimer = undefined
@@ -1296,6 +1308,7 @@ export class PluginManager {
       handle.kill()
     }
     this.options.closeDialogs?.(entry.manifest.id)
+    this.options.progress?.finishOwner(entry.manifest.id)
     entry.status = options.status
   }
 
@@ -1469,6 +1482,42 @@ export class PluginManager {
           ...(typeof raw['sound'] === 'boolean' ? { sound: raw['sound'] } : {}),
         }) ?? false
       return shown
+    }
+
+    if (
+      method === PLUGIN_CLIENT_CALLS.progressStart ||
+      method === PLUGIN_CLIENT_CALLS.progressUpdate ||
+      method === PLUGIN_CLIENT_CALLS.progressFinish
+    ) {
+      this.requirePermission(entry, 'notifications')
+      const title = typeof raw['title'] === 'string' ? raw['title'].slice(0, 120) : ''
+      const body = typeof raw['body'] === 'string' ? raw['body'].slice(0, 800) : undefined
+      if (method === PLUGIN_CLIENT_CALLS.progressStart) {
+        const id = this.options.progress?.start(entry.manifest.id, {
+          title: title || entry.manifest.name,
+          ...(body === undefined ? {} : { body }),
+        })
+        return id === undefined ? null : { id }
+      }
+      const id = typeof raw['id'] === 'string' ? raw['id'] : ''
+      if (!id.startsWith(`plugin:${entry.manifest.id}:`)) {
+        throw new PluginRpcFailure('E_PLUGIN_INVALID_ARGS', '进度卡 id 不属于当前插件')
+      }
+      if (method === PLUGIN_CLIENT_CALLS.progressFinish) {
+        return this.options.progress?.finish(entry.manifest.id, id) ?? false
+      }
+      const value = raw['progress']
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+        throw new PluginRpcFailure('E_PLUGIN_INVALID_ARGS', 'progress 必须是有限数字')
+      }
+      const detail = typeof raw['detail'] === 'string' ? raw['detail'].slice(0, 160) : undefined
+      return (
+        this.options.progress?.update(entry.manifest.id, id, {
+          ...(body === undefined ? {} : { body }),
+          ...(typeof value === 'number' ? { progress: value } : {}),
+          ...(detail === undefined ? {} : { detail }),
+        }) ?? false
+      )
     }
 
     if (method === PLUGIN_CLIENT_CALLS.openPanel) {

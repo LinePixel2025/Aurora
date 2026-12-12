@@ -133,6 +133,9 @@ export const PLUGIN_CLIENT_CALLS = {
   notify: 'notify',
   /** 流光提醒（2026-10-24，docs/07 §2.2.3）：与 `notify` 同属 `notifications` 权限 */
   banner: 'banner',
+  progressStart: 'progress.start',
+  progressUpdate: 'progress.update',
+  progressFinish: 'progress.finish',
   log: 'log',
   emitEvent: 'emitEvent',
   openPanel: 'ui.openPanel',
@@ -301,6 +304,15 @@ export interface PluginContext {
    * 不是异常 —— 插件应把它当"提醒已尽力"而不是重试。
    */
   banner(input: { title: string; body: string; speak?: boolean; sound?: boolean }): Promise<boolean>
+  /** 需要 `notifications` 权限的持续进度卡 */
+  progress: {
+    start(input: { title: string; body?: string }): Promise<{ id: string } | null>
+    update(
+      id: string,
+      input: { body?: string; progress?: number; detail?: string },
+    ): Promise<boolean>
+    finish(id: string): Promise<boolean>
+  }
   log(level: 'debug' | 'info' | 'warn' | 'error', message: string, detail?: unknown): void
   emitEvent(name: string, payload?: unknown): Promise<void>
   ui: {

@@ -116,6 +116,14 @@ function makeContext(signal: AbortSignal): PluginContext {
     // 流光提醒（docs/07 §2.2.3）：与 notify 同在 `notifications` 权限下，宿主侧校验
     banner: (input: Parameters<PluginContext['banner']>[0]) =>
       clientCall<boolean>(PLUGIN_CLIENT_CALLS.banner, input, 10_000, signal),
+    progress: {
+      start: (input: Parameters<PluginContext['progress']['start']>[0]) =>
+        clientCall<{ id: string } | null>(PLUGIN_CLIENT_CALLS.progressStart, input, 10_000, signal),
+      update: (id: string, input: Parameters<PluginContext['progress']['update']>[1]) =>
+        clientCall<boolean>(PLUGIN_CLIENT_CALLS.progressUpdate, { id, ...input }, 10_000, signal),
+      finish: (id: string) =>
+        clientCall<boolean>(PLUGIN_CLIENT_CALLS.progressFinish, { id }, 10_000, signal),
+    },
     log: (
       level: Parameters<PluginContext['log']>[0],
       message: Parameters<PluginContext['log']>[1],
