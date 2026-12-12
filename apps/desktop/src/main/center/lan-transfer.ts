@@ -13,11 +13,22 @@ interface Ticket {
   busy: boolean
 }
 
+export interface LanTransferProgress {
+  start(name: string, size: number): string | undefined
+  update(
+    id: string,
+    update: { receivedBytes: number; totalBytes: number; bytesPerSecond: number },
+  ): void
+  finish(id: string, outcome: { ok: boolean; name: string }): void
+}
+
 export interface LanTransferOptions {
   enabled(): boolean
   maxBytes(): number
   targetDir: string
   received(name: string, path: string): void
+  /** 可选：接收进度（宿主据此显示流光进度卡） */
+  progress?: LanTransferProgress
 }
 
 export class LanTransfer {
@@ -161,6 +172,16 @@ export class LanTransfer {
     ticket.busy = true
     const maxBytes = Math.min(ticket.size, this.options.maxBytes())
     const temp = join(this.options.targetDir, `.aurora-${randomBytes(16).toString('hex')}.part`)
+    let progressId: string | undefined
+    try {
+      progressId = this.options.progress?.start(ticket.name, ticket.size)
+    } catch {
+      progressId = undefined
+    }
+    const startedAt = Date.now()
+    const progress = this.options.progress
+    let lastReportedAt = 0
+    let saved = false
     let size = 0
     try {
       await fs.mkdir(this.options.targetDir, { recursive: true })
@@ -170,6 +191,19 @@ export class LanTransfer {
           for await (const chunk of source) {
             size += (chunk as Buffer).length
             if (size > maxBytes) throw new Error('E_TOO_LARGE')
+            // 分块很密：进度卡按 200ms 节流，失败不影响传输本身
+            if (progressId !== undefined && Date.now() - lastReportedAt >= 200) {
+              lastReportedAt = Date.now()
+              try {
+                progress?.update(progressId, {
+                  receivedBytes: size,
+                  totalBytes: ticket.size,
+                  bytesPerSecond: size / Math.max((lastReportedAt - startedAt) / 1000, 0.1),
+                })
+              } catch {
+                // 进度只是锦上添花，绝不打断文件接收
+              }
+            }
             yield chunk
           }
         },
@@ -190,11 +224,19 @@ export class LanTransfer {
           path = join(this.options.targetDir, `${stem.slice(0, 180)} (${index + 1})${ext}`)
         }
       }
+      saved = true
       res.end(JSON.stringify({ path, size }))
       this.options.received(ticket.name, path)
     } finally {
       this.tickets.delete(token)
       await fs.rm(temp, { force: true })
+      if (progressId !== undefined) {
+        try {
+          this.options.progress?.finish(progressId, { ok: saved, name: ticket.name })
+        } catch {
+          // 同上：收尾失败不影响响应
+        }
+      }
     }
   }
 }

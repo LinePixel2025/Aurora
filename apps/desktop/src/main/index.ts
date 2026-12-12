@@ -2766,7 +2766,46 @@ async function bootstrap(): Promise<void> {
       enabled: () => settings!.get().center.enabled && settings!.get().center.allowFileTransfer,
       maxBytes: () => settings!.get().center.maxFileMb * 1024 * 1024,
       targetDir: app.getPath('downloads'),
-      received: (name, path) => notify('已收到文件', `${name}\n${path}`, path),
+      // 局域网可能几十毫秒就传完：完成通知稍后弹，先让进度卡至少亮 0.7s 展示 100%
+      received: (name, path) => {
+        setTimeout(() => notify('已收到文件', `${name}\n${path}`, path), 700).unref?.()
+      },
+      // 局域网直传与 Center 中转共用同一套流光进度卡（docs/07 §2.2.3）
+      progress: {
+        start: (name, size) =>
+          bannerService?.startProgress(
+            {
+              title: '正在接收文件',
+              body: name,
+              progress: size > 0 ? 0 : undefined,
+              detail: '局域网直传 · 准备接收',
+            },
+            { source: 'system' },
+          ),
+        update: (id, { receivedBytes, totalBytes, bytesPerSecond }) => {
+          const percent = totalBytes > 0 ? (receivedBytes / totalBytes) * 100 : undefined
+          bannerService?.updateProgress(id, {
+            ...(percent === undefined ? {} : { progress: percent }),
+            detail: `局域网直传 · ${formatTransferSpeed(bytesPerSecond)} · ${formatTransferSize(receivedBytes)} / ${formatTransferSize(totalBytes)}`,
+          })
+        },
+        finish: (id, { ok, name }) => {
+          if (ok) {
+            bannerService?.updateProgress(id, {
+              progress: 100,
+              detail: '局域网直传 · 已保存',
+            })
+            // 与完成通知同节奏：先展示 100% 再收卡
+            setTimeout(() => bannerService?.finishProgress(id), 700).unref?.()
+            return
+          }
+          bannerService?.finishProgress(id)
+          bannerService?.show(
+            { title: '文件接收失败', body: `${name} · 局域网直传未完成，请重试`, level: 'error' },
+            { source: 'system' },
+          )
+        },
+      },
     }),
     logger: logger.child('center'),
     config: () => {

@@ -15,20 +15,39 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await fs.rm(dir, { recursive: true, force: true })
 })
 
-async function setup(): Promise<{ service: LanTransfer; dir: string; disable(): void }> {
+async function setup(): Promise<{
+  service: LanTransfer
+  dir: string
+  disable(): void
+  events: string[]
+}> {
   const dir = await fs.mkdtemp(join(tmpdir(), 'aurora-lan-test-'))
   dirs.push(dir)
   let enabled = true
+  const events: string[] = []
   const service = new LanTransfer({
     enabled: () => enabled,
     maxBytes: () => 100,
     targetDir: dir,
     received: () => {},
+    progress: {
+      start: (name, size) => {
+        events.push(`start:${name}:${size}`)
+        return 'progress'
+      },
+      update: (_id, { receivedBytes, totalBytes }) => {
+        events.push(`update:${receivedBytes}/${totalBytes}`)
+      },
+      finish: (id, { ok }) => {
+        events.push(`finish:${id}:${ok}`)
+      },
+    },
   })
   services.push(service)
   return {
     service,
     dir,
+    events,
     disable: () => {
       enabled = false
     },
@@ -99,5 +118,31 @@ describe('LAN file transfer', () => {
     )
     expect(responses.every((response) => response.status === 200)).toBe(true)
     expect((await fs.readdir(dir)).filter((name) => name.endsWith('.txt'))).toHaveLength(2)
+  })
+
+  it('reports progress and finishes the card on both success and failure', async () => {
+    const { service, events } = await setup()
+    const url = await prepare(service)
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { Origin: origin },
+      body: 'hello',
+    })
+    expect(response.status).toBe(200)
+    expect(events[0]).toBe('start:报告.txt:5')
+    expect(events).toContain('update:5/5')
+    // 回执先于服务端 finally 到达客户端：等收尾事件落账再断言
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(events.at(-1)).toBe('finish:progress:true')
+
+    const incomplete = await prepare(service)
+    const failed = await fetch(incomplete, {
+      method: 'POST',
+      headers: { Origin: origin },
+      body: 'hi',
+    })
+    expect(failed.status).toBe(500)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(events.at(-1)).toBe('finish:progress:false')
   })
 })
