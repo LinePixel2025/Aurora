@@ -358,6 +358,13 @@ GET /api/client/device/info?code=<userCode>                      （无需登录
    目标客户端必须在 `ClientStatus.center.inputAttachments` 上报 `true`（旧客户端缺省 false，
    服务器回 `E_UNSUPPORTED`、网页端不提供粘贴），避免图片被静默丢掉。
    上传文件仍按 24h 自动过期；客户端侧目录按时间戳保留最近 50 个。
+   **客户端文件传输页（2026-12）**：主界面左栏固定项「文件传输」按时间倒序列出本机
+   成功上传到 Center（`center_send_file`）以及从 Center 接收的文件（`file.send` 中转 /
+   局域网直传），支持全部 / 接收 / 发送筛选、文件名搜索、打开文件与资源管理器定位。
+   记录元数据独立落 `<userData>/center-file-transfers.json`（方向、来源/去向、通道、
+   文件名、大小、完成时间、fileId、本地路径），不保存文件正文、不进入配置 Schema、
+   不提升 `CONFIG_VERSION`；UI 经 `center:transfers` / `center:transfersChanged` 读取与刷新，
+   打开动作只按记录 id 由主进程解析，渲染层不直接获得任意路径打开能力。
 6. **会话管理（v0.2.3 起，仅 `center-` 会话，§6.3）**：网页端可枚举客户端的远程会话
    （`session.list`）、让客户端主界面切到某个会话（`session.activate`）、为会话开关
    **客户端左栏可见性**（`session.visibility`，缺省可见，隐藏仍可远程输入）、覆盖

@@ -20,6 +20,7 @@ import { resolveWorkspaceOpenTarget } from './tools/workspace-target.js'
 import { executeFileAwarenessSuggestion } from './file-awareness-execute.js'
 import { buildFileList } from './file-list.js'
 import { openWithSystem } from './file-open.js'
+import type { CenterFileTransferStore } from './center/transfer-history.js'
 import { buildAttachmentPreview, type ImageReadPort } from './attachments.js'
 // 附件链路与 Center 远程会话共用一份实现（docs/07 §2.3）：从 ipc.ts 抽出，行为不变。
 import { prepareAttachments, type AttachmentDigest } from './attachment-prepare.js'
@@ -98,6 +99,8 @@ import {
   type CenterDeviceLoginStarted,
   type CenterOfficialModelCatalog,
   type CenterRuntimeNotice,
+  type CenterFileTransferOpenRequest,
+  type CenterFileTransfersSnapshot,
   type CenterLoginRequest,
   type CenterLoginResult,
   type ClassIslandNotifyRequest,
@@ -426,6 +429,8 @@ export interface DesktopDeps {
   updateNoticeAck?: (request: UpdateNoticeAckRequest) => boolean | Promise<boolean>
   /** Aurora Center 连接（center:status，docs/12）。未装配时（理论上不会）按未启用回答 */
   center?: CenterConnectionLike
+  /** 本机 Center 文件传输账本；主界面「文件传输」页读取与打开动作走它 */
+  transfers?: CenterFileTransferStore
   /** 自动化引擎（automation:*，docs/13 §9）。未装配时六条通道按 E_INVALID_STATE 如实报错 */
   automation?: AutomationControllerLike
   /** 文件自感知（awareness:*，docs/06 §26）。未装配时按不可用状态回答。 */
@@ -2162,6 +2167,36 @@ export function registerIpc(deps: DesktopDeps): () => void {
   handle<CenterOfficialModelCatalog | null>(IPC.center.refreshModelServices, async () => {
     if (deps.center === undefined) return ok(null)
     return ok(await deps.center.refreshModelServices())
+  })
+  handle<CenterFileTransfersSnapshot>(IPC.center.transfers, async () => {
+    if (deps.transfers === undefined) return err('E_INVALID_STATE', '文件传输账本尚未装配')
+    const items = await deps.transfers.list()
+    return ok({ items, total: items.length })
+  })
+  handle<string>(IPC.center.openTransfer, async (request: CenterFileTransferOpenRequest) => {
+    if (deps.transfers === undefined) return err('E_INVALID_STATE', '文件传输账本尚未装配')
+    const id = typeof request?.id === 'string' ? request.id.trim() : ''
+    const mode = request?.mode === 'reveal' ? 'reveal' : 'default'
+    if (id === '') return err('E_INVALID_ARGUMENT', '缺少文件传输记录 id')
+    const record = await deps.transfers.find(id)
+    if (record === undefined) return err('E_NOT_FOUND', '文件传输记录不存在')
+    const target = record.path?.trim() ?? ''
+    if (target === '') return err('E_NOT_FOUND', '这条记录没有可打开的本机路径')
+    try {
+      const stat = await nodeFs.stat(target)
+      if (!stat.isFile()) {
+        return err('E_INVALID_ARGUMENT', '目标不是普通文件')
+      }
+      if (mode === 'reveal') {
+        shell.showItemInFolder(target)
+        return ok(target)
+      }
+      const failure = await shell.openPath(target)
+      if (failure !== '') return err('E_IO', `打开失败：${failure}`)
+      return ok(target)
+    } catch (error) {
+      return err('E_IO', error instanceof Error ? error.message : String(error))
+    }
   })
 
   // ───────────────────────── 自动化（docs/13 §9） ─────────────────────────

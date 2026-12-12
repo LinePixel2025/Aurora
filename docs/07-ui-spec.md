@@ -475,9 +475,11 @@
        切到该会话即清掉它的未读 / 失败态；状态只存在内存（活动态），重启后由 `chat:sessions`
        的 `running` 与事件流重建。四类会话行（项目 / 工作 / Agent / 归档）共用 `SessionRow`，
        因此状态点在那里都显示。
-       固定顶置项其余三个不变：子代理（`chat.subagent-item`）/ 自动化（`chat.auto-item`）/
-       任务（`chat.jobs-entry`）—— 前一个切**主区**，后两个开关**右栏面板**；「快速对话」不再
-       是固定顶置项（它的入口随 Agent对话区下沉）。空态文案按分区显示：项目对话区空时不渲染
+      固定顶置项为子代理（`chat.subagent-item`）/ 自动化（`chat.auto-item`）/
+      文件传输（`chat.transfers-item`）/ 任务（`chat.jobs-entry`）/ 计划（`chat.plans-entry`）
+      —— 前三者切**主区**，后两个开关右栏面板；「快速对话」不再是固定顶置项
+      （它的入口随 Agent对话区下沉）。
+      空态文案按分区显示：项目对话区空时不渲染
        空态（没有项目就没有分组），Agent对话区空时显示「还没有会话」（与归档分组都空的联合判定
        同旧口径，分区隐藏的 Work 区不参与该判定）。
   - **左栏固定项「任务」（v15 新增；2026-09-30 收拢进 SessionNav 顶部固定项组）**：
@@ -486,8 +488,9 @@
     角标是本会话的任务条数（复用 `.count-badge`，有在跑的用强调色）。
     点击展开 / 收起右栏的「任务」面板（`aria-expanded` 跟 `jobsOpen`）；
     面板容器锚点仍是 App.vue 的 `chat.jobs`（与按钮不同元素）。
-    （左栏**顶部固定项**现为三个：`chat.subagent-item` 子代理 / `chat.auto-item` 自动化 /
-    `chat.jobs-entry` 任务 —— 第一个切**主区**，后两个开关**右栏面板**；
+    （左栏**顶部固定项**现为五个：`chat.subagent-item` 子代理 / `chat.auto-item` 自动化 /
+    `chat.transfers-item` 文件传输 / `chat.jobs-entry` 任务 / `chat.plans-entry` 计划
+    —— 前三者切**主区**，后两个开关右栏面板；
     「快速对话」固定项已随 2026-09-30 会话三分移入 Agent对话区，锚点 `chat.quick-item` 保留。）
   - **会话归档（2026-09 新增）**：会话项 hover 时右侧浮出一枚「归档」图标钮
     （`data-action="chat.archive-session"`，单击即归档、**可逆、不弹确认**）；
@@ -1027,7 +1030,8 @@ input / resize / kill` + `terminal:data / exit` 推送（on/off 成对）。
     要中止就中止父请求，这句提示写在视图底部）。capture 探针按「容器内不存在 `textarea` /
     `input` / `contenteditable`」来钉这条口径 —— 注释不算证据。
   - **它不是会话**：`view` 是 `chat/App.vue` 的独立状态
-    （`'chat' | 'subagents' | 'automations'`，第三项见下文「自动化页规格」），
+    （`'chat' | 'subagents' | 'automations' | 'transfers'`；后两项分别见下文
+    「自动化页规格」「文件传输页规格」），
     切过去**不动** `sessionId`、不触发水合、不清空消息；输入区与右栏照旧，随时可切回
     （页头「回到对话」按钮 `data-action="chat.subagent-back"`，左栏点任意会话也会切回）。
   - 数据来源：`useChat().subagentRuns` —— 实时 `subagent` 事件（本会话内存）与
@@ -1625,6 +1629,30 @@ input / resize / kill` + `terminal:data / exit` 推送（on/off 成对）。
   （`modes.classroom.preClassReminder` / `preClassOpenFolder`，走既有 `settings:update`），
   **没有编辑 / 删除**；「沿用 ClassRoom 的设置（提前分钟数 / 勿扰时段），在「设置 → 模式」里调整」
   这句**不再占版面**，改挂在区组头的说明标记上（悬停即见）。语义与迁移口径见 docs/13 §6。
+
+### 文件传输页规格（2026-12 新增，docs/12 §5）
+
+- **入口**：左栏固定项「文件传输」（`data-field="chat.transfers-item"`，位于自动化与任务之间），
+  点击把主区切到文件传输页（`view = 'transfers'`）。与子代理 / 自动化页同构，**不是会话**：
+  不切换 `sessionId`、不触发水合；页头「返回对话」锚点为 `data-action="transfers-back"`。
+- **页根与账本**：根锚点 `data-field="chat.transfers-page"`，文件流锚点
+  `data-field="chat.transfers-list"`。页面采用「左侧传输账本 + 右侧文件详情」双栏：
+  左侧依次是标题、全部 / 接收 / 发送分段筛选、搜索框、总数与文件行；右侧固定详情卡。
+  窄主区下详情卡落到列表下方，不压缩到不可读。
+- **文件行**：锚点 `data-field="chat.transfer-item"`，带 `data-direction` =
+  `upload` / `download`、`data-transport` = `relay` / `lan`。行内只放一眼够用的信息：
+  方向图标、文件名、大小、相对时间、来源/去向与状态徽标；不铺完整路径。
+  当前选中行使用 `aria-selected="true"`，方向筛选按钮使用 `aria-pressed`。
+- **详情卡**（`data-field="chat.transfer-detail"`）：显示文件名、接收/发送方向、传输通道、
+  完成时间、大小、Center file ID（有则显示）与本地路径。动作是「打开文件」和
+  「在资源管理器中显示」；两者都只按传输记录 id 调主进程，渲染层不直接读文件系统。
+  文件已被移动或删除时，详情卡显示明确失败原因，不伪装成功。
+- **实时更新**：主进程成功记录一次上传或接收后推送 `center:transfersChanged`；
+  页面在挂载时拉全量快照，收到推送后重拉。记录持久化在
+  `<userData>/center-file-transfers.json`，不进配置 Schema、不改 `CONFIG_VERSION`。
+- **空态**：没有记录时说「还没有文件传输记录」，并说明经 `center_send_file` 发送到 Center、
+  或从 Center 网页发送到本机后，会在这里出现；不渲染假数据。
+
 - **编辑器视图**（独立 `automation` BrowserWindow，`data-field="automation.editor"`）：
   由主界面的「新建 / 编辑」经 `automation:openWindow` 打开，单例复用。
   字段自上而下（**全部走「左标签 / 右控件」两列网格**：
@@ -2228,6 +2256,7 @@ Electron `nativeTheme.themeSource` 常态由 `appearance.theme` 决定（v32 起
      `chat-subagent-panel.png`（v46：点对话里的子代理标识 → 右栏单例查看器，check 收尾关标签）→
      `chat-automation.png` / `chat-automation-normal.png` / `automation-editor.png` /
      `automation-history.png`（自动化页 + 独立窗口，v19；见下面「自动化页与详情窗口」一条）→
+     `chat-transfers.png`（文件传输账本，2026-12；见下面「文件传输页」一条）→
      `chat-thinking-block.png`（reload 水合 seed 思考块后点开）→ `chat-quick-session.png`（展开侧栏快速对话面板）→
      `chat-thinking-level.png` → `chat-model-picker.png` → `chat-tts.png`（reload，朗读按钮）→
      `chat-drag.png` → `chat-collapse.png`（点击写在 check 里，见下）→ `chat.png`（自动滚底）→
@@ -2615,6 +2644,14 @@ Electron `nativeTheme.themeSource` 常态由 `appearance.theme` 决定（v32 起
       这一组同时钉住四条产品语义：**按 tab 分别过滤**、**两种模式都是三层详略**
       （一行事实 / 一行摘要 / 就地展开明细）、回放复用对话渲染器、
       自动化页与子代理页一样是**主区替换内容**（不属任何会话）；
+  - **文件传输页**（`CHAT_TRANSFERS_OPEN_ACT` / `CHAT_TRANSFERS_OPEN_CHECK`，
+    产物 `chat-transfers.png`，2026-12，docs/12 §5）：现场由 `seedTransferFixture`
+    预写一份 version 1 账本，含「周报.pdf」Center 接收与「课堂资料包.zip」发送到 Center
+    两条记录（并创建真实小文件供打开 / 定位动作使用）。act 点左栏
+    `chat.transfers-item` 进入页面；check 断言 `chat.transfers-page` / 列表 / 详情卡在、
+    文件行恰好 2、方向筛选恰好 3、当前选中行恰好 1、上传与接收文件名同时可见、
+    左栏入口为 `.active`，且页面内元素横向溢出为 0；check 收尾点击返回并断言对话流恢复，后续场景不受影响。该场景不点击「打开 / 定位」，
+    避免验收流程真的拉起系统应用；记录读回与损坏恢复由 `transfer-history.test.ts` 覆盖。
   - **右栏开关**（`CHAT_RIGHT_PANEL_TOGGLE_ACT` / `CHAT_RIGHT_PANEL_TOGGLE_CHECK`，
     产物 `chat-right-panel-toggle.png`，BetaV2）：act 内点两次 `chat.right-panel-toggle`
     走「展开 → 收起 → 展开」，三态记录暂存渲染层；check 断言三态全部成立、且截图时刻右栏

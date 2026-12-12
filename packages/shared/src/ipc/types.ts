@@ -2546,6 +2546,42 @@ export type CenterDeviceLoginResult =
   | { status: 'denied' }
   | { status: 'error'; message: string }
 
+/** 客户端文件传输方向：上传到 Center / 从 Center 接收。 */
+export type CenterFileTransferDirection = 'upload' | 'download'
+
+/** 接收通道：Center HTTP 中转 / 局域网直传。上传到 Center 目前固定为 relay。 */
+export type CenterFileTransferTransport = 'relay' | 'lan'
+
+/**
+ * 客户端本机持久化的文件传输记录（docs/12 §5）。
+ *
+ * 只保存展示与再次定位文件所需的最小元数据，不保存文件正文、网页会话凭据或下载 URL。
+ */
+export interface CenterFileTransferRecord {
+  id: string
+  direction: CenterFileTransferDirection
+  transport: CenterFileTransferTransport
+  name: string
+  size: number
+  completedAt: string
+  /** Center 文件索引 id（局域网直传没有） */
+  fileId?: string
+  /** 本机源文件 / 落盘文件路径 */
+  path?: string
+  /** `center_send_file` 的备注 */
+  note?: string
+}
+
+export interface CenterFileTransfersSnapshot {
+  items: CenterFileTransferRecord[]
+  total: number
+}
+
+export interface CenterFileTransferOpenRequest {
+  id: string
+  mode: 'default' | 'reveal'
+}
+
 // ───────────────────────── 插件（v36，docs/14） ─────────────────────────
 
 /** `disabled` = 用户关闭或总开关关闭；`stopped` = 已启用但懒加载尚未启动。 */
@@ -3478,6 +3514,12 @@ export interface AuroraApi {
     ): () => void
     /** 官方模型回落等运行态提示（on/off 成对） */
     onRuntimeNotice(listener: (notice: CenterRuntimeNotice) => void): () => void
+    /** 本机文件传输账本（成功上传到 Center / 从 Center 接收，时间倒序） */
+    transfers(): Promise<Result<CenterFileTransfersSnapshot>>
+    /** 新增一笔成功传输后推送（on/off 成对）；页面据此重拉全量快照 */
+    onTransfersChanged(listener: (record: CenterFileTransferRecord) => void): () => void
+    /** 按记录 id 打开本机文件 / 在资源管理器中定位；渲染层不直接传任意路径 */
+    openTransfer(request: CenterFileTransferOpenRequest): Promise<Result<string>>
   }
   /** 自动化（docs/13 §9）：定义 CRUD + 历史 + 手动触发 + 组件目录 */
   automation: {

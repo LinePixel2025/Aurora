@@ -37,6 +37,7 @@ import { useWindowDrag } from '../../shared/composables/useWindowDrag.js'
 import { useModeStore } from '../../shared/stores.js'
 import {
   Bot,
+  ArrowDownUp,
   ChevronRight,
   ClipboardList,
   ListChecks,
@@ -79,8 +80,8 @@ const props = defineProps<{
   sessionStates: Record<string, SessionRowState>
   /** 右栏是否展开（开关图标的方向 / 激活态） */
   rightOpen: boolean
-  /** 主区正在展示的内容：对话流 / 子代理页面 / 自动化页面（docs/13 §11） */
-  view: 'chat' | 'subagents' | 'automations'
+  /** 主区正在展示的内容：对话流 / 子代理 / 自动化 / 文件传输 */
+  view: 'chat' | 'subagents' | 'automations' | 'transfers'
   /** 本会话已记录的子代理运行数（固定项上的角标） */
   subagentCount: number
   /** 其中是否还有在跑的（角标用 running 色） */
@@ -114,6 +115,8 @@ const emit = defineEmits<{
   (event: 'openSubagents'): void
   /** 切到自动化页面（docs/13 §11） */
   (event: 'openAutomations'): void
+  /** 切到文件传输页面（docs/12 §5） */
+  (event: 'openTransfers'): void
   (event: 'toggleRightPanel'): void
   /** 任务面板开关（原 App.vue 的 .nav-jobs，2026-09-30 收拢进本组件） */
   (event: 'toggleJobs'): void
@@ -276,6 +279,18 @@ const noSessionsAtAll = computed(
     >
       <Workflow class="icon" :size="14" :stroke-width="1.6" aria-hidden="true" />
       <span class="item-title">自动化</span>
+    </button>
+
+    <!-- 固定顶置项：文件传输（docs/12 §5）。主区切到本机传输账本。 -->
+    <button
+      type="button"
+      class="quick-item hover-fill press"
+      data-field="chat.transfers-item"
+      :class="{ active: props.view === 'transfers' }"
+      @click="emit('openTransfers')"
+    >
+      <ArrowDownUp class="icon" :size="14" :stroke-width="1.6" aria-hidden="true" />
+      <span class="item-title">文件传输</span>
     </button>
 
     <!--

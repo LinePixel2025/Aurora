@@ -139,6 +139,7 @@ import { resolveCapabilityRoute } from './center/service-routing.js'
 import { uploadFileToCenter } from './center/ingest.js'
 import { downloadFileFromCenter } from './center/deliver.js'
 import { LanTransfer } from './center/lan-transfer.js'
+import { CenterFileTransferStore } from './center/transfer-history.js'
 import {
   applyWhitelistedPaths,
   buildClientStatus,
@@ -255,6 +256,7 @@ import {
   seedSnapshotFixture,
   seedClassIslandFixture,
   seedAutomationFixture,
+  seedTransferFixture,
   type CaptureTarget,
 } from './capture.js'
 import {
@@ -550,6 +552,8 @@ let skillsService: SkillsService | undefined
 let pluginManager: PluginManager | undefined
 /** 本机用量账本（插件 `ctx.usage`，docs/14 §4.1）：按日计数，独立于 settings */
 let usageStats: UsageStatsStore | undefined
+/** Center 文件传输账本（主界面「文件传输」页；docs/12 §5） */
+let centerTransferStore: CenterFileTransferStore | undefined
 let pluginTools: PluginToolsRegistry | undefined
 /**
  * 插件工具面的最近一次注册快照（P0 / P1，docs/14 §3.1.1）。
@@ -1267,6 +1271,11 @@ async function bootstrap(): Promise<void> {
     logger: logger.child('usage-stats'),
   })
   await usageStats.init()
+  centerTransferStore = new CenterFileTransferStore({
+    file: join(userData, 'center-file-transfers.json'),
+    logger: logger.child('center-transfers'),
+    onChanged: (record) => windows?.sendTo('chat', IPC.center.transfersChanged, record),
+  })
 
   // 7.1 Agent 内核装配（docs/06）：会话 → 工具表 → Skill → MCP → 内核 host
   sessions = new SessionStore({
@@ -2144,14 +2153,25 @@ async function bootstrap(): Promise<void> {
           serverUrl: '',
           displayName: '',
         },
-      sendFile: (path, note) =>
-        uploadFileToCenter({
+      sendFile: async (path, note) => {
+        const result = await uploadFileToCenter({
           serverUrl: settings!.get().center.serverUrl,
           token: settings!.getSecret('center.token'),
           clientId: settings!.get().center.clientId,
           path,
           ...(note === undefined ? {} : { note }),
-        }),
+        })
+        await centerTransferStore?.append({
+          direction: 'upload',
+          transport: 'relay',
+          name: result.name,
+          size: result.size,
+          fileId: result.fileId,
+          path,
+          ...(note === undefined ? {} : { note }),
+        })
+        return result
+      },
     },
     config: () => {
       const center = settings!.get().center
@@ -2767,7 +2787,14 @@ async function bootstrap(): Promise<void> {
       maxBytes: () => settings!.get().center.maxFileMb * 1024 * 1024,
       targetDir: app.getPath('downloads'),
       // 局域网可能几十毫秒就传完：完成通知稍后弹，先让进度卡至少亮 0.7s 展示 100%
-      received: (name, path) => {
+      received: (name, path, size) => {
+        void centerTransferStore?.append({
+          direction: 'download',
+          transport: 'lan',
+          name,
+          size,
+          path,
+        })
         setTimeout(() => notify('已收到文件', `${name}\n${path}`, path), 700).unref?.()
       },
       // 局域网直传与 Center 中转共用同一套流光进度卡（docs/07 §2.2.3）
@@ -2905,6 +2932,14 @@ async function bootstrap(): Promise<void> {
             fileId: input.fileId,
             name: input.name,
             size: result.size,
+            path: result.path,
+          })
+          await centerTransferStore?.append({
+            direction: 'download',
+            transport: 'relay',
+            name: input.name,
+            size: result.size,
+            fileId: input.fileId,
             path: result.path,
           })
           notify('已收到文件', `${input.name}\n${result.path}`, result.path)
@@ -3840,6 +3875,7 @@ async function bootstrap(): Promise<void> {
     rootOf: (sessionId) => sessionProjects.boundaryRoot(sessionId),
   })
   deps.terminal = terminalService
+  if (centerTransferStore !== undefined) deps.transfers = centerTransferStore
   // 内置浏览器的两条回执通道（browser:agentReport / agentStop）：管理器在 7.1.2b 已建好
   if (browserAgent !== undefined) deps.browserAgent = browserAgent
   // Computer Use（v39）：start/stop 只由 `/computer` 斜杠命令 / 状态条经 IPC 调用
@@ -4064,6 +4100,8 @@ async function runCapture(dir: string): Promise<void> {
   // 不重读的话「夹具写了、界面照样是空的」（本场景首跑实测就是 0 条）。
   await seedAutomationFixture(app.getPath('userData'))
   await automationEngine?.reload()
+  // 文件传输页（docs/12 §5）：账本同样惰性首读，必须在第一次 center:transfers 之前落盘。
+  await seedTransferFixture(app.getPath('userData'))
   // 插件截图现场（P3，docs/14）：安装仓库里的示例插件。打包产物里没有 examples → 跳过，
   // 插件场景会如实报 FAIL（不是静默通过）。
   const capturePluginDir = join(__dirname, '../../../../examples/plugins/hello-aurora')
@@ -7510,6 +7548,9 @@ async function shutdown(): Promise<void> {
   })
   await usageStats?.flush().catch((error: unknown) => {
     logger?.warn('退出前落盘用量账本失败', { error: String(error) })
+  })
+  await centerTransferStore?.flush().catch((error: unknown) => {
+    logger?.warn('退出前落盘文件传输账本失败', { error: String(error) })
   })
   await todoPort?.flush().catch((error: unknown) => {
     logger?.warn('退出前落盘任务清单失败', { error: String(error) })

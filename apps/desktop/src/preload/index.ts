@@ -297,6 +297,9 @@ const api: AuroraApi = {
     refreshModelServices: () => invoke(IPC.center.refreshModelServices),
     onModelServicesChanged: (listener) => subscribe(IPC.center.modelServicesChanged, listener),
     onRuntimeNotice: (listener) => subscribe(IPC.center.runtimeNotice, listener),
+    transfers: () => invoke(IPC.center.transfers),
+    onTransfersChanged: (listener) => subscribe(IPC.center.transfersChanged, listener),
+    openTransfer: (request) => invoke(IPC.center.openTransfer, request),
   },
   // 自动化（docs/13 §9）：定义 CRUD + 历史 + 手动触发 + 组件目录
   automation: {

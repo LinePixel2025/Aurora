@@ -360,6 +360,12 @@ export const IPC = {
     modelServicesChanged: 'center:modelServicesChanged',
     /** Center 远程模型回落 / 运行态提示（on/off 成对） */
     runtimeNotice: 'center:runtimeNotice',
+    /** 本机文件传输账本（docs/12 §5，主界面「文件传输」页） */
+    transfers: 'center:transfers',
+    /** 成功新增一笔传输后推送（on/off 成对） */
+    transfersChanged: 'center:transfersChanged',
+    /** 按账本记录 id 打开文件 / 定位（不开放任意路径打开） */
+    openTransfer: 'center:openTransfer',
   },
   /**
    * 自动化（v0.2.5，docs/13 §9）：定义 CRUD + 历史 + 手动触发 + 组件目录。
