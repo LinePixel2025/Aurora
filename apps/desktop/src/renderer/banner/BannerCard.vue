@@ -97,6 +97,39 @@ const bodyViewportStyle = computed(() =>
 
 const pageTransitionName = computed(() => `banner-page-${pageDirection.value}`)
 
+/** 进度卡：百分比文案（主进程已取整，这里再兜一层，避免小数进 UI） */
+const progressPercent = computed(() => {
+  const value = props.payload?.progress
+  if (value === undefined) return ''
+  return String(Math.min(100, Math.max(0, Math.round(value))))
+})
+
+/** 进度卡：填充宽度（填充与前沿光晕共用同一份，保证两者右端始终对齐） */
+const progressFillStyle = computed(() => {
+  const value = props.payload?.progress
+  if (value === undefined) return undefined
+  return { width: `${Math.min(100, Math.max(0, value))}%` }
+})
+
+/**
+ * 进度上涨时让百分比重挂一次短促高光（限频 800ms：高频更新下只闪一下，不会抖）。
+ * 预览 / 截图模式不触发。
+ */
+const percentBump = ref(0)
+let lastBumpAt = 0
+
+watch(
+  () => props.payload?.progress,
+  (next, previous) => {
+    if (props.static) return
+    if (next === undefined || previous === undefined || next <= previous) return
+    const now = performance.now()
+    if (now - lastBumpAt < 800) return
+    lastBumpAt = now
+    percentBump.value += 1
+  },
+)
+
 function tokenDelay(index: number, base: number): Record<string, string> | undefined {
   if (props.static) return undefined
   return { animationDelay: `${base + index * 18}ms` }
@@ -313,34 +346,51 @@ onUnmounted(() => {
             <div
               v-if="payload.kind === 'progress'"
               class="banner-progress"
+              :class="{ 'is-indeterminate': payload.progress === undefined }"
               data-field="banner.progress"
             >
-              <div
-                class="banner-progress-track"
-                role="progressbar"
-                :aria-valuenow="payload.progress"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                :aria-label="payload.title"
-              >
+              <div class="banner-progress-head">
                 <span
-                  class="banner-progress-fill"
-                  :class="{ 'is-indeterminate': payload.progress === undefined }"
-                  :style="
-                    payload.progress === undefined ? undefined : { width: `${payload.progress}%` }
-                  "
+                  v-if="payload.body"
+                  class="banner-progress-status"
+                  data-field="banner.progress-status"
+                  >{{ payload.body }}</span
+                >
+                <span
+                  v-if="payload.progress !== undefined"
+                  :key="`percent-${percentBump}`"
+                  class="banner-progress-percent"
+                  data-field="banner.progress-percent"
+                  ><span class="banner-progress-percent-num">{{ progressPercent }}</span
+                  ><span class="banner-progress-percent-unit">%</span></span
+                >
+              </div>
+              <div class="banner-progress-bar">
+                <div
+                  class="banner-progress-track"
+                  role="progressbar"
+                  :aria-valuenow="payload.progress"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  :aria-label="payload.title"
+                >
+                  <span
+                    class="banner-progress-fill"
+                    :class="{ 'is-indeterminate': payload.progress === undefined }"
+                    :style="progressFillStyle"
+                  />
+                </div>
+                <span
+                  v-if="payload.progress !== undefined"
+                  class="banner-progress-halo"
+                  :style="progressFillStyle"
+                  aria-hidden="true"
                 />
               </div>
-              <div class="banner-progress-meta">
-                <span v-if="payload.body" data-field="banner.progress-status">{{
-                  payload.body
-                }}</span>
-                <span v-if="payload.detail" data-field="banner.progress-detail">{{
+              <div v-if="payload.detail" class="banner-progress-foot">
+                <span class="banner-progress-detail" data-field="banner.progress-detail">{{
                   payload.detail
                 }}</span>
-                <span v-if="payload.progress !== undefined" data-field="banner.progress-percent">
-                  {{ payload.progress }}%
-                </span>
               </div>
             </div>
           </div>
@@ -415,39 +465,218 @@ onUnmounted(() => {
   will-change: transform, opacity;
 }
 
+/*
+ * 进度卡（2026-12 重做）：三层结构 —— 头行（状态 + 百分比数字）/ 轨道 / 脚注（传输细节）。
+ * 特效全部落在伪元素与轨道外的光晕上：填充内部一条斜向流光反复扫过，前沿有一枚呼吸
+ * 光晕跟着宽度一起走；不确定进度改走极光光谱条往返扫动。
+ */
 .banner-progress {
+  /* 不确定进度用的极光光谱（与光带层同色相，变量名各自独立，避免跨窗口误命中） */
+  --banner-progress-rose: #ff6b9d;
+  --banner-progress-violet: #bc82f3;
+  --banner-progress-cyan: #56d8ff;
+  --banner-progress-amber: #ffb347;
   display: grid;
-  gap: 8px;
-  margin-top: 8px;
+  gap: clamp(6px, 0.9cqw, 10px);
+  margin-top: clamp(4px, 0.6cqw, 8px);
+}
+
+.banner-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.banner-progress-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--banner-body-size);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+/* 百分比：等宽数字 + 小号单位；进度上涨时整块重挂一次短促高光 */
+.banner-progress-percent {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  font-size: clamp(18px, 3cqw, 32px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--banner-level-color);
+  transform-origin: 100% 70%;
+  animation: banner-progress-bump 460ms var(--ease-spring) both;
+}
+
+.banner-progress-percent-unit {
+  font-size: 0.56em;
+  font-weight: 600;
+  letter-spacing: 0;
+  opacity: 0.8;
+}
+
+.banner-progress-bar {
+  position: relative;
 }
 
 .banner-progress-track {
-  height: clamp(4px, 0.5cqw, 7px);
+  position: relative;
+  height: clamp(8px, 1.25cqw, 12px);
   overflow: hidden;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 11%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
 .banner-progress-fill {
+  position: relative;
   display: block;
   height: 100%;
+  overflow: hidden;
   border-radius: inherit;
-  background: var(--banner-level-color);
-  transition: width 180ms ease-out;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--banner-level-color) 55%, transparent) 0%,
+    var(--banner-level-color) 58%,
+    color-mix(in srgb, var(--banner-level-color) 72%, #ffffff) 100%
+  );
+  transition: width 420ms var(--ease-standard);
+  animation: banner-progress-grow 640ms var(--ease-spring) both;
 }
 
-.banner-progress-fill.is-indeterminate {
-  width: 34%;
-  animation: banner-progress-sweep 1.3s ease-in-out infinite alternate;
+/* 斜向流光：在填充内部反复扫过（裁切由填充自身的 overflow:hidden 负责） */
+.banner-progress-fill::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 64%;
+  background: linear-gradient(100deg, transparent 0%, rgb(255 255 255 / 44%) 50%, transparent 100%);
+  transform: translate3d(-130%, 0, 0);
+  animation: banner-progress-shimmer 1.9s var(--ease-standard) infinite;
 }
 
-.banner-progress-meta {
+/* 前沿高光：让进度头部看起来是「亮的」 */
+.banner-progress-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 100% 50%, rgb(255 255 255 / 52%), transparent 56%);
+}
+
+/* 前沿光晕：与填充同宽、同过渡，右端一枚呼吸光斑落在轨道之外 */
+.banner-progress-halo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  pointer-events: none;
+  transition: width 420ms var(--ease-standard);
+}
+
+.banner-progress-halo::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0;
+  /* 横向椭圆：光顺着轨道铺开，而不是一颗悬在轨道外的圆点 */
+  width: clamp(32px, 5cqw, 56px);
+  height: clamp(12px, 1.9cqw, 20px);
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    color-mix(in srgb, var(--banner-level-color) 74%, #ffffff) 0%,
+    color-mix(in srgb, var(--banner-level-color) 68%, transparent) 36%,
+    transparent 70%
+  );
+  filter: blur(8px);
+  /* 静态 / 截图下的静止档位（动画运行时由关键帧接管） */
+  opacity: 0.62;
+  transform: translate(50%, -50%);
+  animation: banner-progress-halo 1.8s ease-in-out infinite;
+}
+
+.banner-progress-foot {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 12px;
-  color: var(--text-secondary);
+  min-width: 0;
+}
+
+.banner-progress-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: clamp(11px, 1.5cqw, 15px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+/* 不确定进度：极光光谱条往返扫动（色相同时沿条流转） */
+.banner-progress-fill.is-indeterminate {
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    var(--banner-progress-rose),
+    var(--banner-progress-violet),
+    var(--aurora-blue),
+    var(--banner-progress-cyan),
+    var(--banner-progress-amber)
+  );
+  background-size: 200% 100%;
+  animation:
+    banner-progress-sweep 1.4s ease-in-out infinite alternate,
+    banner-progress-spectrum 3.2s linear infinite;
+}
+
+@keyframes banner-progress-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes banner-progress-shimmer {
+  from {
+    transform: translate3d(-130%, 0, 0);
+  }
+  to {
+    transform: translate3d(270%, 0, 0);
+  }
+}
+
+@keyframes banner-progress-halo {
+  0%,
+  100% {
+    opacity: 0.38;
+    transform: translate(50%, -50%) scale(0.9);
+  }
+  50% {
+    opacity: 0.88;
+    transform: translate(50%, -50%) scale(1.14);
+  }
+}
+
+@keyframes banner-progress-bump {
+  from {
+    transform: translate3d(0, 4px, 0) scale(1.08);
+    filter: brightness(1.45);
+  }
+  to {
+    transform: none;
+    filter: none;
+  }
 }
 
 @keyframes banner-progress-sweep {
@@ -455,19 +684,40 @@ onUnmounted(() => {
     transform: translateX(0);
   }
   to {
-    transform: translateX(190%);
+    transform: translateX(165%);
   }
+}
+
+@keyframes banner-progress-spectrum {
+  from {
+    background-position: 0% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+/* 截图预览：动效停在终态（否则可能截到半透明的中间帧） */
+.banner-card-root--static .banner-progress-percent,
+.banner-card-root--static .banner-progress-fill,
+.banner-card-root--static .banner-progress-fill::before,
+.banner-card-root--static .banner-progress-halo::after {
+  animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .banner-progress-fill {
+  .banner-progress-fill,
+  .banner-progress-halo {
     transition: none;
   }
-  .banner-progress-fill.is-indeterminate {
+
+  .banner-progress-percent,
+  .banner-progress-fill,
+  .banner-progress-fill::before,
+  .banner-progress-halo::after {
     animation: none;
   }
 }
-
 /*
  * 极光玻璃层次（全部落在伪元素上）：
  * ::before = 语义色柔光 + 顶部高光；::after = 1px 细渐变描边（mask 挖空中心）。

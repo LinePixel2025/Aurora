@@ -275,7 +275,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <GlowBand v-if="layer === 'glow'" :active="visible" />
+  <GlowBand
+    v-if="layer === 'glow'"
+    :active="visible"
+    :mode="payload?.kind === 'progress' ? 'progress' : 'notification'"
+    :progress="payload?.progress"
+  />
   <BannerCard
     v-else
     :payload="payload"

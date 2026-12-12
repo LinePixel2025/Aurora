@@ -213,6 +213,7 @@ import {
   BANNER_CARD_PAGES_CAPTURE_CHECK,
   BANNER_CARD_PROGRESS_CAPTURE_CHECK,
   BANNER_GLOW_CAPTURE_CHECK,
+  BANNER_GLOW_PROGRESS_CAPTURE_CHECK,
   UPDATE_NOTICE_CAPTURE_CHECK,
   SETTINGS_NOTIFICATIONS_SCHEDULE_ACT,
   SETTINGS_NOTIFICATIONS_SCHEDULE_CHECK,
@@ -4507,6 +4508,18 @@ async function runCapture(dir: string): Promise<void> {
             targetBounds: `${target.x},${target.y},${target.width},${target.height}`,
             ...state,
           }
+        },
+      },
+      // 光带层的进度语义（2026-12，docs/07 §2.2.3）：`?preview=progress` 固定 62%，
+      // check 断言整条流光退成微光、已点亮段裁到 62%、前沿光斑落在同一位置。
+      {
+        name: 'banner-glow-progress',
+        file: 'banner-glow-progress.png',
+        query: { layer: 'glow', preview: 'progress' },
+        check: BANNER_GLOW_PROGRESS_CAPTURE_CHECK,
+        nativeCheck: () => {
+          const state = manager.getBannerDiagnostics().glow
+          return { pass: state.exists && state.visible && state.mousePassthrough, ...state }
         },
       },
       // 长文分页（2026-12，docs/07 §2.2.3）：`?preview=pages` 固定长文；
