@@ -10,13 +10,35 @@
  * **与自感知流光（`awareness-glow`）刻意不复用类名 / 关键帧名**：两者独立驱动，
  * 共用名字会让截图探针互相误命中（`capture.ts` 按 `animationName` 断言）。
  */
-defineProps<{ active: boolean }>()
+import { computed } from 'vue'
+
+const props = defineProps<{
+  active: boolean
+  /** 进度语义（2026-12）：`progress` = 顶部流光按进度点亮；缺省按普通提醒处理 */
+  mode?: 'notification' | 'progress'
+  /** 进度百分比 0–100；缺省 = 不确定进度（整条流光继续流转，不裁切） */
+  progress?: number
+}>()
+
+const isDeterminate = computed(() => props.mode === 'progress' && props.progress !== undefined)
+const isComplete = computed(() => isDeterminate.value && (props.progress ?? 0) >= 100)
+
+/** 填充裁切与前沿光斑共用同一个自定义属性：两者永远指向同一位置 */
+const progressStyle = computed(() => {
+  if (!isDeterminate.value) return undefined
+  const value = Math.min(100, Math.max(0, props.progress ?? 0))
+  return { '--banner-glow-progress': `${value}%` }
+})
 </script>
 
 <template>
   <div
     class="banner-glow"
-    :class="{ 'is-active': active }"
+    :class="{
+      'is-active': active,
+      'is-determinate': isDeterminate,
+      'is-complete': isComplete,
+    }"
     data-field="banner.glow"
     aria-hidden="true"
   >
@@ -26,6 +48,8 @@ defineProps<{ active: boolean }>()
       <span class="banner-glow-line" />
       <span class="banner-glow-shimmer" />
       <span class="banner-glow-sweep" />
+      <span v-if="isDeterminate" class="banner-glow-fill" :style="progressStyle" />
+      <span v-if="isDeterminate" class="banner-glow-front" :style="progressStyle" />
     </span>
   </div>
 </template>
@@ -241,6 +265,115 @@ defineProps<{ active: boolean }>()
   }
 }
 
+/* ─── 进度语义（2026-12）：整条流光退成微光，按进度点亮前半段 ─── */
+.banner-glow.is-determinate .banner-glow-bloom,
+.banner-glow.is-determinate .banner-glow-halo,
+.banner-glow.is-determinate .banner-glow-line,
+.banner-glow.is-determinate .banner-glow-shimmer {
+  opacity: 0.2;
+  transition: opacity 420ms var(--ease-standard);
+}
+
+/* bloom 的呼吸动画会持续改写 opacity，把声明值盖掉 —— 未点亮段要静下来就不能让它再跑 */
+.banner-glow.is-determinate .banner-glow-bloom {
+  animation: none;
+}
+
+/* 已点亮的那一段：同一套光谱，被 clip-path 裁到进度位置 */
+.banner-glow-edge > .banner-glow-fill {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 46px;
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--banner-rose) 30%, transparent) 0%,
+    color-mix(in srgb, var(--banner-violet) 36%, transparent) 14%,
+    color-mix(in srgb, var(--banner-accent) 40%, transparent) 30%,
+    color-mix(in srgb, var(--banner-cyan) 36%, transparent) 46%,
+    color-mix(in srgb, var(--banner-soft) 40%, transparent) 58%,
+    color-mix(in srgb, var(--banner-accent) 34%, transparent) 70%,
+    color-mix(in srgb, var(--banner-amber) 30%, transparent) 86%,
+    color-mix(in srgb, var(--banner-rose) 26%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  filter: blur(6px);
+  clip-path: inset(0 calc(100% - var(--banner-glow-progress, 100%)) 0 0);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 60%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 60%, transparent 100%);
+  transition: clip-path 420ms var(--ease-standard);
+  animation: banner-glow-spectrum 16s linear infinite;
+}
+
+/* 已点亮段贴顶的高光带 */
+.banner-glow-edge > .banner-glow-fill::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(
+    100deg,
+    color-mix(in srgb, var(--banner-rose) 48%, transparent) 0%,
+    color-mix(in srgb, var(--banner-violet) 54%, transparent) 20%,
+    color-mix(in srgb, var(--banner-soft) 64%, transparent) 38%,
+    color-mix(in srgb, var(--banner-cyan) 52%, transparent) 58%,
+    color-mix(in srgb, var(--banner-accent) 54%, transparent) 76%,
+    color-mix(in srgb, var(--banner-amber) 42%, transparent) 100%
+  );
+  filter: blur(1.5px);
+}
+
+/* 前沿光斑：位置与填充裁切共用同一个自定义属性，永远贴着进度前沿 */
+.banner-glow-edge > .banner-glow-front {
+  top: 0;
+  left: var(--banner-glow-progress, 0%);
+  width: clamp(140px, 18%, 320px);
+  height: 56px;
+  transform: translate3d(-50%, 0, 0);
+  background: radial-gradient(
+    ellipse 50% 92% at 50% 0%,
+    color-mix(in srgb, var(--banner-soft) 66%, transparent),
+    transparent 72%
+  );
+  transition: left 420ms var(--ease-standard);
+  animation: banner-glow-front 1.8s ease-in-out infinite;
+}
+
+/* 到 100%：整条流光向中间收束（一次性），停在更窄更亮的一档 */
+.banner-glow.is-complete .banner-glow-edge {
+  transform-origin: 50% 0;
+  animation: banner-glow-converge 900ms var(--ease-spring) both;
+}
+
+@keyframes banner-glow-front {
+  0%,
+  100% {
+    opacity: 0.55;
+    filter: blur(10px) brightness(0.95);
+  }
+  50% {
+    opacity: 1;
+    filter: blur(10px) brightness(1.25);
+  }
+}
+
+@keyframes banner-glow-converge {
+  0% {
+    transform: scaleX(1);
+    filter: brightness(1);
+  }
+  45% {
+    transform: scaleX(0.56);
+    filter: brightness(1.5);
+  }
+  100% {
+    transform: scaleX(0.72);
+    filter: brightness(1.15);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .banner-glow {
     transition: none;
@@ -251,8 +384,17 @@ defineProps<{ active: boolean }>()
   .banner-glow-halo,
   .banner-glow-line,
   .banner-glow-shimmer,
-  .banner-glow-sweep {
+  .banner-glow-sweep,
+  /* 确定进度下的微光过渡写在更高特异性的选择器上，这里要按同样的选择器盖掉 */
+  .banner-glow.is-determinate .banner-glow-bloom,
+  .banner-glow.is-determinate .banner-glow-halo,
+  .banner-glow.is-determinate .banner-glow-line,
+  .banner-glow.is-determinate .banner-glow-shimmer,
+  .banner-glow-edge > .banner-glow-fill,
+  .banner-glow-edge > .banner-glow-front,
+  .banner-glow.is-complete .banner-glow-edge {
     animation: none;
+    transition: none;
   }
 }
 </style>

@@ -156,6 +156,7 @@ export type CaptureWindowName =
   | 'banner-card-pages'
   | 'banner-card-progress'
   | 'banner-glow'
+  | 'banner-glow-progress'
   | 'computer-use-overlay'
   | 'computer-use-hud'
   | 'update-notice'
@@ -334,7 +335,7 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
         requestedName === 'banner-card-pages' ||
         requestedName === 'banner-card-progress'
           ? 'card'
-          : requestedName === 'banner-glow'
+          : requestedName === 'banner-glow' || requestedName === 'banner-glow-progress'
             ? 'glow'
             : undefined
       // Computer Use 浮层 / HUD（v39，docs/06 §28）：同样走内部窗口捕获，不经过 show/ensure
@@ -6744,7 +6745,8 @@ export const BANNER_CARD_CAPTURE_CHECK = `(async () => {
 
 /**
  * 进度卡静态预览（2026-12，docs/07 §2.2.3）：固定 62% 的载荷，断言进度条结构、
- * 填充比例、百分比文案与状态行；进度卡不渲染正文与页码点（同一位置交给进度条）。
+ * 填充比例、百分比文案、状态行与前沿光晕对齐；进度卡不渲染正文与页码点（同一位置
+ * 交给进度条）。
  */
 export const BANNER_CARD_PROGRESS_CAPTURE_CHECK = `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -6754,6 +6756,7 @@ export const BANNER_CARD_PROGRESS_CAPTURE_CHECK = `(async () => {
     const progress = document.querySelector('[data-field="banner.progress"]')
     const track = progress === null ? null : progress.querySelector('.banner-progress-track')
     const fill = progress === null ? null : progress.querySelector('.banner-progress-fill')
+    const halo = progress === null ? null : progress.querySelector('.banner-progress-halo')
     const percent = document.querySelector('[data-field="banner.progress-percent"]')
     const status = document.querySelector('[data-field="banner.progress-status"]')
     const detail = document.querySelector('[data-field="banner.progress-detail"]')
@@ -6770,6 +6773,7 @@ export const BANNER_CARD_PROGRESS_CAPTURE_CHECK = `(async () => {
     }
     const trackRect = rectOf(track)
     const fillRect = rectOf(fill)
+    const haloRect = rectOf(halo)
     const ratio =
       trackRect === null || fillRect === null || trackRect.width === 0
         ? 0
@@ -6784,6 +6788,11 @@ export const BANNER_CARD_PROGRESS_CAPTURE_CHECK = `(async () => {
       statusText: (status === null ? '' : (status.textContent || '').trim()) !== '',
       detailText:
         detail !== null && (detail.textContent || '').includes('Center 中转'),
+      // 前沿光晕与填充同宽：右端必须贴着进度前沿（光晕跟着走，不是固定在轨道中间）
+      haloAligned:
+        haloRect !== null &&
+        fillRect !== null &&
+        Math.abs(haloRect.left + haloRect.width - (fillRect.left + fillRect.width)) <= 2,
       // 进度卡不显示正文与页码点：同一位置换成进度条
       bodyHidden: body === null,
       noPager: document.querySelector('[data-field="banner.pager"]') === null,
@@ -7015,6 +7024,53 @@ export const BANNER_GLOW_CAPTURE_CHECK = `(async () => {
       motionChanged,
       bandOk,
       pass,
+    }
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
+
+/**
+ * 流光光带的**进度语义**预览（2026-12，docs/07 §2.2.3）：`?preview=progress` 固定 62%，
+ * 断言整条流光退成微光、已点亮段被裁到 62%、前沿光斑落在同一位置。
+ */
+export const BANNER_GLOW_PROGRESS_CAPTURE_CHECK = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    await wait(700)
+    const root = document.querySelector('[data-field="banner.glow"]')
+    const band = document.querySelector('[data-field="banner.glow.band"]')
+    const fill = band === null ? null : band.querySelector('.banner-glow-fill')
+    const front = band === null ? null : band.querySelector('.banner-glow-front')
+    const bloom = band === null ? null : band.querySelector('.banner-glow-bloom')
+    const bandRect = band === null ? null : band.getBoundingClientRect()
+    const frontRect = front === null ? null : front.getBoundingClientRect()
+    const fillStyle = fill === null ? null : getComputedStyle(fill)
+    const bloomStyle = bloom === null ? null : getComputedStyle(bloom)
+    // 前沿光斑的中心落在光带宽度的哪个比例上（与卡片层同一口径：量矩形不量存在）
+    const center =
+      frontRect === null || bandRect === null || bandRect.width === 0
+        ? 0
+        : (frontRect.left + frontRect.width / 2 - bandRect.left) / bandRect.width
+    const clip = fillStyle === null ? '' : fillStyle.clipPath
+    const conditions = {
+      rootPresent: root !== null,
+      determinate: root !== null && root.classList.contains('is-determinate'),
+      fillPresent: fill !== null,
+      frontPresent: front !== null,
+      // 演示载荷固定 62%：前沿光斑中心落在 58%–66%
+      frontAligned: center >= 0.58 && center <= 0.66,
+      // 裁切右缘 = 100% - 62%：computed clip-path 里必须真的带着这个百分比
+      fillClipped: clip.includes('inset') && clip.includes('38%'),
+      // 未点亮段退成微光（bloom 的呼吸动画在确定进度下停掉，声明值才生效）
+      baseDimmed: bloomStyle !== null && Number.parseFloat(bloomStyle.opacity) <= 0.3,
+    }
+    return {
+      center: Math.round(center * 100),
+      clip,
+      bloomOpacity: bloomStyle === null ? '' : bloomStyle.opacity,
+      conditions,
+      pass: Object.keys(conditions).every((key) => conditions[key] === true),
     }
   } catch (error) {
     return { reason: String(error), pass: false }
