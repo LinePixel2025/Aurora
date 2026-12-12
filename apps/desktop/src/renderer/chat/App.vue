@@ -71,6 +71,7 @@ import SessionNav from './components/SessionNav.vue'
 import SubagentPage from './components/SubagentPage.vue'
 import SubagentPanel from './components/SubagentPanel.vue'
 import AutomationPage from './components/AutomationPage.vue'
+import TransfersPage from './components/TransfersPage.vue'
 import { useChat } from '../shared/composables/useChat.js'
 import { useTts } from '../shared/composables/useTts.js'
 import { useWindowDrag } from '../shared/composables/useWindowDrag.js'
@@ -787,7 +788,7 @@ const jobsRunning = computed(() => jobs.value.some((job) => job.status === 'runn
  * 会话状态（否则会触发水合、清空正在看的消息）。它只替换 `.thread` 区域，
  * 输入区与右栏保持原样，随时可以切回来继续问。
  */
-const view = ref<'chat' | 'subagents' | 'automations'>('chat')
+const view = ref<'chat' | 'subagents' | 'automations' | 'transfers'>('chat')
 /** 子代理页副标题：当前会话在列表里的标题（列表尚未加载时退化为固定文案） */
 const currentSessionTitle = computed(
   () => sessions.value.find((item) => item.id === sessionId.value)?.title ?? '当前会话',
@@ -967,6 +968,7 @@ const currentTodos = computed<TodoRow[]>(() => {
 
 /** 标题栏里的当前会话名：快速会话固定名，其余用主进程摘要（空标题 =「新会话」） */
 const currentTitle = computed(() => {
+  if (view.value === 'transfers') return '文件传输'
   if (sessionId.value === 'quick') return '快速对话'
   const current = sessions.value.find((item) => item.id === sessionId.value)
   return sessionTitle(current?.title ?? '')
@@ -2589,6 +2591,7 @@ async function markGuideDone(): Promise<void> {
         @archive-session="(id, archived) => void setArchived(id, archived)"
         @open-subagents="view = 'subagents'"
         @open-automations="view = 'automations'"
+        @open-transfers="view = 'transfers'"
         @toggle-right-panel="contextOpen = !contextOpen"
         @toggle-jobs="toggleJobs"
         @open-plans="openPlansPanel()"
@@ -2992,7 +2995,12 @@ async function markGuideDone(): Promise<void> {
             自动化页面（docs/13 §11）：与子代理页同构的主区替换内容。
             双 tab（Agent / Normal）+ 编辑器与历史弹窗都在组件内自持。
           -->
-          <AutomationPage v-else key="automations" @back="view = 'chat'" />
+          <AutomationPage
+            v-else-if="view === 'automations'"
+            key="automations"
+            @back="view = 'chat'"
+          />
+          <TransfersPage v-else key="transfers" @back="view = 'chat'" />
         </Transition>
       </template>
     </main>

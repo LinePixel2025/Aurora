@@ -26,7 +26,7 @@ export interface LanTransferOptions {
   enabled(): boolean
   maxBytes(): number
   targetDir: string
-  received(name: string, path: string): void
+  received(name: string, path: string, size: number): void
   /** 可选：接收进度（宿主据此显示流光进度卡） */
   progress?: LanTransferProgress
 }
@@ -226,7 +226,7 @@ export class LanTransfer {
       }
       saved = true
       res.end(JSON.stringify({ path, size }))
-      this.options.received(ticket.name, path)
+      this.options.received(ticket.name, path, size)
     } finally {
       this.tickets.delete(token)
       await fs.rm(temp, { force: true })

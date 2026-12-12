@@ -1734,6 +1734,50 @@ export async function seedAutomationFixture(userData: string): Promise<void> {
 }
 
 /**
+ * 文件传输页夹具（docs/12 §5）：一条上传、一条接收，并落两个真实小文件，
+ * 让详情卡里的「打开 / 定位」也是有效记录。账本使用与生产相同的 version 1 形状。
+ */
+export async function seedTransferFixture(userData: string): Promise<void> {
+  const now = Date.now()
+  const dir = join(userData, 'transfer-fixture')
+  await mkdir(dir, { recursive: true })
+  const uploaded = join(dir, '课堂资料包.zip')
+  const downloaded = join(dir, '周报.pdf')
+  const uploadedContent = 'capture upload fixture'
+  const downloadedContent = 'capture download fixture'
+  await writeFile(uploaded, uploadedContent, 'utf8')
+  await writeFile(downloaded, downloadedContent, 'utf8')
+  const records = [
+    {
+      id: 'tr-capture-download',
+      direction: 'download',
+      transport: 'relay',
+      name: '周报.pdf',
+      size: Buffer.byteLength(downloadedContent, 'utf8'),
+      completedAt: new Date(now - 5 * 60_000).toISOString(),
+      fileId: 'f-capture-download',
+      path: downloaded,
+    },
+    {
+      id: 'tr-capture-upload',
+      direction: 'upload',
+      transport: 'relay',
+      name: '课堂资料包.zip',
+      size: Buffer.byteLength(uploadedContent, 'utf8'),
+      completedAt: new Date(now - 36 * 60_000).toISOString(),
+      fileId: 'f-capture-upload',
+      path: uploaded,
+      note: '发给 Center 的课堂资料',
+    },
+  ]
+  await writeFile(
+    join(userData, 'center-file-transfers.json'),
+    JSON.stringify({ version: 1, records }, null, 2),
+    'utf8',
+  )
+}
+
+/**
  * 把课表来源切到"ClassIsland 联动 + 文件模式 + 夹具路径"，让课堂状态卡出现。
  *
  * 必须走 `settings:update` IPC：`SettingsStore.init()` 启动即把 config.json 读进内存并长期缓存，
@@ -5305,6 +5349,94 @@ export const CHAT_AUTOMATION_OPEN_CHECK = `(() => {
   }
 })()`
 
+/** 文件传输页探针（docs/12 §5、docs/07 §5.3）：入口、双侧账本与详情卡。 */
+export const CHAT_TRANSFERS_OPEN_ACT = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    const item = document.querySelector('[data-field="chat.transfers-item"]')
+    if (item === null) return { clicked: false, reason: 'no [data-field="chat.transfers-item"]' }
+    item.click()
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      if (document.querySelectorAll('[data-field="chat.transfer-item"]').length >= 2) break
+      await wait(100)
+    }
+    await wait(250)
+    return { clicked: true }
+  } catch (error) {
+    return { clicked: false, reason: String(error) }
+  }
+})()`
+
+export const CHAT_TRANSFERS_OPEN_CHECK = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    const count = (selector) => document.querySelectorAll(selector).length
+    const page = document.querySelector('[data-field="chat.transfers-page"]')
+    const list = document.querySelector('[data-field="chat.transfers-list"]')
+    const detail = document.querySelector('[data-field="chat.transfer-detail"]')
+    const rows = count('[data-field="chat.transfer-item"]')
+    const selected = count('[data-field="chat.transfer-item"][aria-selected="true"]')
+    const directions = count('[data-filter]')
+    const text = page === null ? '' : page.textContent || ''
+    const nav = document.querySelector('[data-field="chat.transfers-item"]')
+    const overflow = (() => {
+      if (page === null) return -1
+      const box = page.getBoundingClientRect()
+      let bad = 0
+      for (const node of page.querySelectorAll('*')) {
+        const rect = node.getBoundingClientRect()
+        if (rect.width === 0 && rect.height === 0) continue
+        if (rect.right > box.right + 1 || rect.left < box.left - 1) bad += 1
+      }
+      return bad
+    })()
+    const navActive = nav !== null && nav.classList.contains('active')
+    const pagePass =
+      page !== null &&
+      list !== null &&
+      detail !== null &&
+      rows === 2 &&
+      selected === 1 &&
+      directions === 3 &&
+      text.indexOf('课堂资料包.zip') !== -1 &&
+      text.indexOf('周报.pdf') !== -1 &&
+      navActive &&
+      overflow === 0
+
+    // 截图发生在 check 之前；这里保留页面断言后返回对话，避免污染后续 chat 场景。
+    const back = document.querySelector('[data-action="transfers-back"]')
+    let restored = false
+    if (back !== null) {
+      back.click()
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        if (
+          document.querySelector('[data-field="chat.transfers-page"]') === null &&
+          document.querySelector('.thread') !== null
+        ) {
+          restored = true
+          break
+        }
+        await wait(100)
+      }
+    }
+    return {
+      page: page !== null,
+      list: list !== null,
+      detail: detail !== null,
+      rows,
+      selected,
+      directions,
+      hasUpload: text.indexOf('课堂资料包.zip') !== -1,
+      hasDownload: text.indexOf('周报.pdf') !== -1,
+      navActive,
+      overflow,
+      restored,
+      pass: pagePass && restored,
+    }
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
 export const CHAT_AUTOMATION_NORMAL_ACT = `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   try {
@@ -16851,6 +16983,14 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
         )
         return { pass: restored.ok === true, restored }
       },
+    },
+    // 文件传输页（docs/12 §5）：夹具含上传 / 接收各一条，验证入口、方向筛选、
+    // 文件行与详情卡同时可见；本场景不点击打开，避免截图流程真的拉起资源管理器。
+    {
+      name: 'chat',
+      file: 'chat-transfers.png',
+      act: CHAT_TRANSFERS_OPEN_ACT,
+      check: CHAT_TRANSFERS_OPEN_CHECK,
     },
     // ClassIsland 课堂状态卡：需要真实桥接产出，因此主进程侧先种夹具（见 seedClassIslandFixture），
     // 再由 act 把课表来源切到 classisland + 文件模式指向它；check 收尾还原成 manual。
