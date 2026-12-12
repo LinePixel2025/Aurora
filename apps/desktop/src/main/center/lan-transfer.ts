@@ -116,7 +116,9 @@ export class LanTransfer {
       })
     })
     this.server = server
-    server.requestTimeout = 10 * 60_000
+    // 局域网不限大小：接收总时长只留 6 小时兜底（不再是 10 分钟），
+    // 令牌本身仍是 5 分钟内有效、只允许一次写入。
+    server.requestTimeout = 6 * 60 * 60_000
     this.starting = new Promise((resolve, reject) => {
       server.once('error', (error) => {
         if (this.server === server) this.close()

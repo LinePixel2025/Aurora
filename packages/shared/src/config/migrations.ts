@@ -1564,6 +1564,29 @@ const migrateV46ToV47: Migration = {
   },
 }
 
+/**
+ * v47 → v48：Center 单文件上限对齐（docs/12 §1 / §15.8）。
+ *
+ * 旧出厂默认 center.maxFileMb = 64 会把「Agent → Center」中转在本地先卡死，
+ * 即使服务器已允许普通用户 500 MB / 管理员 1 GB。这里只把**恰好等于旧默认 64**
+ * 的值提升到 1024；显式设置过其它值的配置原样保留（本机闸门仍可低于服务器额度）。
+ * center 分组缺失时不凭空造对象（交默认配置兜底）。幂等。
+ */
+const migrateV47ToV48: Migration = {
+  from: 47,
+  to: 48,
+  describe: 'v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
+  transform(raw) {
+    const next: Record<string, unknown> = { ...raw }
+    const center = asRecord(raw['center'])
+    if (center !== undefined && center['maxFileMb'] === 64) {
+      next['center'] = { ...center, maxFileMb: 1024 }
+    }
+    next['version'] = 48
+    return next
+  },
+}
+
 export const MIGRATIONS: Migration[] = [
   migrateV0ToV1,
   migrateV1ToV2,
@@ -1612,6 +1635,7 @@ export const MIGRATIONS: Migration[] = [
   migrateV44ToV45,
   migrateV45ToV46,
   migrateV46ToV47,
+  migrateV47ToV48,
 ]
 
 export interface MigrationOutcome {

@@ -18,13 +18,13 @@ import {
   openRemoteSession,
   selectedEntry,
   selectClient,
-  sendFile,
   sessionViewTick,
   showNotice,
   startSession,
   state,
 } from '../state'
-import { api } from '../lib/api'
+import { transferFile } from '../lib/file-transfer'
+import { transferMode } from '../lib/transfer-mode'
 import { PanelRight, Paperclip, Plus, useStickToBottom } from '@aurora/shared/browser'
 import ClientRail from '../components/console/ClientRail.vue'
 import MessageStream from '../components/console/MessageStream.vue'
@@ -33,6 +33,7 @@ import SessionPanel from '../components/console/SessionPanel.vue'
 import PendingBar from '../components/console/PendingBar.vue'
 import UsageStrip from '../components/console/UsageStrip.vue'
 import FileStrip from '../components/console/FileStrip.vue'
+import TransferModePicker from '../components/TransferModePicker.vue'
 
 const PANEL_KEY = 'aurora-center-panel-collapsed'
 
@@ -136,8 +137,17 @@ async function onFilePicked(event: Event): Promise<void> {
   if (!file || target === null || sendingFile.value) return
   sendingFile.value = true
   try {
-    const uploaded = await api.uploadFile(file, target.client.clientId)
-    await sendFile(target.client.clientId, uploaded.fileId)
+    const result = await transferFile(
+      file,
+      target.client.clientId,
+      transferMode.value,
+      () => undefined,
+    )
+    const channel = result.channel === 'lan' ? '局域网直传' : 'Center 中转'
+    showNotice(
+      `已通过${channel}发送 ${file.name}` +
+        (result.path === undefined ? '' : `，保存到 ${result.path}`),
+    )
   } catch (error) {
     showNotice(`发送文件失败：${error instanceof Error ? error.message : String(error)}`)
   } finally {
@@ -185,17 +195,18 @@ async function onFilePicked(event: Event): Promise<void> {
           </div>
         </div>
         <span class="grow" />
+        <TransferModePicker v-if="canSendFile" field="console.transfer-mode" compact />
         <button
           v-if="canSendFile"
           type="button"
           class="head-btn"
           data-action="console.send-file"
           :disabled="sendingFile"
-          title="选择本机文件并发送到该客户端（保存到它的下载目录）"
+          title="按所选方式发送本机文件到该客户端（保存到它的下载目录）"
           @click="pickFile"
         >
           <Paperclip :size="13" :stroke-width="1.8" aria-hidden="true" />
-          发送文件
+          {{ sendingFile ? '发送中…' : '发送文件' }}
         </button>
         <input
           ref="fileInput"
@@ -568,6 +579,24 @@ async function onFilePicked(event: Event): Promise<void> {
 }
 
 @media (max-width: 720px) {
+  /*
+   * 窄屏刊头换行：中转 / 局域网两档 + 发送文件是一排固定宽度的动作，
+   * 挤在刊头同一行会把设备名压成 "AURORA / CON…"（2026-12 实测）。
+   * 给刊头一个 160px 的 flex-basis，动作行整体落到下一行；模式仍可切换。
+   */
+  .main-head {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .masthead {
+    flex: 1 1 160px;
+  }
+
+  .grow {
+    display: none;
+  }
+
   .console {
     grid-template-columns: minmax(0, 1fr);
     /* 两行：主区吃掉剩余高度、底部标签栏按内容高（不写这一行，grid 的默认 stretch 会把

@@ -386,6 +386,11 @@ export class StubClient {
     this.sessionCount = 2
     /** sessionId → CenterSessionHistoryMessage[]（缺省 = 空历史） */
     this.history = new Map()
+    /**
+     * 局域网直传的默认报价（docs/12 §1）：空数组 = 无可用私网地址，
+     * 用来钉住「lan 模式失败不回落中转」；需要成功路径的场景可改这里。
+     */
+    this.lanOffer = { urls: [], token: 'stub-lan-ticket' }
     this.welcome = null
     this.welcomeWaiters = []
   }
@@ -535,6 +540,9 @@ export class StubClient {
       // 「已保存到客户端：<路径>」—— 桩机如实模拟，否则那条提示永远测不到。
       case 'file.send':
         return { path: `D:\\Downloads\\${cmd.name ?? 'file'}` }
+      // 局域网直传协商（docs/12 §1）：默认没有私网地址 → 网页端必须报原因且不回落。
+      case 'file.prepare':
+        return this.lanOffer
       /*
        * 插件侧栏面板（docs/12 §6.5）。回执形状 = 真实客户端 `readPluginPanelData` 的输出：
        * - 声明式面板：`{ schema, toast? }`；

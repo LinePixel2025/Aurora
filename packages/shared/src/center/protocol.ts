@@ -32,6 +32,68 @@ export const CENTER_INPUT_ATTACHMENT_LIMIT = 5
  */
 export const CENTER_INPUT_IMAGE_MAX_BYTES = 8 * 1024 * 1024
 
+// ── 文件互传（Center 中转 / 局域网直传，docs/12 §1 / §15.8）──
+/**
+ * Center 中转的单文件上限（普通用户 500 MB / 管理员 1 GB）。
+ *
+ * 服务器在 /api/uploads、/api/ingest/files、/api/transfer/* 按同一口径判定；
+ * 网页端用 centerRelayMaxBytes 预检并展示额度。局域网直传不限大小
+ * （CENTER_TRANSFER_LAN_MAX_BYTES = null）。
+ */
+export const CENTER_TRANSFER_RELAY_MAX_BYTES = 500 * 1024 * 1024
+export const CENTER_TRANSFER_RELAY_ADMIN_MAX_BYTES = 1024 * 1024 * 1024
+export const CENTER_TRANSFER_LAN_MAX_BYTES = null
+
+/** 文件互传的两种强制模式：Center 中转 / 局域网直传（选定后不自动回落） */
+export type CenterFileTransferMode = 'relay' | 'lan'
+
+/** 按账号角色取中转上限（admin = 1 GB，其余 = 500 MB） */
+export function centerRelayMaxBytes(role: 'admin' | 'user'): number {
+  return role === 'admin' ? CENTER_TRANSFER_RELAY_ADMIN_MAX_BYTES : CENTER_TRANSFER_RELAY_MAX_BYTES
+}
+
+/** GET /api/transfer/limits 的回包（docs/12 §15.8） */
+export interface CenterTransferLimits {
+  role: 'admin' | 'user'
+  /** 当前会话的中转上限（字节） */
+  relayMaxBytes: number
+  /** 局域网不限大小，恒为 null */
+  lanMaxBytes: null
+}
+
+/** POST /api/transfer/prepare 的请求体 */
+export interface CenterTransferPrepareRequest {
+  clientId: string
+  name: string
+  size: number
+  mode: CenterFileTransferMode
+  /**
+   * 局域网模式必填：http(s) origin，必须与直传时的 Origin 请求头逐字一致。
+   * 缺省取请求的 Origin 头。
+   */
+  origin?: string
+}
+
+/** POST /api/transfer/prepare 的回包：中转返回限额与上传地址，局域网返回直传凭据 */
+export type CenterTransferPrepareResult =
+  | { mode: 'relay'; maxBytes: number; uploadUrl: string }
+  | { mode: 'lan'; urls: string[]; token: string; maxBytes: null }
+
+/** POST /api/transfer/upload 的回包（与旧 /api/uploads 同形，另带模式与限额） */
+export interface CenterTransferUploadResult {
+  fileId: string
+  name: string
+  size: number
+  mode: 'relay'
+  maxBytes: number
+}
+
+/** POST /api/transfer/send 的回包：path 是客户端落盘绝对路径（可能有） */
+export interface CenterTransferSendResult {
+  ok: true
+  path?: string
+}
+
 // ── 插件面板中继上限（本轮，docs/12 §6.5）──
 /** `plugin.panelData` 的 params / values 序列化上限（与插件页面 RPC 的 256 KB 同口径） */
 export const CENTER_PLUGIN_CALL_MAX_BYTES = 256 * 1024

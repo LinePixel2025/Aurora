@@ -3725,6 +3725,8 @@ export const SCENARIOS = [
         (button) => button.disabled,
       )
       await ctx.page.select('[data-field="files.target-client"]', ctx.stub.clientId)
+      // 强制中转：即使上一次场景把偏好留成局域网，这里也显式切回 relay。
+      await ctx.page.click('[data-action="transfer-mode.relay"]')
       const since = ctx.stub.mark()
       await ctx.page.evaluate(() => {
         const input = document.querySelector('input[type="file"]')
@@ -3735,7 +3737,8 @@ export const SCENARIOS = [
         input.files = selection.files
         input.dispatchEvent(new Event('change', { bubbles: true }))
       })
-      const prepared = await ctx.stub.waitForCommand('file.prepare', { since, timeout: 8000 })
+      // 强制中转：不发起局域网协商（file.prepare 必须为 0 条）
+      const preparedCount = ctx.stub.commandsSince(since, 'file.prepare').length
       const sent = await ctx.stub.waitForCommand('file.send', { since, timeout: 8000 })
       const completed = await ctx.page
         .waitForFunction(
@@ -3750,15 +3753,69 @@ export const SCENARIOS = [
           item.textContent.includes('网页发送.txt'),
         ),
       )
+      const forcedRelay = await ctx.page.evaluate(
+        () =>
+          document
+            .querySelector('[data-action="transfer-mode.relay"]')
+            ?.getAttribute('aria-pressed') === 'true',
+      )
       return verdict(
         {
           disabledBefore,
-          prepared: prepared !== null,
+          forcedRelay,
+          noLanPrepare: preparedCount === 0,
           sent: sent?.name === '网页发送.txt',
           completed,
           row,
         },
-        { prepared, sent },
+        { preparedCount, sent, forcedRelay },
+      )
+    },
+  },
+
+  // ── 36b. 局域网模式失败：必须给出原因，且绝不回落中转（docs/12 §1） ──
+  {
+    name: 'files-transfer-lan-failure',
+    async run(ctx) {
+      await fresh(ctx)
+      await ctx.page.evaluate(() => {
+        window.location.hash = '#/files'
+      })
+      await ctx.page.waitForSelector('[data-action="files.upload"]', { timeout: TIMEOUT })
+      await ctx.page.select('[data-field="files.target-client"]', ctx.stub.clientId)
+      await ctx.page.click('[data-action="transfer-mode.lan"]')
+      const since = ctx.stub.mark()
+      await ctx.page.evaluate(() => {
+        const input = document.querySelector('input[type="file"]')
+        const selection = new DataTransfer()
+        selection.items.add(new File(['lan fixture'], '局域网失败.txt', { type: 'text/plain' }))
+        input.files = selection.files
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      const prepared = await ctx.stub.waitForCommand('file.prepare', { since, timeout: 8000 })
+      const reasonShown = await ctx.page
+        .waitForFunction(
+          () => (document.body.textContent ?? '').includes('没有可用的私网 IPv4 地址'),
+          { timeout: TIMEOUT },
+        )
+        .then(() => true)
+        .catch(() => false)
+      const reading = await ctx.page.evaluate(() => ({
+        forcedLan:
+          document
+            .querySelector('[data-action="transfer-mode.lan"]')
+            ?.getAttribute('aria-pressed') === 'true',
+        relayNotice: (document.body.textContent ?? '').includes('已通过Center 中转'),
+      }))
+      return verdict(
+        {
+          prepared: prepared !== null,
+          reasonShown,
+          forcedLan: reading.forcedLan,
+          noRelayCommand: ctx.stub.commandsSince(since, 'file.send').length === 0,
+          noRelayNotice: !reading.relayNotice,
+        },
+        { prepared, reading },
       )
     },
   },

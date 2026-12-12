@@ -20,7 +20,7 @@ type CenterSettingsPatch = SettingsPatch & { center: Partial<CenterSettings> }
 
 /** 单文件上限的夹取范围，与 `CenterSchema.maxFileMb` 的 min/max 一致 */
 const MIN_MAX_FILE_MB = 1
-const MAX_MAX_FILE_MB = 512
+const MAX_MAX_FILE_MB = 1024
 
 const settingsStore = useSettingsStore()
 
@@ -35,7 +35,7 @@ const saving = ref(false)
 const allowRemoteSession = ref(true)
 const allowRemoteConfig = ref(true)
 const allowFileTransfer = ref(true)
-const maxFileMb = ref(64)
+const maxFileMb = ref(1024)
 
 function hydrate(): void {
   const center = settingsStore.settings?.center
@@ -48,7 +48,7 @@ function hydrate(): void {
 
 watch(() => settingsStore.settings, hydrate, { immediate: true })
 
-/** `maxFileMb` 夹到 1 ～ 512（Schema 的同名约束）；非有限数回落当前值，免得一次手滑让整次保存被 Zod 打回 */
+/** `maxFileMb` 夹到 1 ～ 1024（Schema 的同名约束）；非有限数回落当前值，免得一次手滑让整次保存被 Zod 打回 */
 function clampMaxFileMb(): number {
   const raw = Number(maxFileMb.value)
   if (!Number.isFinite(raw)) return maxFileMb.value
@@ -157,14 +157,14 @@ function tookEffect(sent: Partial<CenterSettings>): boolean {
         <SettingField
           data-field="center.maxFileMb"
           label="单文件上限"
-          hint="单个上传文件的体积上限，1 ～ 512 MB；超出上限的文件不上传"
+          hint="本机发出的单文件上限；中转另按账号限额，局域网不限"
         >
           <input
             v-model.number="maxFileMb"
             class="input"
             type="number"
             min="1"
-            max="512"
+            max="1024"
             step="1"
           />
         </SettingField>

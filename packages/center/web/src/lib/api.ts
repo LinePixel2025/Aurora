@@ -15,6 +15,11 @@ import type {
   CenterUsageResponse,
   ClientInfo,
   FileEntryInfo,
+  CenterTransferLimits,
+  CenterTransferPrepareRequest,
+  CenterTransferPrepareResult,
+  CenterTransferSendResult,
+  CenterTransferUploadResult,
 } from '@aurora/shared'
 
 export interface Me {
@@ -82,6 +87,19 @@ export function fileUrl(fileId: string): string {
   return `/api/files/${encodeURIComponent(fileId)}?token=${encodeURIComponent(getToken() ?? '')}`
 }
 
+/** 读错误体：优先 message（人话），其次 error（错误码），最后 HTTP 状态码 */
+async function readErrorMessage(response: Response): Promise<string> {
+  const fallback = `HTTP ${response.status}`
+  try {
+    const data = (await response.json()) as { error?: unknown; message?: unknown }
+    if (typeof data.message === 'string' && data.message !== '') return data.message
+    if (typeof data.error === 'string' && data.error !== '') return data.error
+    return fallback
+  } catch {
+    return fallback
+  }
+}
+
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const headers: Record<string, string> = {}
   const token = getToken()
@@ -92,17 +110,57 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  if (!response.ok) {
-    let message = `HTTP ${response.status}`
-    try {
-      const data = (await response.json()) as { error?: string }
-      if (data.error) message = data.error
-    } catch {
-      // 错误体不是 JSON：保留状态码信息
-    }
-    throw new ApiError(message, response.status)
-  }
+  if (!response.ok) throw new ApiError(await readErrorMessage(response), response.status)
   return (await response.json()) as T
+}
+
+/**
+ * 原始字节上传（XHR）：浏览器 fetch 拿不到上传进度，中转 500 MB / 1 GB 必须有百分比。
+ * 错误体与 request 同口径：优先 message，其次 error。
+ */
+function uploadBinary<T>(
+  url: string,
+  file: File,
+  headers: Record<string, string>,
+  onProgress?: (percent: number) => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', url)
+    // 1 GB 在慢速上行可能要一两个小时；总超时与服务器侧的 2 小时兜底对齐。
+    xhr.timeout = 2 * 60 * 60_000
+    for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value)
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress?.(Math.round((event.loaded / event.total) * 100))
+      }
+    }
+    const fail = (message: string): void => reject(new ApiError(message, xhr.status || 0))
+    xhr.onerror = () => fail('上传中断，请检查网络后重试')
+    xhr.ontimeout = () => fail('上传超时，请重试')
+    xhr.onabort = () => fail('上传已取消')
+    xhr.onload = () => {
+      let data: { error?: unknown; message?: unknown } & T
+      try {
+        data = JSON.parse(xhr.responseText) as typeof data
+      } catch {
+        fail('HTTP ' + xhr.status)
+        return
+      }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        const message =
+          typeof data.message === 'string' && data.message !== ''
+            ? data.message
+            : typeof data.error === 'string' && data.error !== ''
+              ? data.error
+              : 'HTTP ' + xhr.status
+        fail(message)
+        return
+      }
+      resolve(data)
+    }
+    xhr.send(file)
+  })
 }
 
 export type CenterPluginEntry = PluginMarketEntry
@@ -158,31 +216,72 @@ export const api = {
    * 二进制体不带 JSON 头，文件名走 `X-File-Name`（与客户端上传同款编码）。
    * 上传成功后由 `commands.sendFile` 推给客户端落盘。
    */
-  async uploadFile(
+  uploadFile(
     file: File,
     clientId: string,
   ): Promise<{ fileId: string; name: string; size: number }> {
     const token = getToken()
-    const response = await fetch(`/api/uploads?clientId=${encodeURIComponent(clientId)}`, {
-      method: 'POST',
-      headers: {
+    return uploadBinary(`/api/uploads?clientId=${encodeURIComponent(clientId)}`, file, {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'X-File-Name': encodeURIComponent(file.name),
+      'Content-Type': 'application/octet-stream',
+    })
+  },
+  /** 当前账号的文件互传额度（docs/12 §15.8）：普通用户 500 MB / 管理员 1 GB */
+  transferLimits(): Promise<CenterTransferLimits> {
+    return request('/api/transfer/limits')
+  },
+  /** 传输准备：中转只预检限额，局域网转成客户端 file.prepare 拿直传凭据 */
+  transferPrepare(input: CenterTransferPrepareRequest): Promise<CenterTransferPrepareResult> {
+    return request('/api/transfer/prepare', 'POST', input)
+  },
+  /** 中转上传（流式原始字节；与旧 /api/uploads 同一条服务器链路） */
+  transferUpload(
+    file: File,
+    clientId: string,
+    onProgress?: (percent: number) => void,
+  ): Promise<CenterTransferUploadResult> {
+    const token = getToken()
+    return uploadBinary(
+      `/api/transfer/upload?clientId=${encodeURIComponent(clientId)}`,
+      file,
+      {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         'X-File-Name': encodeURIComponent(file.name),
         'Content-Type': 'application/octet-stream',
       },
-      body: file,
-    })
-    if (!response.ok) {
-      let message = `HTTP ${response.status}`
-      try {
-        const data = (await response.json()) as { error?: string }
-        if (data.error) message = data.error
-      } catch {
-        // 错误体不是 JSON：保留状态码信息
+      onProgress,
+    )
+  },
+  /** 下发 file.send 并等客户端落盘回执（最长 30.5 分钟，与 WS 同口径） */
+  async transferSend(clientId: string, fileId: string): Promise<CenterTransferSendResult> {
+    const token = getToken()
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 30 * 60_000 + 30_000)
+    try {
+      const response = await fetch('/api/transfer/send', {
+        method: 'POST',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ clientId, fileId }),
+        signal: controller.signal,
+      })
+      if (!response.ok) throw new ApiError(await readErrorMessage(response), response.status)
+      return (await response.json()) as CenterTransferSendResult
+    } catch (error) {
+      if (error instanceof ApiError) throw error
+      if (controller.signal.aborted) {
+        throw new ApiError('等待客户端落盘回执超时（30 分钟）；文件可能未保存，请重试', 0)
       }
-      throw new ApiError(message, response.status)
+      throw new ApiError(
+        `文件下发失败：${error instanceof Error ? error.message : String(error)}`,
+        0,
+      )
+    } finally {
+      window.clearTimeout(timer)
     }
-    return (await response.json()) as { fileId: string; name: string; size: number }
   },
   deleteFile(fileId: string): Promise<{ ok: true }> {
     return request(`/api/files/${encodeURIComponent(fileId)}`, 'DELETE')

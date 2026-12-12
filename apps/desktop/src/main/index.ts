@@ -55,6 +55,7 @@ import {
   CENTER_INPUT_IMAGE_MAX_BYTES,
   CENTER_OFFICIAL_PROVIDER_IDS,
   CENTER_SESSION_PREFIX,
+  CENTER_TRANSFER_RELAY_ADMIN_MAX_BYTES,
   IPC,
   SettingsSchema,
   SettingsStore,
@@ -2785,7 +2786,9 @@ async function bootstrap(): Promise<void> {
   centerConnector = new CenterConnector({
     lanTransfer: new LanTransfer({
       enabled: () => settings!.get().center.enabled && settings!.get().center.allowFileTransfer,
-      maxBytes: () => settings!.get().center.maxFileMb * 1024 * 1024,
+      // 局域网直传不限大小（docs/12 §1）：不再受 center.maxFileMb 约束；接收端仍按
+      // 声明大小与实际字节数严格校验，避免半截 / 超声明写入。
+      maxBytes: () => Number.MAX_SAFE_INTEGER,
       targetDir: app.getPath('downloads'),
       // 局域网可能几十毫秒就传完：完成通知稍后弹，先让进度卡至少亮 0.7s 展示 100%
       received: (name, path, size) => {
@@ -2886,11 +2889,13 @@ async function bootstrap(): Promise<void> {
     // 网页端对提问卡的作答（docs/12 §5，v0.3.3）走 AskUserService.resolve 结算；
     // 未知 / 已结算 requestId 幂等返回 false（本地卡与网页卡先到先得，settled=false 也算 ok）。
     resolveAsk: (input) => askUserService?.resolve(input) ?? false,
-    // 服务器下发的文件落地（docs/12 §5，本轮 `file.send`）：拉回本机下载目录并通知用户。
-    // 目标目录用系统「下载」目录（用户最熟悉的位置）；大小上限复用 `center.maxFileMb`。
+    // 服务器下发的文件落地（docs/12 §5，`file.send`）：拉回本机下载目录并通知用户。
+    // 目标目录用系统「下载」目录；中转额度由 Center 按账号角色判定（普通 500 MB /
+    // 管理员 1 GB），本机只保留 1 GB 的读流兜底，不再用 `center.maxFileMb` 二次卡额度
+    //（否则本机设置 64 MB 会把管理员的中转文件也挡在门外）。
     fileReceiver: {
       receive: async (input) => {
-        const maxBytes = Math.max(1, settings!.get().center.maxFileMb) * 1024 * 1024
+        const maxBytes = CENTER_TRANSFER_RELAY_ADMIN_MAX_BYTES
         const progressId = bannerService?.startProgress(
           {
             title: '正在接收文件',

@@ -7,8 +7,11 @@ v0.3.3：§4/§5 追加 `ask.request` / `ask.resolve`（提问中转）、§6.1 
 页面型面板参数直传与断流修复（0.5.2）、插件临时对话框清单校验 `ui.dialogs`（0.5.3）；
 2026-11-15：鸿蒙遥控台接入（§15：持久会话与令牌轮换、推送登记 / 偏好 / AGC 通道、
 待办快照、`web.hello` 连接标识、REST 快捷批复、管理端会话与推送配置）。
-2026-12：Web 控制台全站改为编辑杂志风（§10），官方 TTS 对齐客户端三协议（§12）。
-当前 Center 服务器为 **0.8.0**，新增网页文件发送与局域网直传协商。）
+2026-12：Web 控制台全站改为编辑杂志风（§10），官方 TTS 对齐客户端三协议（§12）；
+文件互传改为**强制双模式**（Center 中转 / 局域网直传，不再自动回落），并开放
+文件传输 REST API（§15.8，供鸿蒙 App 适配）：中转按账号角色限额（普通用户 500 MB、
+管理员 1 GB），局域网直传不限大小。
+当前 Center 服务器为 **0.9.0**。）
 
 Aurora Center 是与 Aurora 桌面客户端配套的**独立服务器 + Web 控制台**：
 
@@ -26,19 +29,24 @@ Aurora Center 是与 Aurora 桌面客户端配套的**独立服务器 + Web 控�
 
 ### 网页向客户端发送文件
 
-文件页选择在线设备后可选择本机文件发送。网页通过已鉴权的 `file.prepare`
-命令申请短期局域网投递凭据，客户端返回私网 IPv4 地址、随机端口与随机令牌。
-网页并行探测这些地址，实际可达即使用局域网直传。探测失败（跨网段、隔离、
-防火墙、浏览器混合内容或本地网络权限限制）自动通过现有 Center 上传与 `file.send`
-链路中转。界面显示当前通道和进度，成功以客户端落盘回执为准；客户端接收时
-同样显示不受普通提醒时长约束的流光进度卡（局域网直传 / Center 中转两种方式）。
+文件页/控制台选择在线设备后可选择本机文件发送，并先选定传输方式
+「Aurora Center 中转」或「局域网直传」。**选定即强制**，不再自动回落：
+中转走 `POST /api/transfer/prepare`（`mode: 'relay'`，先按账号角色预检限额）→
+`POST /api/transfer/upload` 上传到 Center → `POST /api/transfer/send` 下发 `file.send`
+并等客户端落盘回执；局域网走 `POST /api/transfer/prepare`（`mode: 'lan'`）→ 服务器
+转成客户端 `file.prepare`，拿到私网 IPv4、随机端口与一次性令牌 → 网页并行探测这些
+地址 → 命中即直传。任一模式失败都直接给出原因（客户端不支持 / 未允许 / 无可达私网
+地址 / 探测失败 / 上传未确认 / 超限），由用户自行切换模式重试。
 
-直传服务按需启动，复用 `center.allowFileTransfer` 与 `center.maxFileMb`，
-只接受由 Center 已授权命令签发的短期令牌，并绑定文件名、大小与网页 Origin。
-令牌五分钟有效，只允许一次写入，最多保留 20 个待投递请求。传输先写随机临时文件，
-校验字节数后以排他创建方式落到系统下载目录，同名自动改名。关闭 Center、
-连接断开或凭据变化即撤销直传服务与在途请求。直传写入开始后失败需用户重试，
-避免回执丢失时自动中转产生重复文件。旧客户端不支持 `file.prepare` 时自动中转。
+直传服务按需启动，复用 `center.allowFileTransfer`；**局域网直传不受
+`center.maxFileMb` 限制**（不限文件大小，仍校验声明大小、实际字节数、文件名与 Origin）。
+Center 中转按登录账号的角色限额：**普通用户 500 MB、管理员 1 GB**（`GET /api/transfer/limits`
+可查）；同一套接口也供鸿蒙 App 使用（§15.8）。只接受由 Center 已授权命令 / 接口签发的
+短期令牌，并绑定文件名、大小与网页 Origin。令牌五分钟有效，只允许一次写入，最多保留
+20 个待投递请求。传输先写随机临时文件，校验字节数后以排他创建方式落到系统下载目录，
+同名自动改名。关闭 Center、连接断开或凭据变化即撤销直传服务与在途请求。直传写入开始
+后失败需用户重试，不自动中转产生重复文件。旧客户端不支持 `file.prepare` 时，局域网
+模式明确报 `E_UNSUPPORTED`，不回落中转。
 
 
 ```
@@ -207,7 +215,11 @@ REST：`POST /api/auth/login`、`POST /api/auth/register`（§3）、`POST /api/
 客户端用 `{ username, password, clientId }` 换客户端令牌）、**设备授权三端点**（§4.3，`start` / `poll`
 无需登录，`authorize` 需网页会话）、`GET /api/me`、`GET /api/clients`（按角色过滤）、
 `GET /api/files`（文件清单，属主过滤）、`GET /api/files/:fileId`（**网页会话**鉴权下载）、
-`POST /api/uploads`（**本轮**：网页上传给指定客户端，`?clientId=` 目标；网页会话鉴权）、
+`POST /api/uploads`（旧入口：网页上传给指定客户端，`?clientId=` 目标；网页会话鉴权；
+语义同 `POST /api/transfer/upload`，保留兼容）、
+`GET /api/transfer/limits`、`POST /api/transfer/prepare`、`POST /api/transfer/upload`、
+`POST /api/transfer/send`、`GET /api/transfer/download/:fileId`（§15.8，文件互传 REST API，
+网页与鸿蒙共用）、
 `DELETE /api/files/:fileId`（属主或管理员删除）、管理员 `POST /api/users`、`GET /api/admin/clients`、
 `DELETE /api/users/:id`、`DELETE /api/admin/clients/:id`（吊销客户端）。
 另有公开只读 `GET /api/updates/current`：返回当前 `CenterReleaseInfo`（未发布时
@@ -331,22 +343,27 @@ GET /api/client/device/info?code=<userCode>                      （无需登录
    历史回放（第 7 步）时作为 `kind: 'ask'` 的条目回到网页端，渲染成**只读的已结算卡**
    —— 刷新页面 / 换设备后「刚才问了什么、答了什么」仍然可见；
 5. 「发送文件」：用户在远程会话里让 Agent 发文件 → Agent 调 `center_send_file`
-   （§8）→ 客户端 HTTP `POST /api/ingest/files`（客户端令牌鉴权，尺寸受
-   `center.maxFileMb` 限制）→ 服务器落盘并 `file.received` 通知 → 网页端出现
+   （§8）→ 客户端 HTTP `POST /api/ingest/files`（客户端令牌鉴权，尺寸上限 =
+   min(`center.maxFileMb`（1–1024）, Center 账号中转限额：普通 500 MB / 管理员 1 GB)）→
+   服务器落盘并 `file.received` 通知 → 网页端出现
    下载卡（`GET /api/files/:fileId`，属主或管理员可下载）。**所有上传文件 24h 后自动删除**
    （索引带 `expiresAt`，启动 + 每 15 分钟清理一轮）；`#/files` 文件管理页可查看 / 下载 /
    手动删除（§10）。`center_send_file` **不逐次确认、直接发送**（v0.2.4：闸门在配置层
    —— `center.enabled` / `center.allowFileTransfer` / `center.maxFileMb`，见 §8 与
    docs/06 §11.2）；
-   **反方向「网页 → 客户端」（本轮）**：网页端在控制台对选中设备点「发送文件」
-   （或文件管理页对某条暂存文件点「发送到客户端」）→ `POST /api/uploads`（网页会话鉴权，
-   `?clientId=` 指目标）把文件存进同一个 `FileStore`（`source: 'web'` 标记来源）→
-   WS `file.send` → 服务器查索引补齐 name/size 后下发 `cmd` → 客户端校验
-   `center.allowFileTransfer`，再用**自身令牌**走 `GET /api/client/files/:fileId` 流式拉回，
-   落盘到本机下载目录（重名追加 ` (1)`，超 `center.maxFileMb` 拒绝）；客户端显示不受普通提醒时长约束的
-   流光进度卡，包含进度、实时速度与 Center 中转方式，允许用户手动关闭，
-   回执带 `{ path }`。该命令的待回执超时**放宽到 10 分钟**（大文件远超 15s，
-   否则服务器会先超时把成功下载报成 `E_CLIENT_TIMEOUT`）；
+   **反方向「网页 → 客户端」（强制双模式）**：网页端在控制台对选中设备点「发送文件」
+   （或文件管理页对某条暂存文件点「发送到客户端」）→ 先选定中转 / 局域网（§1）→
+   中转：`POST /api/transfer/upload`（网页会话鉴权，`?clientId=` 指目标）把文件存进同一个
+   `FileStore`（`source: 'web'` 标记来源）→ `POST /api/transfer/send` 下发 WS `file.send`
+   → 服务器查索引补齐 name/size → 客户端校验 `center.allowFileTransfer`，再用**自身令牌**
+   走 `GET /api/client/files/:fileId` 流式拉回，落盘到本机下载目录（重名追加 ` (1)`；
+   中转接收上限固定 1 GB，实际额度由 Center 按账号角色判定）；局域网：
+   `POST /api/transfer/prepare`（`mode: 'lan'`）→ `file.prepare` 凭据 → 直传，**不限文件大小**。
+   客户端显示不受普通提醒时长约束的流光进度卡，包含进度、实时速度与传输方式
+   （局域网直传 / Center 中转），允许用户手动关闭，回执带 `{ path }`。
+   `file.send` 的待回执超时**放宽到 30 分钟**（1 GB 大文件在慢网下也远超 10 分钟，否则服务器会先超时
+   把成功下载报成 `E_CLIENT_TIMEOUT`）；**旧入口**：`POST /api/uploads` + WS `file.send`
+   仍保留兼容，语义与 `POST /api/transfer/upload` + `POST /api/transfer/send` 相同。
    **网页图片随消息上行（2026-10-18）**：网页端 composer 粘贴图片 → `POST /api/uploads`
    存进同一个 `FileStore`（`source: 'web'`）→ 发送时 `session.input` 额外带
    `attachments: [fileId…]` → 服务器按 `fileLookup` 校验（最多
@@ -652,17 +669,19 @@ Electron 任何操作）：
 | 工具 | 入参 | sensitivity | 门控 |
 |---|---|---|---|
 | `center_status` | 无 | 无（只读） | `center.enabled` 且 `serverUrl` 非空才注册（未配置不注册，与 STT/TTS 同口径） |
-| `center_send_file` | `path`（绝对路径）, `note?` | `'safe'`（v0.2.4 起直接发送，不逐次确认；闸门是 `center.enabled` / `allowFileTransfer` / `maxFileMb` 三层配置开关，均只读前缀 AI 改不动） | 同上 + `center.allowFileTransfer` |
+| `center_send_file` | `path`（绝对路径）, `note?` | `'safe'`（v0.2.4 起直接发送，不逐次确认；闸门是 `center.enabled` / `allowFileTransfer` / `maxFileMb` 三层配置开关，均只读前缀 AI 改不动；服务器再按账号角色限额：普通 500 MB / 管理员 1 GB） | 同上 + `center.allowFileTransfer` |
 
 - `center_status`：返回连接状态 / 服务器地址 / 本客户端在 Center 的展示名，供模型
   回答"你连着 Center 吗"。
-- `center_send_file`：校验路径存在、大小 ≤ `center.maxFileMb`，经端口上传；返回
+- `center_send_file`：校验路径存在、大小 ≤ min(`center.maxFileMb`, 账号中转限额)
+  （普通用户 500 MB / 管理员 1 GB；服务器另有同口径 413 兜底），经端口上传；返回
   `{ fileId, name, size, url }`。上传走 `CenterPort.sendFile`（主进程实现：
   `POST /api/ingest/files`），**不经 shell、不经代理配置**（v1 明确不支持代理）。
   **不逐次确认、直接发送（v0.2.4）**：v0.2.3 的外发类特例（`ALWAYS_CONFIRM_TOOLS`）已删除，
   工具 `sensitivity: 'safe'`，确认链路（含推 Center 网页端）不再经过它 —— 安全闸门是
   `center.enabled` / `center.allowFileTransfer` / `center.maxFileMb` 三层配置开关
-  （均只读前缀，AI 改不动），口径见 docs/06 §11.2。
+  （均只读前缀，AI 改不动）；服务器再按账号角色限额（普通 500 MB / 管理员 1 GB），
+  口径见 docs/06 §11.2。
 - 注册位置与扩展工具七件套一致（`registerExtensionTools` 一侧），**不受
   `agent.tools.enabled` 门控**；文档口径见 docs/06 §11.6。
 
@@ -790,7 +809,7 @@ aurora-center version
   （子串过滤；特殊值 `failed` = 只重跑上次失败的）、`AURORA_CWEB_THEME=dark|light`、
   `AURORA_CWEB_VIEWPORT=mobile`、`AURORA_CWEB_KEEP=1`（保留子服务器与数据目录排障）、
   `AURORA_CWEB_BROWSER`（指定浏览器；找不到浏览器时**明确 SKIP 并退出 0**）。
-  覆盖 57 个场景定义 → **112 条断言**（55 个按暗/浅两档各跑一遍，`theme-dark` / `theme-light`
+  覆盖 58 个场景定义 → **114 条断言**（56 个按暗/浅两档各跑一遍，`theme-dark` / `theme-light`
   两个固定档各一条）：官网首页（下载信息、真实控制台预览、无重型分包） /
   登录 / 设备授权 / 空态控制台 / 设备能力位芯片 /
   语音门控两态 / 建会话 / 用户气泡 / 流式光标 / Markdown 代码块与外链（含复制按钮回执）/
@@ -799,8 +818,11 @@ aurora-center version
   任务清单卡 / 历史回放 / 确认卡（会话内 + 批复命令）/ 提问卡（选项 / 自由文本 / 作答命令 /
   过期）/ **提问卡进会话流 + 客户端结算后切成只读**（`ask-in-stream`，本轮）/
   文件条与文件页 / **文件页「发送到客户端」发出 `file.send`**（本轮）/
-  **网页选择文件发送**：`file.prepare` → 探测失败回落 `file.send`，状态行显示通道与进度
-  （`files-upload-from-browser`，另有一条移动端视口版 `files-upload-mobile`）/ 自动化 /
+  **网页选择文件发送（强制双模式）**：先选中转 / 局域网 → 中转 `POST /api/transfer/upload`
+  → `POST /api/transfer/send`；局域网 `POST /api/transfer/prepare`（`mode: 'lan'`）→
+  探测直传；失配不回落、直接显示原因，状态行显示通道与进度
+  （`files-upload-from-browser` 固定走中转，另有一条移动端视口版 `files-upload-mobile`；
+  `files-transfer-lan-failure` 钉住局域网失败必须报原因且不回落）/ 自动化 /
   管理员 / **官方模型配置卡**（`official-models`，v0.4.7：字段说明、拉取合并不替换、
   全开全关、行内空 / 重复 ID 校验、保存前拦截、能力页签状态与脏点） /
   **官方 TTS 三协议与语气指令 / 合成语言**（`official-tts`：语言列随协议显隐、
@@ -852,10 +874,12 @@ aurora-center version
   刷新为显式按钮 + 操作后重拉（桌面端的 `automation:changed` 推送不经 Center WS，
   网页端不做实时订阅）。
 - 文件管理页：全部上传文件的表格（名称 / 来源客户端 / 大小 / 备注 / 上传与过期时间 /
-  **来源**：客户端发送 or 网页上传，本轮），行内下载与删除，过期前 < 24h 显示倒计时。
-  **本轮新增「发送到客户端」**：行内选一台设备，把该暂存文件推给客户端落盘（§5 第 5 步）；
-  控制台对选中设备也有「发送文件」（先上传再推送），按 `ClientStatus.center.allowFileTransfer`
-  门控渲染（不具备能力就不渲染按钮，与语音门控同口径）。
+  **来源**：客户端发送 or 网页上传），行内下载与删除，过期前 < 24h 显示倒计时。
+  **「发送到客户端」**：行内选一台设备，把该暂存文件推给客户端落盘（§5 第 5 步；暂存文件
+  已在 Center，固定走中转）。控制台的「发送文件」与文件页的「选择文件发送」共用两档选择器：
+  文件页投递栏 `files.transfer-mode`、控制台头部 `console.transfer-mode`；中转显示账号额度
+  （普通 500 MB / 管理员 1 GB），局域网显示「不限大小」；按
+  `ClientStatus.center.allowFileTransfer` 门控渲染（不具备能力就不渲染按钮，与语音门控同口径）。
 - **语音（v0.3.2，§6.4）**：composer 麦克风按钮（按 `ClientStatus.voice.stt` 门控，
   未配置连按钮都不渲染）录音 → `stt.transcribe` 中转识别 → 文本填入输入框；
   助手消息行内「朗读」按钮（按 `voice.tts` 门控）→ `tts.synthesize` 中转合成 → blob 播放。
@@ -1191,3 +1215,52 @@ PUT /api/admin/push （管理员）{ enabled?, projectId?, keyId?, subAccount?, 
 - REST 快捷批复不绕过任何闸门；`center.allow*` 客户端本地闸门照常生效。
 - 公网部署必须 TLS（App 发布包按应用市场审核口径强制 HTTPS；内网明文直连只进调试包）。
 - 鸿蒙 NEXT 推送数据处理地固定为中国（华为官方口径），海外用户需知情。
+
+### 15.8 文件传输 REST API（0.9.0）
+
+App 与网页共用同一套文件互传接口（§1 / §5），认证为**网页会话**（`Authorization: Bearer`，
+持久会话亦可）。接口只做文件传输的「协商 / 上传 / 下发 / 下载」，不缓存内容；授权、限额、
+离线判定与 WS 命令同源（`hub.runRestCommand` 复用 `handleWebMessage` 管道）。
+
+```
+GET /api/transfer/limits                  （网页会话）
+  → { role: 'user'|'admin', relayMaxBytes: 524288000 | 1073741824, lanMaxBytes: null }
+
+POST /api/transfer/prepare                （网页会话）
+  { clientId, name, size, mode: 'relay'|'lan', origin? }
+  → relay: { mode: 'relay', maxBytes, uploadUrl: '/api/transfer/upload?clientId=…' }
+  → lan:   { mode: 'lan', urls: ['http://10.x.x.x:port/receive', …], token, maxBytes: null }
+  错误：404 E_CLIENT_NOT_FOUND / 403 E_FORBIDDEN / 503 E_CLIENT_OFFLINE /
+        409 E_REMOTE_DISABLED / 501 E_UNSUPPORTED / 413 E_TOO_LARGE（带 message 与 limitBytes）
+  · mode=lan 时 origin 必填（http(s) origin，缺省取请求 Origin 头）；它必须与直传时的
+    `Origin` 请求头**逐字一致**，客户端 LanTransfer 按它做 CORS 绑定。
+  · mode=relay 时只预检连接与大小，不产生任何文件。
+
+POST /api/transfer/upload?clientId=        （网页会话）
+  Header: X-File-Name（URI 编码）、Content-Type: application/octet-stream；Body 为原始字节
+  → { fileId, name, size, mode: 'relay', maxBytes }
+  错误：413 E_TOO_LARGE（message 说明普通 500 MB / 管理员 1 GB）/ 404 / 403 / 500
+  · 与旧 POST /api/uploads 同语义、同 FileStore（source='web'），仅限额按账号角色判定。
+
+POST /api/transfer/send                    （网页会话）
+  { clientId, fileId }
+  → { ok: true, path? }                   等待客户端落盘回执（最长 30 分钟）
+  错误：403 / 404 E_NOT_FOUND / 409 E_REMOTE_DISABLED / 503 E_CLIENT_OFFLINE /
+        504 E_CLIENT_TIMEOUT / 502 E_INTERNAL
+
+GET /api/transfer/download/:fileId         （网页会话；可带 ?token= 供 <a> 直链）
+  → 文件流（Content-Disposition: attachment）；属主或管理员可下载（同 /api/files/:id）
+```
+
+- **局域网直传**：`prepare` 返回的 `urls` 是客户端临时监听地址（私网 IPv4，路径 `/receive`）。
+  App 先 `GET <url>?token=<token>`（带 `Origin`）确认 `ready: true`，再
+  `POST <url>?token=<token>` 以 `application/octet-stream` 发送原始字节；响应
+  `{ path, size }`。令牌 5 分钟有效、只允许一次写入，App 需在 prepare 后尽快开始。
+  `Origin` 必须与 prepare 的 `origin` **逐字一致**（客户端按它做 CORS 绑定）。
+- **强制模式**：接口不自动从 lan 回落 relay；调用方必须按用户选择重试。网页端只做同样的事。
+- **限额**：`relayMaxBytes` 为当前会话角色上限（普通 500 MB = 500 × 1024 × 1024，
+  管理员 1 GB = 1024 × 1024 × 1024）；局域网不限，`lanMaxBytes` 恒为 null。
+- **错误体**：统一 `{ error, message?, limitBytes?, role? }`，HTTP 状态按上表；回调
+  超时与 WS 命令同口径（`file.send` 30 分钟）。
+- 上传文件仍 24h 自动过期（§2.2）；`GET /api/files` 列表、`DELETE /api/files/:id` 与旧
+  接口继续可用，App 可直接复用。

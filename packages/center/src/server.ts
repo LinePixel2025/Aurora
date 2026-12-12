@@ -23,11 +23,16 @@ import type {
   Logger,
   ModeId,
 } from '@aurora/shared'
-import { CENTER_OFFICIAL_CAPABILITIES } from '@aurora/shared'
+import {
+  CENTER_OFFICIAL_CAPABILITIES,
+  CENTER_TRANSFER_LAN_MAX_BYTES,
+  CENTER_TRANSFER_RELAY_ADMIN_MAX_BYTES,
+  centerRelayMaxBytes,
+} from '@aurora/shared'
 import { AuthError, AuthStore, type UserRecord } from './auth.js'
 import { ClientRegistry } from './clients.js'
 import { DeviceAuthStore } from './device.js'
-import { FILE_PRUNE_INTERVAL_MS, FileStore, FileTooLargeError } from './files.js'
+import { FILE_PRUNE_INTERVAL_MS, FileStore, FileTooLargeError, formatFileLimit } from './files.js'
 import { Hub, type ClientConn, type WebConn } from './hub.js'
 import { ModelGateway } from './model-gateway.js'
 import { ModelServicesStore } from './model-services.js'
@@ -43,7 +48,10 @@ export interface CenterServerOptions {
   dataDir: string
   /** Web UI 构建产物目录（缺省不启用静态服务，测试用） */
   webDir?: string
-  /** 单个上传文件上限（字节，默认 512 MB；客户端配置另有更小的 `center.maxFileMb`） */
+  /**
+   * 服务器绝对单文件上限（字节，默认 1 GB）。实际额度按登录账号角色再收窄：
+   * 普通用户 500 MB、管理员 1 GB（docs/12 §1 / §15.8）。
+   */
   maxFileBytes?: number
   logger?: Logger
   /** 推送发送器注入（单测用假实现；缺省按 push-config.json 构造 AGC 发送器，docs/12 §15） */
@@ -224,9 +232,13 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
   const logger = options.logger
   const auth = new AuthStore({ dataDir: options.dataDir, logger })
   const clients = new ClientRegistry({ dataDir: options.dataDir, logger })
+  const absoluteMaxFileBytes = options.maxFileBytes ?? CENTER_TRANSFER_RELAY_ADMIN_MAX_BYTES
+  /** 当前账号的中转上限 = min(服务器绝对上限, 角色上限) */
+  const relayLimitFor = (role: UserRecord['role']): number =>
+    Math.min(absoluteMaxFileBytes, centerRelayMaxBytes(role))
   const files = new FileStore({
     dataDir: options.dataDir,
-    maxFileBytes: options.maxFileBytes ?? 512 * 1024 * 1024,
+    maxFileBytes: absoluteMaxFileBytes,
     logger,
   })
   const device = new DeviceAuthStore({ logger })
@@ -304,6 +316,9 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
       if (!res.headersSent) sendJson(res, 500, { error: 'E_INTERNAL' })
     })
   })
+  // 大文件中转（500 MB / 1 GB）与 file.send 回执都可能远超 Node 默认的 300s
+  // requestTimeout；放宽到 2 小时。慢头攻击仍由默认 60s 的 headersTimeout 兜住。
+  http.requestTimeout = 2 * 60 * 60 * 1000
   const clientWss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD })
   const webWss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD })
   /** 已升级、还没完成 hello 的客户端连接：socket → 客户端令牌 */
@@ -1155,12 +1170,34 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
       return
     }
 
-    // 网页上传给指定客户端（本轮 docs/12 §5）：`?clientId=` 是目标设备，必须属于该用户（或管理员）。
-    // 存进同一个 FileStore（`source: 'web'` 供文件页标注来源），随后由 WS `file.send` 推给客户端落盘。
-    // 鉴权头与字段沿用上传对端的形状（`X-File-Name` UTF-8 编码）。
-    if (path === '/api/uploads' && req.method === 'POST') {
-      const targetClientId = url.searchParams.get('clientId') ?? ''
-      const target = clients.get(targetClientId)
+    // 文件互传 REST API（docs/12 §1 / §15.8）：网页与鸿蒙 App 共用同一套。
+    // 中转上传与旧 /api/uploads 同语义，仅上限按账号角色判定；旧入口保留兼容。
+    if (path === '/api/transfer/limits' && req.method === 'GET') {
+      sendJson(res, 200, {
+        role: user.role,
+        relayMaxBytes: relayLimitFor(user.role),
+        lanMaxBytes: CENTER_TRANSFER_LAN_MAX_BYTES,
+      })
+      return
+    }
+    if (path === '/api/transfer/prepare' && req.method === 'POST') {
+      const body = await readJsonBody(req)
+      const clientId = typeof body['clientId'] === 'string' ? body['clientId'] : ''
+      const name = typeof body['name'] === 'string' ? body['name'] : ''
+      const size = typeof body['size'] === 'number' ? body['size'] : Number.NaN
+      const mode = body['mode'] === 'lan' ? 'lan' : body['mode'] === 'relay' ? 'relay' : ''
+      if (
+        clientId === '' ||
+        name === '' ||
+        name.length > 255 ||
+        !Number.isSafeInteger(size) ||
+        size < 0 ||
+        mode === ''
+      ) {
+        sendJson(res, 400, { error: 'E_INVALID_ARGUMENT' })
+        return
+      }
+      const target = clients.get(clientId)
       if (target === undefined) {
         sendJson(res, 404, { error: 'E_CLIENT_NOT_FOUND' })
         return
@@ -1169,24 +1206,106 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
         sendJson(res, 403, { error: 'E_FORBIDDEN' })
         return
       }
-      const rawName = req.headers['x-file-name']
-      const name = decodeURIComponent(Array.isArray(rawName) ? (rawName[0] ?? '') : (rawName ?? ''))
-      try {
-        const record = await files.save({
-          clientId: targetClientId,
-          name,
-          source: 'web',
-          content: req,
-        })
-        sendJson(res, 200, { fileId: record.fileId, name: record.name, size: record.size })
-      } catch (error) {
-        if (error instanceof FileTooLargeError) {
-          sendJson(res, 413, { error: error.message })
+      if (!hub.isOnline(clientId)) {
+        sendJson(res, 503, { error: 'E_CLIENT_OFFLINE' })
+        return
+      }
+      if (hub.getStatus(clientId)?.center.allowFileTransfer === false) {
+        sendJson(res, 409, { error: 'E_REMOTE_DISABLED' })
+        return
+      }
+      const limit = relayLimitFor(user.role)
+      if (mode === 'relay') {
+        if (size > limit) {
+          sendJson(res, 413, {
+            error: 'E_TOO_LARGE',
+            message: `文件 ${formatFileLimit(size)} 超过 Center 中转上限（${formatFileLimit(limit)}；${
+              user.role === 'admin' ? '管理员' : '普通用户'
+            }）`,
+            limitBytes: limit,
+            role: user.role,
+          })
           return
         }
-        logger?.error('网页上传失败', { clientId: targetClientId, error: String(error) })
-        sendJson(res, 500, { error: 'E_UPLOAD_FAILED' })
+        sendJson(res, 200, {
+          mode: 'relay',
+          maxBytes: limit,
+          uploadUrl: `/api/transfer/upload?clientId=${encodeURIComponent(clientId)}`,
+        })
+        return
       }
+      const originHeader = req.headers['origin']
+      const origin =
+        typeof body['origin'] === 'string' && body['origin'] !== ''
+          ? body['origin']
+          : typeof originHeader === 'string'
+            ? originHeader
+            : ''
+      if (!isHttpOrigin(origin)) {
+        sendJson(res, 400, { error: 'E_ORIGIN_REQUIRED' })
+        return
+      }
+      const result = await hub.runRestCommand(user, {
+        type: 'file.prepare',
+        requestId: `rest-transfer-${randomBytes(6).toString('hex')}`,
+        clientId,
+        name,
+        size,
+        origin,
+      })
+      if (result.type !== 'result' || !result.ok) {
+        sendTransferError(res, result)
+        return
+      }
+      const payload = result.data as { urls?: unknown; token?: unknown } | undefined
+      const urls = payload?.urls
+      if (!Array.isArray(urls) || typeof payload?.token !== 'string') {
+        sendJson(res, 502, { error: 'E_INTERNAL' })
+        return
+      }
+      sendJson(res, 200, {
+        mode: 'lan',
+        urls: urls.filter((item): item is string => typeof item === 'string'),
+        token: payload.token,
+        maxBytes: CENTER_TRANSFER_LAN_MAX_BYTES,
+      })
+      return
+    }
+    if (path === '/api/transfer/upload' && req.method === 'POST') {
+      await handleWebUpload(req, res, url, user)
+      return
+    }
+    if (path === '/api/transfer/send' && req.method === 'POST') {
+      const body = await readJsonBody(req)
+      const clientId = typeof body['clientId'] === 'string' ? body['clientId'] : ''
+      const fileId = typeof body['fileId'] === 'string' ? body['fileId'] : ''
+      if (clientId === '' || fileId === '') {
+        sendJson(res, 400, { error: 'E_INVALID_ARGUMENT' })
+        return
+      }
+      // file.send 的客户端落盘可达 1 GB：REST 通道放宽到 30.5 分钟（与 WS 同口径）。
+      const result = await hub.runRestCommand(
+        user,
+        {
+          type: 'file.send',
+          requestId: `rest-transfer-${randomBytes(6).toString('hex')}`,
+          clientId,
+          fileId,
+        },
+        30 * 60_000 + 30_000,
+      )
+      sendTransferResult(res, result)
+      return
+    }
+    const transferDownload = /^\/api\/transfer\/download\/([^/]+)$/.exec(path)
+    if (transferDownload && req.method === 'GET') {
+      await serveFile(res, transferDownload[1] as string, user)
+      return
+    }
+
+    // 旧入口（兼容保留）：网页上传给指定客户端。语义与 /api/transfer/upload 相同。
+    if (path === '/api/uploads' && req.method === 'POST') {
+      await handleWebUpload(req, res, url, user)
       return
     }
 
@@ -1473,6 +1592,71 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
     sendJson(res, 404, { error: 'E_NOT_FOUND' })
   }
 
+  /**
+   * 网页 / 鸿蒙 App 上传给指定客户端（旧 /api/uploads 与新 /api/transfer/upload 共用）。
+   *
+   * 目标设备必须属于该用户（管理员可跨属主）；单文件上限按账号角色收窄
+   * （普通 500 MB / 管理员 1 GB），流式写入时由 FileStore 再兜底一次。
+   */
+  async function handleWebUpload(
+    req: IncomingMessage,
+    res: ServerResponse,
+    url: URL,
+    user: UserRecord,
+  ): Promise<void> {
+    const targetClientId = url.searchParams.get('clientId') ?? ''
+    const target = clients.get(targetClientId)
+    if (target === undefined) {
+      sendJson(res, 404, { error: 'E_CLIENT_NOT_FOUND' })
+      return
+    }
+    if (user.role !== 'admin' && target.ownerUserId !== user.id) {
+      sendJson(res, 403, { error: 'E_FORBIDDEN' })
+      return
+    }
+    const rawName = req.headers['x-file-name']
+    let name = ''
+    try {
+      name = decodeURIComponent(Array.isArray(rawName) ? (rawName[0] ?? '') : (rawName ?? ''))
+    } catch {
+      sendJson(res, 400, { error: 'E_INVALID_ARGUMENT' })
+      return
+    }
+    if (name.trim() === '') {
+      sendJson(res, 400, { error: 'E_INVALID_ARGUMENT' })
+      return
+    }
+    const limit = relayLimitFor(user.role)
+    try {
+      const record = await files.save({
+        clientId: targetClientId,
+        name,
+        source: 'web',
+        maxBytes: limit,
+        content: req,
+      })
+      sendJson(res, 200, {
+        fileId: record.fileId,
+        name: record.name,
+        size: record.size,
+        mode: 'relay',
+        maxBytes: limit,
+      })
+    } catch (error) {
+      if (error instanceof FileTooLargeError) {
+        sendJson(res, 413, {
+          error: 'E_TOO_LARGE',
+          message: error.message,
+          limitBytes: error.limitBytes,
+          role: user.role,
+        })
+        return
+      }
+      logger?.error('网页上传失败', { clientId: targetClientId, error: String(error) })
+      sendJson(res, 500, { error: 'E_UPLOAD_FAILED' })
+    }
+  }
+
   /** 客户端上传（`center_send_file` 的对端）：客户端令牌 + X-Client-Id 双因子，流式落盘 */
   async function handleIngest(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const token = bearerOf(req)
@@ -1488,11 +1672,15 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
     const rawName = req.headers['x-file-name']
     const name = decodeURIComponent(Array.isArray(rawName) ? (rawName[0] ?? '') : (rawName ?? ''))
     const note = url.searchParams.get('note') ?? undefined
+    // 中转上限按客户端所属账号的角色判定（普通 500 MB / 管理员 1 GB）
+    const ownerUser = auth.getUser(pair.userId)
+    const limit = relayLimitFor(ownerUser?.role ?? 'user')
     try {
       const record = await files.save({
         clientId: pair.clientId,
         name,
         ...(note === undefined ? {} : { note }),
+        maxBytes: limit,
         content: req,
       })
       const owner = clients.get(pair.clientId)?.ownerUserId ?? pair.userId
@@ -1500,7 +1688,12 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
       sendJson(res, 200, { fileId: record.fileId, name: record.name, size: record.size })
     } catch (error) {
       if (error instanceof FileTooLargeError) {
-        sendJson(res, 413, { error: error.message })
+        sendJson(res, 413, {
+          error: 'E_TOO_LARGE',
+          message: error.message,
+          limitBytes: error.limitBytes,
+          role: ownerUser?.role ?? 'user',
+        })
         return
       }
       logger?.error('文件上传失败', { clientId: pair.clientId, error: String(error) })
@@ -2049,4 +2242,66 @@ function sendRestResult(res: ServerResponse, result: CenterWebServerMessage): vo
             ? 504
             : 502
   sendJson(res, status, { error })
+}
+
+/**
+ * 文件互传 REST 的错误映射（docs/12 §15.8）：客户端闸门 / 离线 / 超时 / 超限分别给
+ * 409 / 503 / 504 / 413，其余按 502（与快捷批复同口径，但多了传输特有的错误码）。
+ */
+function transferErrorStatus(error: string): number {
+  switch (error) {
+    case 'E_FORBIDDEN':
+      return 403
+    case 'E_CLIENT_NOT_FOUND':
+      return 404
+    case 'E_CLIENT_OFFLINE':
+      return 503
+    case 'E_CLIENT_TIMEOUT':
+      return 504
+    case 'E_REMOTE_DISABLED':
+      return 409
+    case 'E_UNSUPPORTED':
+      return 501
+    case 'E_TOO_LARGE':
+      return 413
+    case 'E_BAD_ORIGIN':
+    case 'E_INVALID_ARGUMENT':
+      return 400
+    default:
+      return 502
+  }
+}
+
+/** `POST /api/transfer/prepare` 的失败回执（成功由路由自己组装，不套 ok 包装） */
+function sendTransferError(res: ServerResponse, result: CenterWebServerMessage): void {
+  if (result.type !== 'result') {
+    sendJson(res, 502, { error: 'E_INTERNAL' })
+    return
+  }
+  const error = result.ok ? 'E_INTERNAL' : (result.error ?? 'E_INTERNAL')
+  sendJson(res, transferErrorStatus(error), { error })
+}
+
+/** `POST /api/transfer/send` 的回执（成功把数据摊平，客户端据此读 path） */
+function sendTransferResult(res: ServerResponse, result: CenterWebServerMessage): void {
+  if (result.type !== 'result') {
+    sendJson(res, 502, { error: 'E_INTERNAL' })
+    return
+  }
+  if (result.ok) {
+    sendJson(res, 200, { ok: true, ...(isRecord(result.data) ? result.data : {}) })
+    return
+  }
+  const error = result.error ?? 'E_INTERNAL'
+  sendJson(res, transferErrorStatus(error), { error })
+}
+
+/** 局域网直传的 Origin 校验：http(s) 且必须与 URL.origin 逐字一致（客户端按它做 CORS 绑定） */
+function isHttpOrigin(value: string): boolean {
+  try {
+    const parsed = new URL(value)
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === value
+  } catch {
+    return false
+  }
 }

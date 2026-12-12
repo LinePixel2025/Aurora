@@ -274,7 +274,7 @@
     "allowRemoteSession": true, // 允许 Center 远程开 session 对话（客户端侧最终闸门）
     "allowRemoteConfig": true, // 允许 Center 远程改配置（仍受 12 §6.2 白名单约束）
     "allowFileTransfer": true, // 允许 center_send_file 上传文件
-    "maxFileMb": 64, // 单个上传文件上限（1–512）
+    "maxFileMb": 1024, // 本机发出的单文件上限（1–1024）；Center 中转另按账号角色限额（普通 500 MB / 管理员 1 GB），局域网直传不限
     "officialModels": {
       // v31 新增 / v47 起默认开启：选择入口并入各模型管理页（见 §8）；会话级模型覆盖仍写 SessionMeta.llm
       "llm": { "enabled": true, "model": "" },
@@ -389,7 +389,7 @@
   可写面（自我 DoS）、放宽又本就不生效，因此 `set_setting` 一律拒绝；用户经设置页
   `settings:update` 修改不受影响（设置页不经过该黑名单）。
   `v5 → v6` 迁移会为旧配置补齐这一项（本字段是在 v6 内追加的，当时没有另起新版本号；
-  当前 `CONFIG_VERSION` 已是 **47**，见 §2）。
+  当前 `CONFIG_VERSION` 已是 **48**，见 §2）。
   **`tts.providers` / `stt.providers` / `imagegen.providers` 含凭据密文**（`apiKeyEnc`），
   同样在默认黑名单里，因此 AI 的 `set_setting` 对它们的任何写入**一律拒绝**。
 - `llm.providers.<id>.modelParams.<modelId>.reasoningEffort`（v5 新增，v23 起按模型绑定）：
@@ -828,7 +828,7 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
 - 读取：`get()` 返回**深拷贝**（调用方可安全改写，用于设置页 / 迁移等低频路径）；
   `snapshot()` 返回**只读的当前快照**，供 agent loop 的每轮 getter（v34 起只有
   `maxParallelCalls` 一项）热路径使用，避免每轮深拷贝整份配置。两者只差拷贝成本，语义都是"当前值"。
-- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 47`：
+- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 48`：
   `v0 → v1`（补齐 version、扁平字段归一、`llm.apiKey → apiKeyEnc`）、
   `v1 → v2`（补齐 `modes.classroom.classification` 与 `advanced.confirmSensitiveTools`）、
   `v2 → v3`（补齐 `modes.classroom.schedule.classisland`）、
@@ -965,12 +965,15 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
   `v46 → v47`（**Center 官方模型默认开启**，见 §8 与 12 §12.2：把 `center.officialModels` 四类
   选择的 `enabled` 置 `true`、**已选 `model` 原样保留**；`center` 分组缺失时不凭空造对象。
   设置页不再有「官方模型」总开关，存量配置若保持 `false` 将永远没有入口启用，因此这次迁移
-  只做这一件事；Center 地址固定属于默认值变化，存量 `serverUrl` 不迁移）。
-  四十七条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
+  只做这一件事；Center 地址固定属于默认值变化，存量 `serverUrl` 不迁移）、
+  `v47 → v48`（**Center 单文件上限对齐**，见 12 §1 / §15.8：把**恰好等于旧默认 64** 的
+  `center.maxFileMb` 提升到 1024 —— 普通用户 500 MB / 管理员 1 GB 的实际中转额度仍由
+  Center 判定；显式设置过其它值的配置原样保留，`center` 分组缺失时交给默认配置兜底）。
+  四十八条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
   方向是放宽；`v25 → v26` 同样刻意改写，但**只往上抬**；`v33 → v34` 则是刻意**删字段**），
   重复执行结果一致 ——
   `pnpm verify` 的迁移条数断言
-  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **47** 条。
+  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **48** 条。
 - 凭据：`apiKeyEnc` / `envEnc` / `headersEnc` 用 **safeStorage** 加密后落盘；日志、错误上报、配置导出时一律脱敏（`***`）。
 
 ## 3. 首次安装引导流程

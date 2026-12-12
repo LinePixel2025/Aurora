@@ -55,6 +55,25 @@ describe('FileStore · 上传暂存', () => {
     expect(entries.filter((name) => !name.startsWith('index'))).toEqual([])
   })
 
+  it('按请求收窄上限（账号角色）：maxBytes 小于构造上限时按它拒绝，错误带 limitBytes', async () => {
+    const { store, dir } = await makeStore(1024)
+    let caught: unknown
+    try {
+      await store.save({
+        clientId: 'c1',
+        name: 'role.bin',
+        maxBytes: 4,
+        content: contentOf('12345'),
+      })
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(FileTooLargeError)
+    expect((caught as FileTooLargeError).limitBytes).toBe(4)
+    const entries = await readdir(dir)
+    expect(entries.filter((name) => !name.startsWith('index'))).toEqual([])
+  })
+
   it('未知 fileId 的 pathOf 返回 undefined', async () => {
     const { store } = await makeStore(1024)
     expect(store.pathOf('f-nope')).toBeUndefined()

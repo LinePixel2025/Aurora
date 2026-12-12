@@ -1138,6 +1138,7 @@ describe('配置迁移链', () => {
         'v44 → v45：v44 → v45：移除 Code Mode（删 modes.code，modes.current=code 归一 classroom）',
         'v45 → v46：v45 → v46：新增 agent.subagents（子代理定义 / 权限档 / 独立模型）',
         'v46 → v47：v46 → v47：Center 官方模型默认开启（选择入口并入模型管理）',
+        'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const agent = outcome.data['agent'] as Record<string, unknown>
@@ -1197,6 +1198,7 @@ describe('配置迁移链', () => {
         'v44 → v45：v44 → v45：移除 Code Mode（删 modes.code，modes.current=code 归一 classroom）',
         'v45 → v46：v45 → v46：新增 agent.subagents（子代理定义 / 权限档 / 独立模型）',
         'v46 → v47：v46 → v47：Center 官方模型默认开启（选择入口并入模型管理）',
+        'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       expect(outcome.data['center']).toEqual({
@@ -1209,7 +1211,7 @@ describe('配置迁移链', () => {
         allowRemoteSession: true,
         allowRemoteConfig: true,
         allowFileTransfer: true,
-        maxFileMb: 64,
+        maxFileMb: 1024,
         officialModels: {
           llm: { enabled: true, model: '' },
           imagegen: { enabled: true, model: '' },
@@ -1636,6 +1638,7 @@ describe('配置迁移链', () => {
         'v44 → v45：v44 → v45：移除 Code Mode（删 modes.code，modes.current=code 归一 classroom）',
         'v45 → v46：v45 → v46：新增 agent.subagents（子代理定义 / 权限档 / 独立模型）',
         'v46 → v47：v46 → v47：Center 官方模型默认开启（选择入口并入模型管理）',
+        'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const provider = outcome.data['stt'] as Record<string, unknown> as Record<string, unknown>
@@ -2476,7 +2479,7 @@ describe('配置迁移链', () => {
           },
         },
       })
-      expect(outcome.applied.at(-1)).toContain('v46 → v47')
+      expect(outcome.applied.some((item) => item.includes('v46 → v47'))).toBe(true)
       expect(outcome.data['center']).toMatchObject({
         enabled: true,
         serverUrl: 'http://120.24.223.65:8787',
@@ -2508,6 +2511,26 @@ describe('配置迁移链', () => {
     })
   })
 
+  describe('v47 → v48（Center 单文件上限对齐，docs/12 §1 / §15.8）', () => {
+    it('旧默认 64 提升到 1024；显式设置过的其它值原样保留', () => {
+      const upgraded = migrate({ version: 47, center: { maxFileMb: 64 } })
+      expect(upgraded.data['center']).toMatchObject({ maxFileMb: 1024 })
+      expect(upgraded.data['version']).toBe(CONFIG_VERSION)
+
+      const kept = migrate({ version: 47, center: { maxFileMb: 128 } })
+      expect(kept.data['center']).toMatchObject({ maxFileMb: 128 })
+
+      const missing = migrate({ version: 47, general: {} })
+      expect(missing.data['center']).toBeUndefined()
+    })
+
+    it('重复执行幂等：已是 1024 的值不再变化', () => {
+      const once = migrate({ version: 47, center: { maxFileMb: 64 } })
+      const twice = migrate({ ...once.data, version: 47 })
+      expect(twice.data['center']).toMatchObject({ maxFileMb: 1024 })
+    })
+  })
+
   describe('v44 → v45（移除 Code Mode，docs/05）', () => {
     it('删 modes.code，并把 current=code 归一为 classroom', () => {
       const outcome = migrate({
@@ -2519,11 +2542,13 @@ describe('配置迁移链', () => {
           code: { guideCompleted: true },
         },
       })
-      // v45 → v46 与 v46 → v47 会接着跑（本用例只钉 Code Mode 那一步的语义），因此这里是前三步。
-      expect(outcome.applied).toHaveLength(3)
+      // v45 → v46、v46 → v47 与 v47 → v48 会接着跑（本用例只钉 Code Mode 那一步的语义），
+      // 因此这里是前四步。
+      expect(outcome.applied).toHaveLength(4)
       expect(outcome.applied[0]).toContain('v44 → v45')
       expect(outcome.applied[1]).toContain('v45 → v46')
       expect(outcome.applied[2]).toContain('v46 → v47')
+      expect(outcome.applied[3]).toContain('v47 → v48')
       const modes = outcome.data['modes'] as Record<string, unknown>
       expect(modes['current']).toBe('classroom')
       expect('code' in modes).toBe(false)

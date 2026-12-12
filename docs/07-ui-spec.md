@@ -1833,7 +1833,8 @@ Markdown 全文预览；顶部提供「打开文件夹」「用系统打开当�
     账号名展示；卡片底部「保存」把开关 / 展示名与固定地址一并走 `settings:update` 落盘。
   - **远程控制许可**（`CenterPermissionsSection.vue`）：`center.allowRemoteSession` /
     `center.allowRemoteConfig` / `center.allowFileTransfer` 三个开关 + `center.maxFileMb`
-    （1–512，保存时夹取）——这些是 Center 远程操作本机的**最终闸门**（docs/12 §7）；
+    （1–1024，保存时夹取；中转实际额度由 Center 按账号角色判定：普通 500 MB / 管理员 1 GB）
+    ——这些是 Center 远程操作本机的**最终闸门**（docs/12 §7）；
   - **连接状态**（`CenterStatusSection.vue`，`data-field="center.status"`）：轮询
     `center:status`（5s），状态点 connected 绿 / connecting 黄 / error 红（附 `lastError`）/
     disabled 灰。

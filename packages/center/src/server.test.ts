@@ -2050,3 +2050,232 @@ describe('Aurora Center · 鸿蒙遥控台接入（docs/12 §15）', () => {
     ).toBe(403)
   })
 })
+
+/**
+ * 文件互传 REST API（docs/12 §1 / §15.8）：双模式协商、按角色限额、旧上传入口复用、
+ * REST 下发复用 WS file.send、局域网 prepare 复用 file.prepare。共享主服务器与桩客户端。
+ */
+describe('Aurora Center · 文件互传 REST API 与分级限额（docs/12 §15.8）', () => {
+  const RELAY_USER = 500 * 1024 * 1024
+  const RELAY_ADMIN = 1024 * 1024 * 1024
+  const HELLO = {
+    clientId: 'client-e2e-1',
+    name: '测试机',
+    version: '0.9.0',
+    platform: 'win32',
+    mode: 'work',
+    capabilities: {
+      session: true,
+      remoteConfig: true,
+      fileTransfer: true,
+      inputAttachments: true,
+    },
+  }
+
+  it('limits 按角色返回 500 MB / 1 GB，局域网恒为 null', async () => {
+    const user = await login(USER)
+    const admin = await login(ADMIN)
+    const userLimits = await fetch(base + '/api/transfer/limits', {
+      headers: authed(user.token),
+    })
+    expect(userLimits.status).toBe(200)
+    expect(await userLimits.json()).toEqual({
+      role: 'user',
+      relayMaxBytes: RELAY_USER,
+      lanMaxBytes: null,
+    })
+    const adminLimits = await fetch(base + '/api/transfer/limits', {
+      headers: authed(admin.token),
+    })
+    expect(adminLimits.status).toBe(200)
+    expect(await adminLimits.json()).toEqual({
+      role: 'admin',
+      relayMaxBytes: RELAY_ADMIN,
+      lanMaxBytes: null,
+    })
+  })
+
+  it('prepare relay 超 500 MB 对普通用户 413，600 MB 对管理员放行', async () => {
+    const ws = await connectClient(pairingToken, HELLO)
+    try {
+      const user = await login(USER)
+      const admin = await login(ADMIN)
+      const body = {
+        clientId: 'client-e2e-1',
+        name: 'big.bin',
+        size: 600 * 1024 * 1024,
+        mode: 'relay',
+      }
+      const userPrep = await fetch(base + '/api/transfer/prepare', {
+        method: 'POST',
+        headers: { ...authed(user.token), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      expect(userPrep.status).toBe(413)
+      const userBody = (await userPrep.json()) as {
+        error: string
+        limitBytes: number
+        role: string
+      }
+      expect(userBody.error).toBe('E_TOO_LARGE')
+      expect(userBody.limitBytes).toBe(RELAY_USER)
+      expect(userBody.role).toBe('user')
+
+      const adminPrep = await fetch(base + '/api/transfer/prepare', {
+        method: 'POST',
+        headers: { ...authed(admin.token), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      expect(adminPrep.status).toBe(200)
+      const adminBody = (await adminPrep.json()) as {
+        mode: string
+        maxBytes: number
+        uploadUrl: string
+      }
+      expect(adminBody.mode).toBe('relay')
+      expect(adminBody.maxBytes).toBe(RELAY_ADMIN)
+      expect(adminBody.uploadUrl).toContain('clientId=client-e2e-1')
+    } finally {
+      ws.close()
+    }
+  })
+
+  it('transfer/upload 存入 source=web；transfer/download 用网页会话可直接下载', async () => {
+    const user = await login(USER)
+    const content = '文件互传夹具'
+    const upload = await fetch(base + '/api/transfer/upload?clientId=client-e2e-1', {
+      method: 'POST',
+      headers: {
+        ...authed(user.token),
+        'X-File-Name': encodeURIComponent('互传夹具.txt'),
+        'Content-Type': 'application/octet-stream',
+      },
+      body: content,
+    })
+    expect(upload.status).toBe(200)
+    const uploaded = (await upload.json()) as {
+      fileId: string
+      name: string
+      size: number
+      mode: string
+      maxBytes: number
+    }
+    expect(uploaded.name).toBe('互传夹具.txt')
+    expect(uploaded.mode).toBe('relay')
+    expect(uploaded.maxBytes).toBe(RELAY_USER)
+
+    const list = await fetch(base + '/api/files', { headers: authed(user.token) })
+    const entries = ((await list.json()) as { files: Array<{ fileId: string; source?: string }> })
+      .files
+    expect(entries.find((entry) => entry.fileId === uploaded.fileId)?.source).toBe('web')
+
+    const download = await fetch(base + '/api/transfer/download/' + uploaded.fileId, {
+      headers: authed(user.token),
+    })
+    expect(download.status).toBe(200)
+    expect(await download.text()).toBe(content)
+  })
+
+  it('transfer/send 复用 file.send：把客户端回执里的落盘路径原样返回', async () => {
+    const ws = await connectClient(pairingToken, HELLO)
+    const waitForClient = collector(ws)
+    try {
+      const user = await login(USER)
+      const upload = await fetch(base + '/api/transfer/upload?clientId=client-e2e-1', {
+        method: 'POST',
+        headers: {
+          ...authed(user.token),
+          'X-File-Name': encodeURIComponent('下发夹具.txt'),
+          'Content-Type': 'application/octet-stream',
+        },
+        body: 'send fixture',
+      })
+      expect(upload.status).toBe(200)
+      const uploaded = (await upload.json()) as { fileId: string }
+
+      const sendPromise = fetch(base + '/api/transfer/send', {
+        method: 'POST',
+        headers: { ...authed(user.token), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId: 'client-e2e-1', fileId: uploaded.fileId }),
+      })
+      const command = await waitForClient(
+        (message) =>
+          message['type'] === 'cmd' &&
+          (message['cmd'] as { kind?: string } | undefined)?.kind === 'file.send',
+      )
+      const cmd = command['cmd'] as { requestId: string; fileId: string; name: string }
+      expect(cmd.fileId).toBe(uploaded.fileId)
+      expect(cmd.name).toBe('下发夹具.txt')
+      ws.send(
+        JSON.stringify({
+          type: 'result',
+          requestId: cmd.requestId,
+          ok: true,
+          data: { path: 'D:/Downloads/下发夹具.txt' },
+        }),
+      )
+      const response = await sendPromise
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        ok: true,
+        path: 'D:/Downloads/下发夹具.txt',
+      })
+    } finally {
+      ws.close()
+    }
+  })
+
+  it('prepare lan 转成 file.prepare，返回私网地址与一次性令牌', async () => {
+    const ws = await connectClient(pairingToken, HELLO)
+    const waitForClient = collector(ws)
+    try {
+      const user = await login(USER)
+      const preparePromise = fetch(base + '/api/transfer/prepare', {
+        method: 'POST',
+        headers: { ...authed(user.token), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId: 'client-e2e-1',
+          name: 'lan.txt',
+          size: 10,
+          mode: 'lan',
+          origin: 'http://127.0.0.1:8787',
+        }),
+      })
+      const command = await waitForClient(
+        (message) =>
+          message['type'] === 'cmd' &&
+          (message['cmd'] as { kind?: string } | undefined)?.kind === 'file.prepare',
+      )
+      const cmd = command['cmd'] as {
+        requestId: string
+        name: string
+        size: number
+        origin: string
+      }
+      expect(cmd.name).toBe('lan.txt')
+      expect(cmd.size).toBe(10)
+      expect(cmd.origin).toBe('http://127.0.0.1:8787')
+      ws.send(
+        JSON.stringify({
+          type: 'result',
+          requestId: cmd.requestId,
+          ok: true,
+          data: {
+            urls: ['http://192.168.1.2:1234/receive'],
+            token: 'lan-ticket',
+          },
+        }),
+      )
+      const response = await preparePromise
+      expect(response.status).toBe(200)
+      expect(await response.json()).toEqual({
+        mode: 'lan',
+        urls: ['http://192.168.1.2:1234/receive'],
+        token: 'lan-ticket',
+        maxBytes: null,
+      })
+    } finally {
+      ws.close()
+    }
+  })
+})

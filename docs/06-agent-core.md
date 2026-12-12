@@ -1168,7 +1168,8 @@ DOCX / XLSX / PPTX 的读取、创建、元素级编辑、校验与渲染默认�
 - **`center_send_file` 不逐次确认（v0.2.4）**：用户明确要求「给 Center 发文件直接发送」，
   原 v0.2.3 的外发类特例名单（`ALWAYS_CONFIRM_TOOLS`）随之删除。它的闸门在**注册与配置层**：
   `center.enabled` + `serverUrl` 才注册、`center.allowFileTransfer` 可整体关闭、
-  `center.maxFileMb` 限大小 —— 三个开关都是用户在设置页维护的（`center.*` 在只读黑名单里，
+  `center.maxFileMb`（1–1024）限大小，服务器再按 Center 账号角色限额（普通 500 MB /
+  管理员 1 GB）—— 三个开关都是用户在设置页维护的（`center.*` 在只读黑名单里，
   AI 自己改不动），逐次确认属重复设防。工具本身 `sensitivity: 'safe'`，
   确认链路（含推网页端）不再经过它。
 - **confirm 档恢复旧 auto 语义（2026-10-05）**：`createConfirmTool` 在 confirm 档下按会话解析
@@ -2634,7 +2635,7 @@ Aurora Center（docs/12）连接建立后，Agent 获得两个 Center 工具；�
 | 工具 | 入参 | sensitivity | 说明 |
 |---|---|---|---|
 | `center_status` | 无 | 无 | 返回连接状态 / 服务器地址 / 客户端展示名；未连接时如实返回「未启用或未连接」 |
-| `center_send_file` | `path`（绝对路径）, `note?` | `'safe'`（v0.2.4 起直接发送，不逐次确认） | 校验存在与大小（`center.maxFileMb`）后上传到 Center，返回 `{ fileId, name, size, url }` |
+| `center_send_file` | `path`（绝对路径）, `note?` | `'safe'`（v0.2.4 起直接发送，不逐次确认） | 校验存在与大小（min(`center.maxFileMb`, 账号中转限额：普通 500 MB / 管理员 1 GB)）后上传到 Center，返回 `{ fileId, name, size, url }` |
 
 - **注册门控**：`center.enabled === true` 且 `center.serverUrl` 非空**才注册**（未配置时
   连工具都不出现，与 STT/TTS 的按钮门控同口径）；`center_send_file` 另受

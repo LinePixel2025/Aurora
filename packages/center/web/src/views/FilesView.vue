@@ -9,6 +9,8 @@ import { ApiError, api, fileUrl } from '../lib/api'
 import { formatBytes, formatRemaining, formatTime, remainingMs } from '../lib/format'
 import { sendFile, showNotice, state } from '../state'
 import { transferFile, type TransferPhase } from '../lib/file-transfer'
+import { transferMode } from '../lib/transfer-mode'
+import TransferModePicker from '../components/TransferModePicker.vue'
 
 const files = ref<FileEntryInfo[]>([])
 const loading = ref(true)
@@ -38,6 +40,26 @@ const anyExpiringSoon = computed(() =>
     return remaining > 0 && remaining < 24 * 3600 * 1000
   }),
 )
+
+/** 当前账号的中转额度（普通 500 MB / 管理员 1 GB，docs/12 §15.8）；拿不到时不显示数字 */
+const transferLimits = ref<{ relayMaxBytes: number } | null>(null)
+
+const transferHint = computed(() => {
+  if (transferMode.value === 'lan') return '局域网直传 · 不限大小（需与设备同网段）'
+  const limit = transferLimits.value?.relayMaxBytes
+  return limit === undefined
+    ? 'Center 中转 · 按账号限额'
+    : `Center 中转 · 上限 ${formatBytes(limit)}`
+})
+
+async function loadTransferLimits(): Promise<void> {
+  try {
+    transferLimits.value = await api.transferLimits()
+  } catch {
+    // 额度只是提示：拿不到也不挡上传，服务器仍会按角色判定并回 413
+    transferLimits.value = null
+  }
+}
 
 async function load(): Promise<void> {
   loading.value = true
@@ -70,7 +92,10 @@ async function remove(file: FileEntryInfo): Promise<void> {
   }
 }
 
-onMounted(() => void load())
+onMounted(() => {
+  void load()
+  void loadTransferLimits()
+})
 
 /* ── 把暂存文件推给客户端（docs/12 §5，本轮）────────────────────────
  * 目标设备选一个就行（不逐行选）：文件页的用途是「把某份暂存文件发回某台设备」，
@@ -83,12 +108,13 @@ const transferStatus = ref('')
 
 function updateTransfer(phase: TransferPhase, percent: number): void {
   const labels = {
-    detecting: '正在检测局域网通道…',
+    detecting: transferMode.value === 'lan' ? '正在申请局域网直传…' : '正在校验中转额度…',
     lan: '局域网直传',
     relay: 'Center 中转上传中…',
     saving: '正在保存到客户端…',
   }
-  transferStatus.value = phase === 'lan' ? `${labels[phase]} ${percent}%` : labels[phase]
+  transferStatus.value =
+    phase === 'lan' || phase === 'relay' ? `${labels[phase]} ${percent}%` : labels[phase]
 }
 
 async function uploadSelected(event: Event): Promise<void> {
@@ -101,7 +127,7 @@ async function uploadSelected(event: Event): Promise<void> {
   error.value = ''
   try {
     for (const file of selected) {
-      const result = await transferFile(file, target, updateTransfer)
+      const result = await transferFile(file, target, transferMode.value, updateTransfer)
       transferStatus.value = `已通过${result.channel === 'lan' ? '局域网直传' : 'Center 中转'}发送 ${file.name}${result.path ? `，保存到 ${result.path}` : ''}`
       showNotice(transferStatus.value)
     }
@@ -182,6 +208,7 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
           {{ item.client.name }}
         </option>
       </select>
+      <TransferModePicker />
       <input ref="fileInput" type="file" multiple hidden @change="uploadSelected" />
       <button
         class="ui-btn ui-btn--ghost"
@@ -192,7 +219,7 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
       >
         {{ uploading ? '发送中…' : '选择文件发送' }}
       </button>
-      <span class="files-dispatch-note">优先局域网直传，连接受阻时自动通过 Center 中转。</span>
+      <span class="files-dispatch-note" data-field="files.transfer-hint">{{ transferHint }}</span>
     </div>
 
     <p v-if="transferStatus" role="status" class="files-transfer-status">{{ transferStatus }}</p>
@@ -264,7 +291,7 @@ async function sendTo(file: FileEntryInfo): Promise<void> {
                     :title="
                       targetClientId === ''
                         ? '先在上方选择目标设备'
-                        : '把这份暂存文件发到该设备的下载目录'
+                        : '把这份暂存文件经 Center 中转发到该设备的下载目录'
                     "
                     @click="sendTo(file)"
                   >

@@ -91,11 +91,11 @@ const VOICE_PENDING_TIMEOUT_MS = 60_000
 const VOICE_KINDS: ReadonlySet<string> = new Set(['stt.transcribe', 'tts.synthesize'])
 
 /**
- * 文件下发命令（`file.send`，本轮 docs/12 §5）的待回执超时：客户端要把文件**流式下载**
- * 到本机（可能几十 MB），15s 必然不够 —— 沿用默认值会让服务器**先于客户端**超时，
- * 把一次成功的下载报成 `E_CLIENT_TIMEOUT`（与 `VOICE_KINDS` 同一类坑）。
+ * 文件下发命令（`file.send`，docs/12 §5）的待回执超时：客户端要把文件**流式下载**
+ * 到本机（可达 1 GB），15s 必然不够，10 分钟也会在慢网下误报 —— 沿用默认值会让服务器
+ * **先于客户端**超时，把一次成功的下载报成 `E_CLIENT_TIMEOUT`（与 `VOICE_KINDS` 同一类坑）。
  */
-const FILE_PENDING_TIMEOUT_MS = 10 * 60_000
+const FILE_PENDING_TIMEOUT_MS = 30 * 60_000
 /** 文件下发命令（按 cmd.kind 判定，用放宽后的超时） */
 const FILE_KINDS: ReadonlySet<string> = new Set(['file.send'])
 
@@ -109,7 +109,7 @@ const INPUT_ATTACHMENT_PENDING_TIMEOUT_MS = 5 * 60_000
 
 /**
  * 待回执超时按命令分级（与 `VOICE_KINDS` / `FILE_KINDS` 同风格）：
- * 语音要等本机 provider（30s 级 → 60s）；文件下发要等整份文件落盘（→ 10 分钟）；
+ * 语音要等本机 provider（30s 级 → 60s）；文件下发要等整份文件落盘（→ 30 分钟）；
  * 带附件的 `session.input` 要等客户端下载多张图片（→ 5 分钟）；
  * 其余（会话数据 / 配置）毫秒级，15s 足够。
  */
@@ -937,7 +937,7 @@ export class Hub {
     }
     const key = pendingKey(conn.id, requestId)
     // 超时按命令分级：语音要等本机 provider（30s 级 → 60s）；文件下发要等整份文件落盘
-    // （可能几十 MB → 10 分钟）；带附件的 session.input 要等客户端下载多张图片（→ 5 分钟）；
+    // （可达 1 GB → 30 分钟）；带附件的 session.input 要等客户端下载多张图片（→ 5 分钟）；
     // 其余（会话数据 / 配置）毫秒级，15s 足够。
     const timeoutMs = pendingTimeoutMs(cmd)
     const timer = setTimeout(() => {
@@ -1352,12 +1352,14 @@ export class Hub {
    * 挂一条**临时网页连接**走 handleWebMessage 既有管道（授权 / 离线 / 超时 / pending
    * 配对全部复用，不另写一套），捕获 result 回执后立即摘除。
    *
-   * 20s 兜底超时（正常路径由 forwardCommand 的 15s 定时器先回 E_CLIENT_TIMEOUT）；
+   * 默认 20s 兜底超时（正常路径由 forwardCommand 的 15s 定时器先回 E_CLIENT_TIMEOUT）；
+   * 文件下发（file.send）可传更长的 timeoutMs（与 WS 的 30 分钟待回执同口径）；
    * 临时连接不参与 registerWeb 的快照回放，也不登记插件订阅。
    */
   runRestCommand(
     user: WebConn['user'],
     message: CenterWebMessage,
+    timeoutMs = 20_000,
   ): Promise<CenterWebServerMessage> {
     const id = `rest-${randomBytes(6).toString('hex')}`
     const requestId = (message as { requestId?: unknown }).requestId
@@ -1374,9 +1376,12 @@ export class Hub {
         cleanup()
         resolve(result)
       }
-      const timer = setTimeout(() => {
-        finish({ type: 'result', requestId: fallbackId, ok: false, error: 'E_CLIENT_TIMEOUT' })
-      }, 20_000)
+      const timer = setTimeout(
+        () => {
+          finish({ type: 'result', requestId: fallbackId, ok: false, error: 'E_CLIENT_TIMEOUT' })
+        },
+        Math.max(1, timeoutMs),
+      )
       const conn: WebConn = {
         id,
         user,

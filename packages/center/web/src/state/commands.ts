@@ -580,7 +580,7 @@ export async function synthesizeSpeech(
  * 文件页「发送到客户端」（已有 fileId 直接调）。回执 `data.path` 是客户端侧的
  * 落盘绝对路径，提示里带上它用户才知道去哪儿找 —— 只回一句"成功"等于没说。
  *
- * 大文件下载较慢（服务器侧待回执超时给到 10 分钟），这里用同一量级的等待。
+ * 大文件下载较慢（服务器侧待回执超时给到 30 分钟），这里用同一量级的等待。
  */
 export async function sendFile(clientId: string, fileId: string): Promise<string> {
   const data = await command<{ path?: string }>(
@@ -593,8 +593,8 @@ export async function sendFile(clientId: string, fileId: string): Promise<string
   return text
 }
 
-/** 文件下发的等待窗口（毫秒）：与服务器侧 `FILE_KINDS` 的超时同量级（10 分钟略短一点） */
-const FILE_COMMAND_TIMEOUT_MS = 9 * 60_000
+/** 文件下发的等待窗口（毫秒）：与服务器侧 `FILE_KINDS` 的超时同量级（30 分钟略短一点） */
+const FILE_COMMAND_TIMEOUT_MS = 30 * 60_000
 
 /**
  * 发送输入：乐观插入用户气泡（后续 user-message 事件按「内容 + 出现次数」逐条配对）。

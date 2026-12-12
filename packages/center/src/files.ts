@@ -35,12 +35,21 @@ export interface FileRecord {
 
 export interface FileStoreOptions {
   dataDir: string
-  /** 单文件上限（字节）；超出拒绝且不留半截文件 */
+  /** 服务器绝对单文件上限（字节）；具体请求还可用 save({ maxBytes }) 收窄（按账号角色） */
   maxFileBytes: number
   logger?: Logger
 }
 
-export class FileTooLargeError extends Error {}
+/** 上传超限（带实际生效上限，供 HTTP 路由回 413 时给出可行动的原因） */
+export class FileTooLargeError extends Error {
+  readonly limitBytes: number
+
+  constructor(message: string, limitBytes: number) {
+    super(message)
+    this.name = 'FileTooLargeError'
+    this.limitBytes = limitBytes
+  }
+}
 
 export class FileStore {
   private readonly dir: string
@@ -126,6 +135,8 @@ export class FileStore {
     note?: string
     /** 来源标记（本轮）：缺省 `'client'`（客户端上传）；网页端上传写 `'web'` */
     source?: 'client' | 'web'
+    /** 本次请求的单文件上限（字节）；缺省用构造时的服务器绝对上限。按账号角色收窄 */
+    maxBytes?: number
     content: Readable
   }): Promise<FileRecord> {
     const base = basenameSafe(input.name)
@@ -134,10 +145,16 @@ export class FileStore {
     await fs.mkdir(this.dir, { recursive: true })
 
     let size = 0
+    // 本次生效上限 = min(服务器绝对上限, 调用方给的账号角色上限)。上限在流式写入时兜底，
+    // 不信任 Content-Length；路由层另有提前拒绝，避免白传整份大文件。
+    const limit = Math.max(
+      1,
+      Math.min(this.options.maxFileBytes, input.maxBytes ?? this.options.maxFileBytes),
+    )
     // 超限时 limiter 以 FileTooLargeError 结束 pipeline（见 TransformCounter）：
     // done(error) 走的是标准错误通道，"先 done 再 destroy" 会变成 Premature close
     // 把真实错误盖掉。半截文件在 catch 里删除。
-    const limiter = new TransformCounter(this.options.maxFileBytes, (count) => {
+    const limiter = new TransformCounter(limit, (count) => {
       size = count
     })
     try {
@@ -186,7 +203,7 @@ class TransformCounter extends Transform {
 
   override _transform(chunk: Buffer, _enc: BufferEncoding, done: (error?: Error) => void): void {
     if (this.count + chunk.length > this.max) {
-      done(new FileTooLargeError(`文件超过上限（${Math.floor(this.max / 1024 / 1024)} MB）`))
+      done(new FileTooLargeError(`文件超过上限（${formatFileLimit(this.max)}）`, this.max))
       return
     }
     this.count += chunk.length
@@ -194,6 +211,14 @@ class TransformCounter extends Transform {
     this.push(chunk)
     done()
   }
+}
+
+/** 字节上限的可读文案：≥ 1 GB 用 GB，其余用 MB（与网页端提示同口径） */
+export function formatFileLimit(bytes: number): string {
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${Math.round((bytes / 1024 / 1024 / 1024) * 10) / 10} GB`
+  }
+  return `${Math.round(bytes / 1024 / 1024)} MB`
 }
 
 function basenameSafe(name: string): string {

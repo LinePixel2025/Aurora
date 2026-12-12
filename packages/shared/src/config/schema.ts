@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 
-export const CONFIG_VERSION = 47 as const
+export const CONFIG_VERSION = 48 as const
 
 /**
  * 模式展示 / 装配顺序：**ClassRoom 在前**（v1 首发且唯一完整实现）。
@@ -1236,8 +1236,11 @@ export const CenterSchema = z.object({
   allowRemoteConfig: z.boolean().default(true),
   /** 允许 `center_send_file` 上传文件。 */
   allowFileTransfer: z.boolean().default(true),
-  /** 单个上传文件上限（MB，1–512）。 */
-  maxFileMb: z.number().int().min(1).max(512).default(64),
+  /**
+   * 本机发出的单文件上限（MB，1–1024）。Center 中转另按账号角色限额
+   * （普通 500 MB / 管理员 1 GB），局域网直传不限。
+   */
+  maxFileMb: z.number().int().min(1).max(1024).default(1024),
   /** v31：Center 官方模型选择（全局覆盖；会话覆盖仍走 SessionMeta.llm）。 */
   officialModels: CenterOfficialModelsSchema,
 })
