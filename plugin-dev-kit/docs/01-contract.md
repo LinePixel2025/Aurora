@@ -94,8 +94,9 @@ type PluginRpcMessage =
 **宿主 → 插件**：`plugin.init`、`plugin.activate`、`plugin.deactivate`、`plugin.ping`、`tool.invoke`、
 `command.invoke`、`automation.action`、`panel.invoke`、`widget.invoke`、`dialog.invoke`、`event.deliver`、`config.changed`、`system.event`。
 
-**插件 → 宿主（按权限白名单）**：`storage.get/set/delete/list`、`net.fetch`、`notify`、`banner`、`log`、
-`emitEvent`、`ui.openPanel`、`ui.toast`、`ui.panelEvent`、`ui.openDialog`、`config.get/set`、`usage.summary`。
+**插件 → 宿主（按权限白名单）**：`storage.get/set/delete/list`、`net.fetch`、`notify`、`banner`、
+`progress.start/update/finish`、`log`、`emitEvent`、`ui.openPanel`、`ui.toast`、`ui.panelEvent`、
+`ui.openDialog`、`config.get/set`、`usage.summary`。
 
 ### 2.4 工具返回
 
@@ -219,7 +220,7 @@ v1 不开放图片 / 附件返回值。面板 / 页面返回值见 §5。
 | `usage` | 本机用量统计（`ctx.usage.summary`：Token / 缓存命中 / 生图 / 语音次数，只读聚合） |
 | `net` | `ctx.net.fetch`（只 http/https，响应 ≤ 5 MB） |
 | `net.private` | 允许 loopback / 私网（必须同时声明 `net`） |
-| `notifications` | 系统通知 |
+| `notifications` | 系统通知 / 流光提醒 `ctx.banner` / 持续进度卡 `ctx.progress` |
 | `logging` | 写插件日志（无权限也允许 warn/error，避免无法排障） |
 | `ui.panels` | 右栏面板 + `ui.openPanel` / `ui.toast` / `ui.panelEvent`（面板目标） |
 | `ui.widgets` | 注册 `contributes.widgets`、`invokeWidget`、`ui.panelEvent`（小组件目标） |
@@ -263,6 +264,21 @@ const stats = await ctx.usage.summary({ days: 30 }) // days 缺省 30，夹取�
 - 数据来自 Agent 宿主 provider 的真实 `usage` 收尾（含子代理 / 摘要等内部轮次）与服务成功返回：
   provider 没回传 usage 的轮次不会伪造 0；生图 / TTS / STT 失败也不计入。
 - 该权限在安装确认里逐条展示；插件不需要、也拿不到 Center 账号或模型凭据。
+
+### 4.2 提醒与持续进度卡
+
+`notifications` 权限覆盖三条通道：`ctx.notify`（系统通知中心）、`ctx.banner`（屏幕顶端流光提醒，
+v0.5.6 起）、`ctx.progress`（持续进度卡，v0.8.9 起）。三者互不降级。
+
+- `banner` 的 `false` 表示本次没显示（同内容去重、队列已满、窗口不可用）；`progress.start` 的 `null`
+  表示宿主未接收（已销毁或同时在途 20 张上限）；`update` / `finish` 的 `false` 表示这张卡已被关闭 /
+  收尾或不属于当前插件。都不是异常，不要重试。
+- `progress.start` 返回 `{ id } | null`；`update` 接受 `progress`（0–100，省略 = 不确定进度）、
+  `body` 与 `detail` 短文本；`finish` 应在完成 / 失败 / 取消时调用。
+- 进度卡不按普通提醒时长自动关闭；插件停用或进程退出时由宿主收尾；用户手动关闭后 `update`
+  返回 `false`，插件应停止该任务的更新。智慧提醒免打扰期间卡片隐藏，恢复后继续更新。
+- **版本门控**：用到 `ctx.progress` 的插件必须把 `minAuroraVersion` 设为 `0.8.9` 或更高——
+  旧宿主没有这个对象，直接调用会抛错。
 
 ---
 

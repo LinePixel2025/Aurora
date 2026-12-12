@@ -199,19 +199,6 @@ interface PluginContext {
 
 #### 4.1.1 `ctx.banner`：流光提醒（v0.5.6 起）
 
-需要持续反馈的任务使用进度型流光卡。进度卡不会按普通提醒时长自动关闭，插件停用时由宿主收尾，
-用户也可以手动关闭。更新须持续调用 `update`。智慧提醒抑制期间卡片隐藏，后续更新在允许展示时恢复。
-
-```js
-const progress = await ctx.progress.start({ title: '正在导出', body: '准备文件…' })
-await ctx.progress.update(progress.id, { body: '正在写入', progress: 45, detail: '已完成 45%' })
-await ctx.progress.finish(progress.id)
-```
-
-`progress` 需要既有 `notifications` 权限。`progress` 可为 0–100 数字，省略时显示活动状态。
-`body` 与 `detail` 是短状态文字。`finish` 应在完成、失败或取消时调用。用户手动关闭后，更新返回 `false`，
-插件应停止该任务的进度卡更新。
-
 ```js
 // 最小用法：只给标题和正文（标题必填，正文允许空串 —— 此时卡片只显示标题）
 await ctx.banner({ title: '整理完成', body: `已归档 ${count} 个文件` })
@@ -236,6 +223,23 @@ await ctx.banner({ title: '后台任务结束', body: '导出已保存到桌面'
   某一条静音 / 不读。朗读还要求用户在「语音」页配好 TTS，未配置时静默跳过（不报错）。
 - **什么时候用哪个**：需要「用户点一下就打开某个文件 / 文件夹」用 `ctx.notify`（系统通知带点击）；
   只需要「把结果醒目地告诉用户」用 `ctx.banner`（更醒目、支持朗读，但没有可点入口）。
+
+**持续进度卡：`ctx.progress`（v0.8.9 起）**
+
+需要持续反馈的任务用它，而不是反复弹 `banner`。进度卡不会按普通提醒时长自动关闭，插件停用时由宿主收尾，
+用户也可以手动关闭。更新须持续调用 `update`；智慧提醒免打扰期间卡片隐藏，恢复后继续更新。
+
+```js
+const progress = await ctx.progress.start({ title: '正在导出', body: '准备文件…' })
+await ctx.progress.update(progress.id, { body: '正在写入', progress: 45, detail: '已完成 45%' })
+await ctx.progress.finish(progress.id)
+```
+
+需要既有 `notifications` 权限。`progress` 为 0–100 数字，省略时显示活动状态；`body` 与 `detail` 是短状态文字。
+`finish` 应在完成、失败或取消时调用；用户手动关闭后 `update` 返回 `false`，插件应停止该任务的更新；
+`start` 返回 `null` 表示宿主未接收（已销毁或同时在途 20 张上限），不是异常；`update` / `finish`
+返回 `false` 表示这张卡已被关闭或收尾，停止更新即可。**用到它要把 `minAuroraVersion` 设为 `0.8.9` 或更高**——
+旧宿主没有 `ctx.progress`，直接调用会抛错。
 
 #### 4.1.2 `ctx.usage`：把用量展示在面板里（2026-10 起）
 

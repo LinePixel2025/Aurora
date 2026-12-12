@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* global process, Buffer */
 /**
- * 独立插件校验器（Aurora 插件 API v1，工具包 v0.5.9）。
+ * 独立插件校验器（Aurora 插件 API v1，工具包 v0.8.9）。
  *
  * 只用 Node 内置模块，零依赖：
  *   node tools/check-plugin.mjs <插件目录> [--json]

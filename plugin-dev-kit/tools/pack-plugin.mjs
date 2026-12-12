@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* global process, Buffer */
 /**
- * 把插件目录打成可安装 / 可上传 Aurora Center 市场的 zip（工具包 v0.5.9）。
+ * 把插件目录打成可安装 / 可上传 Aurora Center 市场的 zip（工具包 v0.8.9）。
  *
  *   node tools/pack-plugin.mjs <插件目录> [--out <输出.zip>] [--no-check]
  *

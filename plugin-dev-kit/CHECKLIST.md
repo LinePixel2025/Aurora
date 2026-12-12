@@ -39,6 +39,8 @@
 - [ ] 网络只经 `ctx.net.fetch`；私网访问同时声明 `net.private`
 - [ ] 推送目标都在清单内；事件名合法；payload ≤ 64 KB；频率 ≤ 20/s
 - [ ] `invokePanel` / `invokeWidget` 处理 `method === 'event'` 并返回新 schema
+- [ ] 进度卡：`ctx.progress.start` 后持续 `update`，完成 / 失败 / 取消都调 `finish`；用户关闭后停止更新；
+      用到它时 `minAuroraVersion` ≥ `0.8.9`
 - [ ] 临时对话框：`ctx.ui.openDialog` 只有声明过的 `dialogId`；页面型在 `invokeDialog` 里返回 `{ close: true }`
       才会关闭；`submitted: false` 的取消路径不保存数据
 - [ ] 页面只有 `window.auroraPlugin`，无内联脚本 / 外部 CDN / `fetch`
