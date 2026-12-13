@@ -54,6 +54,18 @@ describe('插件清单 schema', () => {
     expect(result.manifest?.contributes.tools).toEqual([])
   })
 
+  it('transfer 权限与两个传输事件名通过清单校验', () => {
+    const result = parsePluginManifest(
+      baseManifest({
+        permissions: ['transfer', 'events'],
+        events: ['transfer.progress', 'transfer.completed'],
+      }),
+    )
+    expect(result.ok).toBe(true)
+    expect(result.manifest?.permissions).toContain('transfer')
+    expect(result.manifest?.events).toEqual(['transfer.progress', 'transfer.completed'])
+  })
+
   it('apiVersion 不匹配时拒绝', () => {
     const result = parsePluginManifest(baseManifest({ apiVersion: 99 }))
     expect(result.ok).toBe(false)

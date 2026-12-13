@@ -366,6 +366,12 @@ export const IPC = {
     transfersChanged: 'center:transfersChanged',
     /** 按账本记录 id 打开文件 / 定位（不开放任意路径打开） */
     openTransfer: 'center:openTransfer',
+    /** 局域网入站放行状态（Windows 防火墙规则） */
+    networkAccess: 'center:networkAccess',
+    /** 申请局域网入站放行（会弹 UAC；已放行则直接返回，不打扰用户） */
+    networkAccessEnsure: 'center:networkAccessEnsure',
+    /** 撤销局域网入站放行（会弹 UAC；撤销后不再自动申请） */
+    networkAccessRevoke: 'center:networkAccessRevoke',
   },
   /**
    * 自动化（v0.2.5，docs/13 §9）：定义 CRUD + 历史 + 手动触发 + 组件目录。

@@ -8,6 +8,11 @@
  * 与文档模板共用同一份口径。
  */
 import type { PluginUsageQuery, PluginUsageSummary } from './usage.js'
+import type {
+  PluginTransferPrepared,
+  PluginTransferProgress,
+  PluginTransferRecord,
+} from './transfer.js'
 
 export const PLUGIN_RPC_VERSION = 1 as const
 
@@ -147,6 +152,12 @@ export const PLUGIN_CLIENT_CALLS = {
   setConfig: 'config.set',
   /** 本机用量统计（`usage` 权限，docs/14 §4.1）：只读聚合 */
   usageSummary: 'usage.summary',
+  /** 本机文件传输（`transfer` 权限，docs/14 §4.2）：进度 / 记录 / 取消 / 清空 / 发起 */
+  transferList: 'transfer.list',
+  transferActive: 'transfer.active',
+  transferCancel: 'transfer.cancel',
+  transferClear: 'transfer.clear',
+  transferPrepare: 'transfer.prepare',
 } as const
 
 /** 宿主可投递给插件的事件名（清单 `events` 只能从这里选）。 */
@@ -158,6 +169,10 @@ export const PLUGIN_HOST_EVENTS = [
   'session.created',
   'session.deleted',
   'theme.changed',
+  /** 传输进度（进行中；需 `transfer` 权限，docs/14 §4.2） */
+  'transfer.progress',
+  /** 传输终态（完成 / 失败 / 已取消；需 `transfer` 权限） */
+  'transfer.completed',
 ] as const
 
 export type PluginHostEventName = (typeof PLUGIN_HOST_EVENTS)[number]
@@ -285,6 +300,28 @@ export interface PluginContext {
    */
   usage: {
     summary(query?: PluginUsageQuery): Promise<PluginUsageSummary>
+  }
+  /**
+   * 本机文件传输（2026-12，docs/14 §4.2）：需要 `transfer` 权限。
+   *
+   * 三条传输路径（局域网直传 / Center 中转接收 / 上传到 Center）共用同一份
+   * 「传输活动登记表」，插件看到的就是用户看到的同一口径。记录里的 `path`
+   * 是本机绝对路径（与渲染层一致）。
+   *
+   * `cancel` 与 `clear` 是破坏性操作：插件进程本就有当前用户的完整权限，
+   * 这里只是**如实声明能力面**，不再二次确认（确认权在安装弹窗）。
+   */
+  transfer: {
+    /** 已完成的传输记录（时间倒序；limit 默认 50、上限 200） */
+    list(input?: { limit?: number }): Promise<PluginTransferRecord[]>
+    /** 正在进行的传输快照 */
+    active(): Promise<PluginTransferProgress[]>
+    /** 取消一条在途传输；未知 / 已终态返回 false */
+    cancel(input: { id: string }): Promise<boolean>
+    /** 清空本机传输账本（只清元数据，不删文件本体） */
+    clear(): Promise<{ cleared: number }>
+    /** 发起一次局域网接收，返回一次性票据（绑定配置的 Center 同源） */
+    prepare(input: { name: string; size: number }): Promise<PluginTransferPrepared>
   }
   net: {
     fetch(input: {

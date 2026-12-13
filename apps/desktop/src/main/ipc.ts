@@ -95,6 +95,7 @@ import {
   type ChatStageImageRequest,
   type ChatStageImageResult,
   type CenterConnectionStatus,
+  type CenterNetworkAccessStatus,
   type CenterDeviceLoginRequest,
   type CenterDeviceLoginStarted,
   type CenterOfficialModelCatalog,
@@ -429,6 +430,12 @@ export interface DesktopDeps {
   updateNoticeAck?: (request: UpdateNoticeAckRequest) => boolean | Promise<boolean>
   /** Aurora Center 连接（center:status，docs/12）。未装配时（理论上不会）按未启用回答 */
   center?: CenterConnectionLike
+  /** 局域网入站放行（Windows 防火墙，docs/12 §7）；申请 / 撤销会弹 UAC */
+  centerNetworkAccess?: {
+    status(): Promise<CenterNetworkAccessStatus>
+    ensure(): Promise<CenterNetworkAccessStatus>
+    revoke(): Promise<CenterNetworkAccessStatus>
+  }
   /** 本机 Center 文件传输账本；主界面「文件传输」页读取与打开动作走它 */
   transfers?: CenterFileTransferStore
   /** 自动化引擎（automation:*，docs/13 §9）。未装配时六条通道按 E_INVALID_STATE 如实报错 */
@@ -2172,6 +2179,25 @@ export function registerIpc(deps: DesktopDeps): () => void {
     if (deps.transfers === undefined) return err('E_INVALID_STATE', '文件传输账本尚未装配')
     const items = await deps.transfers.list()
     return ok({ items, total: items.length })
+  })
+  // 局域网入站放行（docs/12 §7）：查询不带 UAC；申请 / 撤销会弹 UAC。
+  handle<CenterNetworkAccessStatus>(IPC.center.networkAccess, async () => {
+    if (deps.centerNetworkAccess === undefined) {
+      return err('E_INVALID_STATE', '局域网放行服务尚未装配')
+    }
+    return ok(await deps.centerNetworkAccess.status())
+  })
+  handle<CenterNetworkAccessStatus>(IPC.center.networkAccessEnsure, async () => {
+    if (deps.centerNetworkAccess === undefined) {
+      return err('E_INVALID_STATE', '局域网放行服务尚未装配')
+    }
+    return ok(await deps.centerNetworkAccess.ensure())
+  })
+  handle<CenterNetworkAccessStatus>(IPC.center.networkAccessRevoke, async () => {
+    if (deps.centerNetworkAccess === undefined) {
+      return err('E_INVALID_STATE', '局域网放行服务尚未装配')
+    }
+    return ok(await deps.centerNetworkAccess.revoke())
   })
   handle<string>(IPC.center.openTransfer, async (request: CenterFileTransferOpenRequest) => {
     if (deps.transfers === undefined) return err('E_INVALID_STATE', '文件传输账本尚未装配')

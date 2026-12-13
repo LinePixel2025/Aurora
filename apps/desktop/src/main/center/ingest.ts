@@ -6,7 +6,7 @@
  * 显式配置的可信目标，与 LLM 出网不同源；docs/12 §11 已注明。
  */
 import { createReadStream, promises as fs } from 'node:fs'
-import { Readable } from 'node:stream'
+import { Readable, Transform } from 'node:stream'
 
 export interface UploadOptions {
   /** Center 服务器地址（与 WS 同源；http(s)/ws(s) 均可，内部统一成 http origin） */
@@ -16,6 +16,10 @@ export interface UploadOptions {
   path: string
   note?: string
   fetchImpl?: typeof fetch
+  /** 中断信号：用户取消在途上传时 abort（上传不落临时文件，无需清理） */
+  signal?: AbortSignal
+  /** 上传进度（此前上传路径完全没有进度上报，本轮补齐） */
+  onProgress?: (progress: { sentBytes: number; totalBytes: number; bytesPerSecond: number }) => void
 }
 
 export interface UploadResult {
@@ -28,7 +32,7 @@ export interface UploadResult {
 export class CenterUploadError extends Error {
   constructor(
     message: string,
-    public readonly code: 'E_NOT_CONFIGURED' | 'E_IO' | 'E_HTTP' | 'E_RESPONSE',
+    public readonly code: 'E_NOT_CONFIGURED' | 'E_IO' | 'E_HTTP' | 'E_RESPONSE' | 'E_CANCELLED',
   ) {
     super(message)
   }
@@ -60,6 +64,26 @@ export async function uploadFileToCenter(options: UploadOptions): Promise<Upload
   }
   const url = `${origin}/api/ingest/files${options.note ? `?note=${encodeURIComponent(options.note)}` : ''}`
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
+  // 读流经一个计数 Transform：上传进度此前完全没有上报，本轮补齐。
+  // 进度回调失败绝不影响上传本身（进度是锦上添花）。
+  const startedAt = Date.now()
+  let sentBytes = 0
+  const counter = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      sentBytes += chunk.length
+      try {
+        options.onProgress?.({
+          sentBytes,
+          totalBytes: stat.size,
+          bytesPerSecond: sentBytes / Math.max((Date.now() - startedAt) / 1000, 0.1),
+        })
+      } catch {
+        // 忽略：进度回调不该打断上传
+      }
+      callback(null, chunk)
+    },
+  })
+  const fileStream = createReadStream(options.path).pipe(counter)
   let response: Response
   try {
     response = await fetchImpl(url, {
@@ -71,12 +95,15 @@ export async function uploadFileToCenter(options: UploadOptions): Promise<Upload
         'Content-Type': 'application/octet-stream',
       },
       // undici 需要 web 流；Node 的 fs 流经 Readable.toWeb 转换
-      body: Readable.toWeb(createReadStream(options.path)) as unknown as NonNullable<
-        RequestInit['body']
-      >,
+      body: Readable.toWeb(fileStream) as unknown as NonNullable<RequestInit['body']>,
       duplex: 'half',
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     } as RequestInit)
   } catch (error) {
+    // 取消 ≠ 失败
+    if (options.signal?.aborted === true) {
+      throw new CenterUploadError('上传已取消', 'E_CANCELLED')
+    }
     throw new CenterUploadError(`上传请求失败：${String(error)}`, 'E_HTTP')
   }
   if (!response.ok) {

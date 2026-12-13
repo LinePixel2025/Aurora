@@ -300,6 +300,10 @@ const api: AuroraApi = {
     transfers: () => invoke(IPC.center.transfers),
     onTransfersChanged: (listener) => subscribe(IPC.center.transfersChanged, listener),
     openTransfer: (request) => invoke(IPC.center.openTransfer, request),
+    // 局域网入站放行：查询不带 UAC，申请 / 撤销会弹 UAC
+    networkAccess: () => invoke(IPC.center.networkAccess),
+    networkAccessEnsure: () => invoke(IPC.center.networkAccessEnsure),
+    networkAccessRevoke: () => invoke(IPC.center.networkAccessRevoke),
   },
   // 自动化（docs/13 §9）：定义 CRUD + 历史 + 手动触发 + 组件目录
   automation: {

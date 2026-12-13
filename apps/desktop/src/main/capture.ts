@@ -12204,6 +12204,91 @@ export const SETTINGS_VOICE_FIELDS_SCRIPT = `(() => {
  * 隔离 userData 无令牌 → 徽章必须是"未登录"、clientId 显示"尚未生成"；连接状态卡必须常在。
  * 不点击登录（会真的打开浏览器），只断言入口在。
  */
+/**
+ * Center 页的拍图前置：把**局域网放行区组**滚进视口。
+ *
+ * 它在 Center 页中部偏下，而设置窗是固定高度 + 内部滚动 —— 不滚的话这张 PNG
+ * 只拍得到页头，「状态文案 / 两个按钮」这条人工核对项就无从核对。
+ *
+ * 只滚 DOM、不改任何配置，也**不点任何按钮**（申请 / 撤销都会弹管理员授权）。
+ */
+export const SETTINGS_CENTER_NETWORK_SCROLL_ACT = `(async () => {
+  try {
+    const anchor = document.querySelector('[data-field="center.networkAccess"]')
+    if (anchor === null) return { ok: false, reason: 'no center.networkAccess anchor' }
+    anchor.scrollIntoView({ block: 'center' })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    // 防火墙现状是主进程**异步**查回来的（Get-NetFirewallRule 要 2~3 秒），
+    // 不等它落定就截图，拍到的只会是「查询中」。
+    const summary = () => {
+      const head = anchor.closest('.section-card')
+      const node = head === null ? null : head.querySelector('.group-summary')
+      return node === null ? '' : (node.textContent || '').trim()
+    }
+    for (let i = 0; i < 40; i += 1) {
+      const text = summary()
+      if (text !== '' && text !== '查询中') break
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+    return { ok: true, scrolled: true, summary: summary() }
+  } catch (error) {
+    return { ok: false, reason: String(error) }
+  }
+})()`
+
+export const SETTINGS_CENTER_NETWORK_SCRIPT = `(async () => {
+  try {
+    const section = document.querySelector('[data-field="center.networkAccess"]')
+    const rect = section === null ? null : section.getBoundingClientRect()
+    const allButtons = Array.from(document.querySelectorAll('button'))
+    const labelOf = (button) => (button.textContent || '').trim()
+    const ensureButton = allButtons.find((button) => labelOf(button) === '重新申请')
+    const revokeButton = allButtons.find((button) => labelOf(button) === '撤销放行')
+    const buttonRect = ensureButton === undefined ? null : ensureButton.getBoundingClientRect()
+    // 状态文案在区组头（.group-head），正文在 .group-body —— 取整张卡片的文字
+    const card = section === null ? null : section.closest('.section-card')
+    const sectionText = card === null ? '' : (card.textContent || '')
+    const states = ['已放行', '未放行', '已撤销', '当前系统不支持']
+    const stateText = states.find((item) => sectionText.indexOf(item) !== -1) || ''
+
+    return {
+      network: {
+        sectionPresent: section !== null,
+        sectionVisible: rect !== null && rect.width > 0 && rect.height > 0,
+        ensureButtonPresent: ensureButton !== undefined,
+        revokeButtonPresent: revokeButton !== undefined,
+        ensureButtonVisible: buttonRect !== null && buttonRect.width > 0 && buttonRect.height > 0,
+        // 状态文案随主进程返回变化（已放行 / 未放行 / 已撤销 / 当前系统不支持），只如实记录
+        stateText: stateText,
+        // 说明句提到防火墙 —— 证明量的是这一区组，不是页面上别的卡片
+        mentionsFirewall: sectionText.indexOf('防火墙') !== -1,
+      },
+      pass:
+        section !== null &&
+        rect !== null &&
+        rect.width > 0 &&
+        rect.height > 0 &&
+        ensureButton !== undefined &&
+        revokeButton !== undefined &&
+        buttonRect !== null &&
+        buttonRect.width > 0 &&
+        buttonRect.height > 0 &&
+        sectionText.indexOf('防火墙') !== -1,
+    }
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
+
+/**
+ * 局域网放行区组（docs/12 §5.3，2026-12）。
+ *
+ * 独立场景：它有**自己的状态语义**（已放行 / 未放行 / 已撤销 / 当前系统不支持），
+ * 与 Center 页其它区组无关，因此单列一条判据。
+ *
+ * 判据只量**矩形**（宽高 > 0）与两个按钮在不在 —— 不靠"存在即算过"；
+ * 状态文案随主进程返回值变化，只如实记录、不作为通过条件。
+ */
 export const SETTINGS_CENTER_FIELDS_SCRIPT = `(async () => {
   try {
     const count = (selector) => document.querySelectorAll(selector).length
@@ -17446,6 +17531,16 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
     query: { page: 'llm' },
     act: SETTINGS_CENTER_PROVIDER_ACT,
     check: SETTINGS_CENTER_IMAGEGEN_CHECK,
+  })
+  // Center 页 · 局域网放行区组（docs/12 §5.3，2026-12）：独立场景。
+  // 单独列一条是因为它有**自己的状态语义**（已放行 / 未放行 / 已撤销 / 当前系统不支持），
+  // 与 Center 页其它区组无关；不点任何按钮（申请 / 撤销都会弹管理员授权）。
+  plan.push({
+    name: 'settings',
+    file: 'settings-center-network.png',
+    query: { page: 'center' },
+    act: SETTINGS_CENTER_NETWORK_SCROLL_ACT,
+    check: SETTINGS_CENTER_NETWORK_SCRIPT,
   })
   // "会话管理"页 · 项目区组（2026-09-30 自"通用"页迁入，docs/06 §5.1）：
   // prepare 先建出真实项目根（让"根可用"这个健康态成立），act 把项目登记进 projects.list，

@@ -409,6 +409,65 @@ GET /api/client/device/info?code=<userCode>                      （无需登录
 不出现在客户端左栏但仍可远程输入）。远程与本地对同一会话的写入顺序由客户端串行化
 （AgentHost 的 `active` 槽本身按会话互斥，`E_BUSY` 是唯一交叉语义）。
 
+### 5.1 传输活动登记（客户端本机口径）
+
+三条传输路径（局域网直传 / Center 中转接收 / 上传到 Center）此前各报各的进度，
+进度只活在各自函数的局部变量里 —— 没有任何跨模块的「在途传输」视图。
+本轮把它们收敛到**同一份登记表**：`apps/desktop/src/main/center/transfer-activity.ts`。
+
+| 路径 | 方向 / 通道 | 中断方式 | 落盘清理 |
+| --- | --- | --- | --- |
+| 局域网直传（`main/center/lan-transfer.ts`） | download / lan | 断掉上传连接（`req.destroy()`） | `finally` 删 `.part`、票据作废 |
+| Center 中转接收（`main/center/deliver.ts`） | download / relay | `AbortController` → fetch 中断 | `finally` 删 `.part` |
+| 上传到 Center（`main/center/ingest.ts`） | upload / relay | `AbortController` → fetch 中断 | 上传不落临时文件 |
+
+- 登记表持有每个在途传输的 `abort` 回调；`cancel()` 先把状态落成 `cancelled` 再叫停，
+  因此**取消 ≠ 失败**：路径层随后上报的失败不会把终态改写成 `failed`，
+  用户看到的是「已取消」而不是「文件接收失败」。
+- 被取消的传输**不写入账本**（只有成功才 append）。
+- 上传路径此前**完全没有进度上报**，本轮补齐（`ingest.ts` 的计数 Transform）。
+- 在途上限 16 条、终态条目上限 32 条、终态保留 60 秒（防失控常量，不做成设置项）。
+- 账本（`<userData>/center-file-transfers.json`）只存**元数据**，
+  `clear()` 清空的是账本，不删文件本体。
+
+### 5.2 插件传输端口
+
+登记表的读写经插件端口开放给插件（`ctx.transfer.*`，需 `transfer` 权限）：
+`list` / `active` / `cancel` / `clear` / `prepare`，外加两个事件
+`transfer.progress` / `transfer.completed`。完整口径见 docs/14 `4.2。
+
+`prepare`（发起一次局域网接收）的票据**强制绑定「配置里的 Center 服务器 origin」** ——
+插件拿不到「向任意站点开一个接收口」的能力；Center 未配置时直接拒绝，不创建票据、不起监听。
+
+### 5.3 局域网入站放行（Windows 防火墙）
+
+局域网直传监听的是**随机端口**（`server.listen(0, "0.0.0.0")`），端口不可预测，
+防火墙只能**按程序**放行 —— 而 Windows 默认拦入站。
+`apps/desktop/src/main/center/network-access.ts` 负责这件事：
+
+| 项 | 口径 |
+| --- | --- |
+| 规则名 | `Aurora LAN Transfer`（ASCII 固定串） |
+| 范围 | 入站 / 允许 / TCP / 仅本程序 / 专用或域网络 / 仅本地子网 |
+| 触发 | app ready 后、以及 `center.allowFileTransfer` 由关→开时各申请一次 |
+| 频次 | 每次应用运行最多一次提权尝试（用户拒绝后不反复弹） |
+| 撤销 | 设置页「撤销放行」= 提权删规则 + 写撤销标记，此后不再自动申请 |
+| 重新申请 | 设置页「重新申请」= 清掉撤销标记 + 重新提权建规则（用户显式发起，不受付权次数限制） |
+
+两条容易踩的坑，代码里都显式处理了：
+
+1. **不能只看规则名是否存在**：重装 / 换安装目录会让 exe 路径漂移，
+   一条指向旧 exe 的规则挡不住当前进程 —— 必须比对 `Program` 路径，
+   不一致就删旧规则重建。
+2. **不能解析本地化文本**：`Get-NetFirewallRule` 的输出在中文系统上是中文，
+   所以只读不变量属性（`Enabled` / `Direction` / `Action` / `Program`）。
+
+提权用「脚本落盘 → `Start-Process -Verb RunAs` → 执行完删脚本」：
+脚本正文只有规则定义与 exe 路径，**没有任何凭据**；提权后**重新查询确认**
+（存在性 + 路径一致）才算成功，不靠子进程退出码判成败。
+撤销标记写在 `<userData>/lan-network-access.json`（**不进配置 Schema**，不升 `CONFIG_VERSION`）。
+卸载时由 NSIS 脚本（`build/installer.nsh`）删掉规则 ——
+按程序放行的规则不该在程序卸载后还留在系统里。
 ## 6. 状态快照与远程配置
 
 ### 6.1 ClientStatus（连接后与每次相关变更时上报）
@@ -660,6 +719,9 @@ Schema / 默认值 / 迁移见 docs/08 §1。要点：
   任意服务器；启用与登录只能由用户在设置页操作（`center:login` 也不对 AI 开放）。
 - 三个 `allow*` 开关是**客户端本地的最终闸门**：Center 发来的命令类别若被对应开关
   拒绝，客户端回 `result: { ok: false, error: 'E_REMOTE_DISABLED' }`，Center 端如实展示。
+- **局域网放行不是配置项**：Windows 防火墙的入站放行规则由主进程按需申请（`5.3`），
+  撤销标记落在 `<userData>/lan-network-access.json`，**不进 settings、不升 `CONFIG_VERSION`**。
+  设置页「Aurora Center」页有独立的「局域网放行」区组，展示现状并提供「重新申请」/「撤销放行」。
 
 ## 8. Aurora Center Tools Kit（Agent 工具）
 

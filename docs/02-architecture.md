@@ -94,6 +94,8 @@ metrics-changed` 时提示条重新贴边 + 重算 shape，其余非最大化窗
 | `browser-agent-sessions`                      | Agent 浏览器会话的并发槽位与空闲释放（electron-free，可单测；上限与空闲时长走 live getter）        |
 | `computer-use/*`                              | Computer Use（v39，06 §28）：常驻 PowerShell 输入宿主、坐标 / 应用策略 / 会话服务 / 截屏与浮层协调；工具与端口分层，纯逻辑可单测 |
 | `center/*`                                    | Aurora Center 连接器：出站 WS、重连、远程命令处理（会话 / 配置 / 模式），见 12                     |
+| `center/transfer-activity`                   | 传输活动登记表：三条传输路径（局域网直传 / 中转接收 / 上传）共用的在途视图与取消能力；见 12 `5.1    |
+| `center/network-access`                      | 局域网入站放行（Windows 防火墙）：按程序放行的规则申请 / 撤销与状态查询；见 12 `5.3                 |
 | `ipc`                                         | IPC 通道注册（契约见 §6）                                                                          |
 
 ### 3.2 Agent 内核（`packages/agent-core`，纯 Node，不依赖 Electron）

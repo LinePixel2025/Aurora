@@ -7,10 +7,13 @@ import {
   PLUGIN_RPC_VERSION,
   type Logger,
   type PluginRpcMessage,
+  type PluginTransferProgress,
+  type PluginTransferRecord,
   type PluginUsageSummary,
   type Settings,
 } from '@aurora/shared'
 import { PluginManager } from './manager.js'
+import { TransferPortError } from '../center/transfer-activity.js'
 import { PluginRpcPeer } from './protocol.js'
 import type {
   PluginProcessCallbacks,
@@ -225,6 +228,8 @@ interface Harness {
   openDialogs: Array<{ pluginId: string; dialogId: string; params: unknown }>
   /** 插件进程退出 / 停用后要求宿主关闭的临时窗口 */
   closedDialogs: string[]
+  /** 插件 `ctx.transfer.*` 落到宿主端口的记录 */
+  transferCalls: Array<{ method: string; input: unknown }>
 }
 
 const harnesses: Harness[] = []
@@ -306,6 +311,7 @@ async function createHarness(options: HarnessOptions): Promise<Harness> {
   const usageQueries: Harness['usageQueries'] = []
   const openDialogs: Harness['openDialogs'] = []
   const closedDialogs: Harness['closedDialogs'] = []
+  const transferCalls: Harness['transferCalls'] = []
   const manager = new PluginManager({
     userData,
     hostVersion: '0.6.0',
@@ -362,6 +368,59 @@ async function createHarness(options: HarnessOptions): Promise<Harness> {
       usageQueries.push(query)
       return fixedUsageSummary()
     },
+    // 本机文件传输端口（docs/14 §4.2）：记录插件请求落到宿主的样子
+    transfers: {
+      list: async (limit): Promise<PluginTransferRecord[]> => {
+        transferCalls.push({ method: 'list', input: limit })
+        const records: PluginTransferRecord[] = [
+          {
+            id: 'tr-1',
+            direction: 'download',
+            transport: 'lan',
+            name: '报告.pdf',
+            size: 1024,
+            completedAt: '2026-12-13T08:00:00.000Z',
+            path: 'C:\\下载\\报告.pdf',
+          },
+        ]
+        return records.slice(0, limit ?? 1)
+      },
+      active: async (): Promise<PluginTransferProgress[]> => {
+        transferCalls.push({ method: 'active', input: undefined })
+        return [
+          {
+            id: 'ta-1',
+            direction: 'download',
+            transport: 'relay',
+            name: '大文件.zip',
+            totalBytes: 100,
+            receivedBytes: 40,
+            bytesPerSecond: 1024,
+            startedAt: '2026-12-13T08:00:00.000Z',
+            state: 'active',
+          },
+        ]
+      },
+      cancel: async (id) => {
+        transferCalls.push({ method: 'cancel', input: id })
+        return id === 'ta-1'
+      },
+      clear: async () => {
+        transferCalls.push({ method: 'clear', input: undefined })
+        return { cleared: 3 }
+      },
+      prepare: async (input) => {
+        transferCalls.push({ method: 'prepare', input })
+        if (input.origin !== undefined && input.origin !== 'https://center.example') {
+          throw new TransferPortError('origin 与配置的 Center 服务器不同源', 'E_INVALID_ARGUMENT')
+        }
+        return {
+          urls: ['http://192.168.1.10:51234/receive'],
+          token: 'ticket-token',
+          expiresAt: '2026-12-13T08:05:00.000Z',
+        }
+      },
+    },
   })
   await manager.init()
 
@@ -378,6 +437,7 @@ async function createHarness(options: HarnessOptions): Promise<Harness> {
     usageQueries,
     openDialogs,
     closedDialogs,
+    transferCalls,
   }
   harnesses.push(harness)
   return harness
@@ -1105,5 +1165,125 @@ describe('PluginManager · 页面反馈透传', () => {
     await expect(h.manager.invokePanel(PLUGIN_ID, 'board', 'delete-task', {})).resolves.toEqual({
       error: '过去周只读，不能修改',
     })
+  })
+})
+
+describe('PluginManager · 文件传输端口', () => {
+  const transferManifest = (permissions: string[]): Record<string, unknown> =>
+    helloManifest({
+      permissions: ['tools', 'storage', 'automation.events', ...permissions],
+      events: ['transfer.progress', 'transfer.completed'],
+    })
+
+  it('缺 transfer 权限：五个调用一律 E_PLUGIN_PERMISSION，且不落到宿主端口', async () => {
+    const h = await createHarness({ mode: 'dev' })
+    await h.manager.invokeTool(PLUGIN_ID, 'echo', { text: 'x' })
+    const handle = h.created[0]!
+
+    for (const method of [
+      'transfer.list',
+      'transfer.active',
+      'transfer.cancel',
+      'transfer.clear',
+      'transfer.prepare',
+    ]) {
+      const response = await hostCall(handle, method, { id: 'ta-1', name: 'a.bin', size: 10 })
+      expect(response.ok).toBe(false)
+      if (response.ok === false) expect(response.error.code).toBe('E_PLUGIN_PERMISSION')
+    }
+    expect(h.transferCalls).toEqual([])
+  })
+
+  it('有 transfer 权限：list / active / cancel / clear 都落到宿主端口', async () => {
+    const h = await createHarness({
+      mode: 'dev',
+      manifest: transferManifest(['transfer', 'events']),
+    })
+    await h.manager.invokeTool(PLUGIN_ID, 'echo', { text: 'x' })
+    const handle = h.created[0]!
+
+    const list = await hostCall(handle, 'transfer.list', { limit: 10 })
+    expect(list.ok).toBe(true)
+    const active = await hostCall(handle, 'transfer.active', {})
+    expect(active.ok).toBe(true)
+    const cancel = await hostCall(handle, 'transfer.cancel', { id: 'ta-1' })
+    expect(cancel.ok).toBe(true)
+    if (cancel.ok) expect(cancel.result).toBe(true)
+    const clear = await hostCall(handle, 'transfer.clear', {})
+    expect(clear.ok).toBe(true)
+
+    expect(h.transferCalls.map((call) => call.method)).toEqual([
+      'list',
+      'active',
+      'cancel',
+      'clear',
+    ])
+  })
+
+  it('prepare：参数校验 + origin 必须与配置的 Center 同源', async () => {
+    const h = await createHarness({
+      mode: 'dev',
+      manifest: transferManifest(['transfer', 'events']),
+    })
+    await h.manager.invokeTool(PLUGIN_ID, 'echo', { text: 'x' })
+    const handle = h.created[0]!
+
+    const badName = await hostCall(handle, 'transfer.prepare', { name: '', size: 10 })
+    expect(badName.ok).toBe(false)
+    const badSize = await hostCall(handle, 'transfer.prepare', { name: 'a.bin', size: -1 })
+    expect(badSize.ok).toBe(false)
+
+    const wrongOrigin = await hostCall(handle, 'transfer.prepare', {
+      name: 'a.bin',
+      size: 10,
+      origin: 'https://evil.example',
+    })
+    expect(wrongOrigin.ok).toBe(false)
+    if (wrongOrigin.ok === false) {
+      expect(wrongOrigin.error.code).toBe('E_PLUGIN_INVALID_ARGS')
+    }
+
+    const accepted = await hostCall(handle, 'transfer.prepare', {
+      name: 'a.bin',
+      size: 10,
+      origin: 'https://center.example',
+    })
+    expect(accepted.ok).toBe(true)
+  })
+
+  it('传输事件额外要求 transfer 权限：只声明 events 的插件收不到', async () => {
+    const h = await createHarness({
+      mode: 'dev',
+      manifest: transferManifest(['events']),
+    })
+    await h.manager.invokeTool(PLUGIN_ID, 'echo', { text: 'x' })
+    await waitFor(() => h.manager.get(PLUGIN_ID)?.status === 'ready')
+    const handle = h.created[0]!
+
+    await h.manager.deliverEvent('transfer.progress', { id: 'ta-1' }, 'transfer')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(
+      handle.sent.filter((message) => message.kind === 'req' && message.method === 'event.deliver'),
+    ).toHaveLength(0)
+  })
+
+  it('声明了 transfer 权限的插件能收到传输事件', async () => {
+    const h = await createHarness({
+      mode: 'dev',
+      manifest: transferManifest(['transfer', 'events']),
+    })
+    await h.manager.invokeTool(PLUGIN_ID, 'echo', { text: 'x' })
+    await waitFor(() => h.manager.get(PLUGIN_ID)?.status === 'ready')
+    const handle = h.created[0]!
+
+    await h.manager.deliverEvent('transfer.progress', { id: 'ta-1' }, 'transfer')
+    await waitFor(() =>
+      handle.sent.some((message) => message.kind === 'req' && message.method === 'event.deliver'),
+    )
+    const delivered = handle.sent.find(
+      (message): message is RequestMessage =>
+        message.kind === 'req' && message.method === 'event.deliver',
+    )
+    expect(delivered?.params).toMatchObject({ event: 'transfer.progress' })
   })
 })

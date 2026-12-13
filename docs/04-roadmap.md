@@ -593,6 +593,27 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
 | v0.5.2（2026-10-24） | 桌面小组件窗口层级（floating / normal / desktop）与原生 Acrylic（`windowMaterial`）；用户逐 widget 覆盖；独立 `plugin-dev-kit/` | [release-notes/v0.5.2.md](./release-notes/v0.5.2.md)、[docs/14 §5.3](./14-plugin-system.md)、[docs/15 §7.5](./15-plugin-development-guide.md) |
 | v0.5.1（2026-10-24） | 插件系统 v36（清单优先 / 独立进程 / 面板与沙箱页面 / 桌面与提示条小组件 / 事件推送 / Center 市场 / 配置 `plugins` 与迁移 v35→v36） | [release-notes/v0.5.1.md](./release-notes/v0.5.1.md)、[docs/14](./14-plugin-system.md)、[docs/15](./15-plugin-development-guide.md) |
 
+## 2026-12 传输插件端口与局域网放行轮（配置 Schema 不变）
+
+**目标**：把本机文件传输的「进行中」与「已完成」开放给插件，并让局域网直传不再被系统静默拦截。
+
+- **传输活动登记表**（`main/center/transfer-activity.ts`）：三条传输路径（局域网直传 /
+  Center 中转接收 / 上传到 Center）收敛到同一份在途视图；取消先落 `cancelled` 再叫停，
+  因此「取消 ≠ 失败」，被取消的传输不写账本。
+- **插件传输端口**（`ctx.transfer.*`，新增 `transfer` 权限）：`list` / `active` / `cancel` /
+  `clear` / `prepare`，外加 `transfer.progress` / `transfer.completed` 两个事件
+  （额外要求 `transfer` 权限）。`prepare` 的票据强制绑定配置的 Center 同源。
+- **局域网入站放行**（`main/center/network-access.ts`）：随机端口只能按程序放行；
+  缺规则时启动自动申请一次（弹 UAC），规则仅限「本程序 + TCP 入站 + 专用/域网络 + 本地子网」；
+  规则存在但指向旧 exe 时判为未放行并重建；设置页可重新申请 / 撤销，卸载时 NSIS 清理规则。
+- **上传路径补齐进度上报**（此前完全没有）：`center_send_file` 现在同样进登记表、可取消。
+- **不升 `CONFIG_VERSION`**：撤销标记落在 `<userData>/lan-network-access.json`，
+  与账本同款先例（独立 JSON，不进配置 Schema）。
+- **验证**：新增 `transfer-activity.test.ts` / `network-access.test.ts`；扩 LAN 取消、账本 `clear`、
+  插件权限门控与事件门控、清单校验、deliver / ingest 中断与进度。
+
+风险与回退：`transfer` 权限可整组不授予（插件看不到传输面）；防火墙规则不创建时局域网直传
+降级为「可能不可达」（网页端已有对应文案）；提权失败不阻塞启动。
 ## 2026-10-24 插件系统轮（配置 Schema v36）
 
 **目标**：让第三方插件扩展 Aurora 的 Agent 能力与界面，并提供可被其他编码 Agent 遵循的开发契约。

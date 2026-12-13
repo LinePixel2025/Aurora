@@ -20,6 +20,7 @@ import { basename, extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { httpOriginOf } from './ingest.js'
+import { removeTempFile } from './temp-file.js'
 
 export interface DeliverOptions {
   /** Center 服务器地址（与 WS 同源；http(s)/ws(s) 均可，内部统一成 http origin） */
@@ -34,6 +35,8 @@ export interface DeliverOptions {
   /** 单文件上限（字节）；超限即中断并删除半截文件 */
   maxBytes: number
   fetchImpl?: typeof fetch
+  /** 中断信号：用户取消在途传输时 abort（临时文件照常清理） */
+  signal?: AbortSignal
   onProgress?: (progress: {
     receivedBytes: number
     totalBytes?: number
@@ -49,7 +52,8 @@ export interface DeliverResult {
 export class CenterDeliverError extends Error {
   constructor(
     message: string,
-    public readonly code: 'E_NOT_CONFIGURED' | 'E_IO' | 'E_HTTP' | 'E_TOO_LARGE' | 'E_INCOMPLETE',
+    public readonly code:
+      'E_NOT_CONFIGURED' | 'E_IO' | 'E_HTTP' | 'E_TOO_LARGE' | 'E_INCOMPLETE' | 'E_CANCELLED',
   ) {
     super(message)
   }
@@ -76,8 +80,13 @@ export async function downloadFileFromCenter(options: DeliverOptions): Promise<D
         Authorization: `Bearer ${options.token}`,
         'X-Client-Id': options.clientId,
       },
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
     })
   } catch (error) {
+    // 取消 ≠ 失败：用户主动取消不该显示成「文件接收失败」
+    if (options.signal?.aborted === true) {
+      throw new CenterDeliverError('接收已取消', 'E_CANCELLED')
+    }
     throw new CenterDeliverError(`下载请求失败：${String(error)}`, 'E_HTTP')
   }
   if (!response.ok) {
@@ -100,6 +109,8 @@ export async function downloadFileFromCenter(options: DeliverOptions): Promise<D
   const finalPath = await uniquePath(options.targetDir, safeName)
   const partPath = `${finalPath}.part`
   let size = 0
+  // 写流自己持有：收尾时先等它 close 再删 .part（Windows 上句柄未关时删不掉）
+  const writer = createWriteStream(partPath)
   try {
     await pipeline(
       Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]),
@@ -124,14 +135,18 @@ export async function downloadFileFromCenter(options: DeliverOptions): Promise<D
           yield chunk
         }
       },
-      createWriteStream(partPath),
+      writer,
     )
     // 服务器给的 size 只用于提示；以实际落盘字节数为准，不一致就如实报（代理截断 / 换源）
     await fs.rename(partPath, finalPath)
     return { path: finalPath, size }
   } catch (error) {
-    await fs.rm(partPath, { force: true }).catch(() => undefined)
+    // 先等写流关掉再删：open() 未完成时 rm 会「文件不存在」被忽略、随后文件才出现
+    await removeTempFile(partPath, writer)
     if (error instanceof CenterDeliverError) throw error
+    if (options.signal?.aborted === true) {
+      throw new CenterDeliverError('接收已取消', 'E_CANCELLED')
+    }
     throw new CenterDeliverError(`写入文件失败：${String(error)}`, 'E_IO')
   }
 }

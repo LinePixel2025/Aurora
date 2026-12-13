@@ -36,6 +36,8 @@ export interface CenterFileTransferStoreOptions {
   now?: () => Date
   writeDebounceMs?: number
   onChanged?: (record: CenterFileTransferRecord) => void
+  /** 账本被清空（渲染层据此重拉快照） */
+  onCleared?: () => void
 }
 
 interface TransferHistoryFile {
@@ -49,6 +51,7 @@ export class CenterFileTransferStore {
   private readonly now: () => Date
   private readonly writeDebounceMs: number
   private readonly onChanged?: (record: CenterFileTransferRecord) => void
+  private readonly onCleared?: () => void
   private records: CenterFileTransferRecord[] = []
   private loaded = false
   private loading: Promise<void> | undefined
@@ -62,6 +65,7 @@ export class CenterFileTransferStore {
     this.now = options.now ?? (() => new Date())
     this.writeDebounceMs = Math.max(0, options.writeDebounceMs ?? CENTER_TRANSFER_WRITE_DEBOUNCE_MS)
     this.onChanged = options.onChanged
+    this.onCleared = options.onCleared
   }
 
   /** 按完成时间倒序返回完整账本。 */
@@ -102,6 +106,27 @@ export class CenterFileTransferStore {
       this.logger.warn('文件传输记录变更通知失败', { error: String(error) })
     }
     return structuredClone(record)
+  }
+
+  /**
+   * 清空账本（只清元数据，**不删文件本体**）。
+   *
+   * 立即原子写盘（不走防抖）：清空是用户的显式动作，账本不该在磁盘上多留一会儿。
+   * 重复调用是幂等的：第二次返回 0。
+   */
+  async clear(): Promise<number> {
+    await this.ensureLoaded()
+    const cleared = this.records.length
+    if (cleared === 0) return 0
+    this.records = []
+    this.dirty = true
+    await this.writeNow()
+    try {
+      this.onCleared?.()
+    } catch (error) {
+      this.logger.warn('文件传输账本清空通知失败', { error: String(error) })
+    }
+    return cleared
   }
 
   /** 退出前立即落盘。 */
