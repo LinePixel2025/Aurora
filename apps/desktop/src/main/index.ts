@@ -90,6 +90,10 @@ import {
   type AgentToolCall,
   type ChatTurnChangesPayload,
   type ChangedFileInfo,
+  type PluginTransferCompleted,
+  type PluginTransferPrepared,
+  type PluginTransferProgress,
+  type PluginTransferRecord,
 } from '@aurora/shared'
 import { GuideRunner, ModeManager, createClassroomMode, createWorkMode } from '@aurora/modes'
 import { FileLogger } from './logger.js'
@@ -137,10 +141,16 @@ import { httpBaseUrlOf, requestClientLogin } from './center/client-login.js'
 import { CenterModelServices } from './center/model-services.js'
 import { createCenterAwareSettingsStore } from './center/aware-settings.js'
 import { resolveCapabilityRoute } from './center/service-routing.js'
-import { uploadFileToCenter } from './center/ingest.js'
+import { httpOriginOf, uploadFileToCenter } from './center/ingest.js'
 import { downloadFileFromCenter } from './center/deliver.js'
 import { LanTransfer } from './center/lan-transfer.js'
 import { CenterFileTransferStore } from './center/transfer-history.js'
+import {
+  TransferActivityRegistry,
+  TransferPortError,
+  type TransferActivitySnapshot,
+} from './center/transfer-activity.js'
+import { LanNetworkAccess } from './center/network-access.js'
 import {
   applyWhitelistedPaths,
   buildClientStatus,
@@ -556,6 +566,14 @@ let pluginManager: PluginManager | undefined
 let usageStats: UsageStatsStore | undefined
 /** Center 文件传输账本（主界面「文件传输」页；docs/12 §5） */
 let centerTransferStore: CenterFileTransferStore | undefined
+/** 传输活动登记表（docs/12 §5）：三条传输路径共用的「在途传输」视图 */
+let transferActivity: TransferActivityRegistry | undefined
+/** 局域网入站放行（Windows 防火墙，docs/12 §7） */
+let lanNetworkAccess: LanNetworkAccess | undefined
+/** 局域网直传服务（Center 连接器与插件 `transfer.prepare` 共用同一实例） */
+let lanTransferService: LanTransfer | undefined
+/** 上一次看到的「允许文件传输」状态：用来识别由关→开的沿（自动申请放行） */
+let lastFileTransferAllowed = false
 let pluginTools: PluginToolsRegistry | undefined
 /**
  * 插件工具面的最近一次注册快照（P0 / P1，docs/14 §3.1.1）。
@@ -1277,6 +1295,23 @@ async function bootstrap(): Promise<void> {
     file: join(userData, 'center-file-transfers.json'),
     logger: logger.child('center-transfers'),
     onChanged: (record) => windows?.sendTo('chat', IPC.center.transfersChanged, record),
+    // 账本被清空（插件 `ctx.transfer.clear()`）→ 渲染层重拉快照
+    onCleared: () => windows?.sendTo('chat', IPC.center.transfersChanged, null),
+  })
+  // 7.0.1 传输活动登记表（docs/12 §5）：三条传输路径共用同一份在途视图。
+  //       插件端口（`ctx.transfer.*`）与「取消在途传输」都从这里走。
+  transferActivity = new TransferActivityRegistry()
+  transferActivity.onChange((snapshot) => {
+    const event = snapshot.state === 'active' ? 'transfer.progress' : 'transfer.completed'
+    // 传输事件额外要求 `transfer` 权限：清单里写明订阅 ≠ 授权看这些内容
+    void pluginManager?.deliverEvent(event, toPluginTransferEvent(snapshot), 'transfer')
+  })
+  // 7.0.2 局域网入站放行（docs/12 §7）：直传监听的是随机端口，
+  //       防火墙只能按程序放行 —— 缺规则时启动自动申请一次（会弹 UAC）。
+  lanNetworkAccess = new LanNetworkAccess({
+    logger: logger.child('lan-network'),
+    stateFile: join(userData, 'lan-network-access.json'),
+    appPath: process.execPath,
   })
 
   // 7.1 Agent 内核装配（docs/06）：会话 → 工具表 → Skill → MCP → 内核 host
@@ -1350,6 +1385,47 @@ async function bootstrap(): Promise<void> {
     closeDialogs: (pluginId) => dialogManager?.closePlugin(pluginId),
     // 插件 `ctx.usage.summary`（docs/14 §4.1）：只读汇总本机账本，不含任何内容 / 凭据。
     usageSummary: (query) => usageStats!.summary(query),
+    // 插件 `ctx.transfer.*`（docs/14 §4.2）：三条传输路径共用的登记表。
+    // 记录里的 `path` 是本机绝对路径（与渲染层一致；插件进程本就有同等权限）。
+    transfers: {
+      list: async (limit): Promise<PluginTransferRecord[]> => {
+        const items = (await centerTransferStore?.list()) ?? []
+        return items.slice(0, limit ?? items.length).map((record) => ({
+          id: record.id,
+          direction: record.direction,
+          transport: record.transport,
+          name: record.name,
+          size: record.size,
+          completedAt: record.completedAt,
+          ...(record.path === undefined ? {} : { path: record.path }),
+          ...(record.fileId === undefined ? {} : { fileId: record.fileId }),
+        }))
+      },
+      active: async (): Promise<PluginTransferProgress[]> =>
+        (transferActivity?.active() ?? []).map(toPluginTransferProgress),
+      cancel: async (id) => transferActivity?.cancel(id) ?? false,
+      clear: async () => ({ cleared: (await centerTransferStore?.clear()) ?? 0 }),
+      prepare: async (input): Promise<PluginTransferPrepared> => {
+        // 票据强制绑定「配置里的 Center 服务器 origin」：插件拿不到向任意站点
+        // 开接收口的能力（与网页端流程同源）。
+        const origin = httpOriginOf(settings!.get().center.serverUrl)
+        if (origin === undefined) {
+          throw new TransferPortError('Aurora Center 尚未配置', 'E_NOT_CONFIGURED')
+        }
+        if (input.origin !== undefined && input.origin !== origin) {
+          throw new TransferPortError('origin 与配置的 Center 服务器不同源', 'E_INVALID_ARGUMENT')
+        }
+        if (lanTransferService === undefined) {
+          throw new TransferPortError('局域网直传服务尚未就绪', 'E_NOT_READY')
+        }
+        const offer = await lanTransferService.prepare({
+          name: input.name,
+          size: input.size,
+          origin,
+        })
+        return { urls: offer.urls, token: offer.token, expiresAt: offer.expiresAt }
+      },
+    },
     resolveFetch: () => netFetch,
     // 插件主动推送（`ctx.ui.panelEvent`）：桌面小组件走自己的窗口，其余走对应渲染窗口。
     // 同一事件只投给发起插件自己的目标（manager 已校验归属）。
@@ -2156,23 +2232,72 @@ async function bootstrap(): Promise<void> {
           displayName: '',
         },
       sendFile: async (path, note) => {
-        const result = await uploadFileToCenter({
-          serverUrl: settings!.get().center.serverUrl,
-          token: settings!.getSecret('center.token'),
-          clientId: settings!.get().center.clientId,
-          path,
-          ...(note === undefined ? {} : { note }),
-        })
-        await centerTransferStore?.append({
-          direction: 'upload',
-          transport: 'relay',
-          name: result.name,
-          size: result.size,
-          fileId: result.fileId,
-          path,
-          ...(note === undefined ? {} : { note }),
-        })
-        return result
+        // 上传路径此前**完全没有进度上报**，本轮补齐（docs/12 §5）：
+        // 同一份登记表也让插件能查询 / 取消在途上传。
+        const controller = new AbortController()
+        let totalBytes = 0
+        try {
+          totalBytes = (await fs.stat(path)).size
+        } catch {
+          totalBytes = 0
+        }
+        let activityId: string | undefined
+        try {
+          activityId = transferActivity?.begin({
+            direction: 'upload',
+            transport: 'relay',
+            name: basename(path),
+            totalBytes,
+            abort: () => controller.abort(),
+          })
+        } catch {
+          // 在途条数达上限：进度与取消能力缺席，但上传照常
+          activityId = undefined
+        }
+        let lastProgressAt = 0
+        try {
+          const result = await uploadFileToCenter({
+            serverUrl: settings!.get().center.serverUrl,
+            token: settings!.getSecret('center.token'),
+            clientId: settings!.get().center.clientId,
+            path,
+            ...(note === undefined ? {} : { note }),
+            signal: controller.signal,
+            onProgress: ({ sentBytes, bytesPerSecond }) => {
+              const now = Date.now()
+              if (now - lastProgressAt < 200) return
+              lastProgressAt = now
+              if (activityId !== undefined) {
+                transferActivity?.update(activityId, { receivedBytes: sentBytes, bytesPerSecond })
+              }
+            },
+          })
+          if (activityId !== undefined) {
+            transferActivity?.finish(activityId, { ok: true, path, fileId: result.fileId })
+          }
+          await centerTransferStore?.append({
+            direction: 'upload',
+            transport: 'relay',
+            name: result.name,
+            size: result.size,
+            fileId: result.fileId,
+            path,
+            ...(note === undefined ? {} : { note }),
+          })
+          return result
+        } catch (error) {
+          if (activityId !== undefined) {
+            transferActivity?.finish(activityId, {
+              ok: false,
+              error: controller.signal.aborted
+                ? '已取消'
+                : error instanceof Error
+                  ? error.message
+                  : String(error),
+            })
+          }
+          throw error
+        }
       },
     },
     config: () => {
@@ -2783,61 +2908,77 @@ async function bootstrap(): Promise<void> {
     },
     prepareAttachments: prepareRemoteAttachments,
   })
-  centerConnector = new CenterConnector({
-    lanTransfer: new LanTransfer({
-      enabled: () => settings!.get().center.enabled && settings!.get().center.allowFileTransfer,
-      // 局域网直传不限大小（docs/12 §1）：不再受 center.maxFileMb 约束；接收端仍按
-      // 声明大小与实际字节数严格校验，避免半截 / 超声明写入。
-      maxBytes: () => Number.MAX_SAFE_INTEGER,
-      targetDir: app.getPath('downloads'),
-      // 局域网可能几十毫秒就传完：完成通知稍后弹，先让进度卡至少亮 0.7s 展示 100%
-      received: (name, path, size) => {
-        void centerTransferStore?.append({
-          direction: 'download',
-          transport: 'lan',
-          name,
-          size,
-          path,
+  // 局域网直传（docs/12 §5）：与 Center 连接器、插件 `transfer.prepare` 共用同一实例
+  lanTransferService = new LanTransfer({
+    enabled: () => settings!.get().center.enabled && settings!.get().center.allowFileTransfer,
+    // 局域网直传不限大小（docs/12 §1）：不再受 center.maxFileMb 约束；接收端仍按
+    // 声明大小与实际字节数严格校验，避免半截 / 超声明写入。
+    maxBytes: () => Number.MAX_SAFE_INTEGER,
+    targetDir: app.getPath('downloads'),
+    // 局域网可能几十毫秒就传完：完成通知稍后弹，先让进度卡至少亮 0.7s 展示 100%
+    received: (name, path, size) => {
+      void centerTransferStore?.append({
+        direction: 'download',
+        transport: 'lan',
+        name,
+        size,
+        path,
+      })
+      setTimeout(() => notify('已收到文件', `${name}\n${path}`, path), 700).unref?.()
+    },
+    // 传输活动登记表：插件可查进度、可取消这条在途传输（docs/12 §5）
+    activity: transferActivity,
+    // 局域网直传与 Center 中转共用同一套流光进度卡（docs/07 §2.2.3）
+    progress: {
+      start: (name, size) =>
+        bannerService?.startProgress(
+          {
+            title: '正在接收文件',
+            body: name,
+            progress: size > 0 ? 0 : undefined,
+            detail: '局域网直传 · 准备接收',
+          },
+          { source: 'system' },
+        ),
+      update: (id, { receivedBytes, totalBytes, bytesPerSecond }) => {
+        const percent = totalBytes > 0 ? (receivedBytes / totalBytes) * 100 : undefined
+        bannerService?.updateProgress(id, {
+          ...(percent === undefined ? {} : { progress: percent }),
+          detail: `局域网直传 · ${formatTransferSpeed(bytesPerSecond)} · ${formatTransferSize(receivedBytes)} / ${formatTransferSize(totalBytes)}`,
         })
-        setTimeout(() => notify('已收到文件', `${name}\n${path}`, path), 700).unref?.()
       },
-      // 局域网直传与 Center 中转共用同一套流光进度卡（docs/07 §2.2.3）
-      progress: {
-        start: (name, size) =>
-          bannerService?.startProgress(
+      finish: (id, { ok, name, cancelled }) => {
+        if (ok) {
+          bannerService?.updateProgress(id, {
+            progress: 100,
+            detail: '局域网直传 · 已保存',
+          })
+          // 与完成通知同节奏：先展示 100% 再收卡
+          setTimeout(() => bannerService?.finishProgress(id), 700).unref?.()
+          return
+        }
+        bannerService?.finishProgress(id)
+        // 取消 ≠ 失败：用户主动取消不该看到「文件接收失败」
+        if (cancelled === true) {
+          bannerService?.show(
             {
-              title: '正在接收文件',
-              body: name,
-              progress: size > 0 ? 0 : undefined,
-              detail: '局域网直传 · 准备接收',
+              title: '已取消接收',
+              body: `${name} · 已放弃接收，临时文件已清理`,
+              level: 'info',
             },
             { source: 'system' },
-          ),
-        update: (id, { receivedBytes, totalBytes, bytesPerSecond }) => {
-          const percent = totalBytes > 0 ? (receivedBytes / totalBytes) * 100 : undefined
-          bannerService?.updateProgress(id, {
-            ...(percent === undefined ? {} : { progress: percent }),
-            detail: `局域网直传 · ${formatTransferSpeed(bytesPerSecond)} · ${formatTransferSize(receivedBytes)} / ${formatTransferSize(totalBytes)}`,
-          })
-        },
-        finish: (id, { ok, name }) => {
-          if (ok) {
-            bannerService?.updateProgress(id, {
-              progress: 100,
-              detail: '局域网直传 · 已保存',
-            })
-            // 与完成通知同节奏：先展示 100% 再收卡
-            setTimeout(() => bannerService?.finishProgress(id), 700).unref?.()
-            return
-          }
-          bannerService?.finishProgress(id)
-          bannerService?.show(
-            { title: '文件接收失败', body: `${name} · 局域网直传未完成，请重试`, level: 'error' },
-            { source: 'system' },
           )
-        },
+          return
+        }
+        bannerService?.show(
+          { title: '文件接收失败', body: `${name} · 局域网直传未完成，请重试`, level: 'error' },
+          { source: 'system' },
+        )
       },
-    }),
+    },
+  })
+  centerConnector = new CenterConnector({
+    lanTransfer: lanTransferService,
     logger: logger.child('center'),
     config: () => {
       const center = settings!.get().center
@@ -2907,6 +3048,21 @@ async function bootstrap(): Promise<void> {
         )
         // 分块回调很密（64KB 级）：进度卡按 200ms 节流，避免把窗口刷新刷成抖动
         let lastProgressAt = 0
+        // 取消能力（docs/12 §5）：插件可叫停这条在途传输（fetch 中断 → 删 .part）
+        const controller = new AbortController()
+        let activityId: string | undefined
+        try {
+          activityId = transferActivity?.begin({
+            direction: 'download',
+            transport: 'relay',
+            name: input.name,
+            totalBytes: input.size,
+            abort: () => controller.abort(),
+          })
+        } catch {
+          // 在途条数达上限：进度与取消能力缺席，但传输照常（进度是锦上添花）
+          activityId = undefined
+        }
         try {
           const result = await downloadFileFromCenter({
             serverUrl: settings!.get().center.serverUrl,
@@ -2916,6 +3072,7 @@ async function bootstrap(): Promise<void> {
             name: input.name,
             targetDir: app.getPath('downloads'),
             maxBytes,
+            signal: controller.signal,
             onProgress: ({ receivedBytes, totalBytes, bytesPerSecond }) => {
               const now = Date.now()
               if (now - lastProgressAt < 200) return
@@ -2932,8 +3089,18 @@ async function bootstrap(): Promise<void> {
                   detail: `Center 中转 · ${speed} · ${received}${totalLabel}`,
                 })
               }
+              if (activityId !== undefined) {
+                transferActivity?.update(activityId, { receivedBytes, bytesPerSecond })
+              }
             },
           })
+          if (activityId !== undefined) {
+            transferActivity?.finish(activityId, {
+              ok: true,
+              path: result.path,
+              fileId: input.fileId,
+            })
+          }
           logger?.info('已接收来自 Aurora Center 的文件', {
             fileId: input.fileId,
             name: input.name,
@@ -2959,11 +3126,27 @@ async function bootstrap(): Promise<void> {
           return { ok: true, path: result.path }
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
+          const cancelled = controller.signal.aborted
           logger?.warn('接收来自 Aurora Center 的文件失败', {
             fileId: input.fileId,
             error: message,
+            cancelled,
           })
+          if (activityId !== undefined) {
+            transferActivity?.finish(activityId, {
+              ok: false,
+              error: cancelled ? '已取消' : message,
+            })
+          }
           if (progressId !== undefined) bannerService?.finishProgress(progressId)
+          // 取消 ≠ 失败：不当成「文件接收失败」告诉用户
+          if (cancelled) {
+            bannerService?.show(
+              { title: '已取消接收', body: `${input.name} · 已放弃接收`, level: 'info' },
+              { source: 'system' },
+            )
+            return { ok: false, error: 'E_CANCELLED' }
+          }
           // 失败要让用户看见：进度卡收起后补一条普通提醒（智慧提醒闸照常生效）
           bannerService?.show(
             { title: '文件接收失败', body: `${input.name} · ${message}`, level: 'error' },
@@ -3882,6 +4065,15 @@ async function bootstrap(): Promise<void> {
   })
   deps.terminal = terminalService
   if (centerTransferStore !== undefined) deps.transfers = centerTransferStore
+  // 局域网入站放行（docs/12 §7）：三个通道都走主进程，主进程负责弹 UAC
+  if (lanNetworkAccess !== undefined) {
+    const access = lanNetworkAccess
+    deps.centerNetworkAccess = {
+      status: () => access.status(),
+      ensure: () => access.ensure({ userInitiated: true }),
+      revoke: () => access.revoke(),
+    }
+  }
   // 内置浏览器的两条回执通道（browser:agentReport / agentStop）：管理器在 7.1.2b 已建好
   if (browserAgent !== undefined) deps.browserAgent = browserAgent
   // Computer Use（v39）：start/stop 只由 `/computer` 斜杠命令 / 状态条经 IPC 调用
@@ -3967,6 +4159,20 @@ async function bootstrap(): Promise<void> {
   windows.onStateChanged(syncAwarenessGlow)
   settings.onChange(syncAwarenessGlow)
   syncAwarenessGlow()
+  // 局域网入站放行（docs/12 §7）：直传走的是随机端口，Windows 默认拦入站，
+  // 只能按程序放行。缺规则时启动自动申请一次（会弹 UAC）；
+  // 用户拒绝后**本次运行**不再反复弹（规则本身记住成功状态）。
+  lastFileTransferAllowed = settings.get().center.enabled && settings.get().center.allowFileTransfer
+  settings.onChange((next) => {
+    const allowed = next.center.enabled && next.center.allowFileTransfer
+    if (allowed && !lastFileTransferAllowed) {
+      void lanNetworkAccess?.ensure()
+    }
+    lastFileTransferAllowed = allowed
+  })
+  if (lastFileTransferAllowed) {
+    void lanNetworkAccess?.ensure()
+  }
 
   // 8.2.2 游戏模式联动（docs/06 §8.3）：进入游戏时隐藏提示条并挂起文件自感知，
   //       退出后恢复。检测放在单条常驻 PowerShell 子进程里，避免周期性新建进程。
@@ -4029,6 +4235,35 @@ async function bootstrap(): Promise<void> {
     // 11. 开发自测（AURORA_SMOKE=1）：在真实渲染进程里跑一遍关键链路后退出
     void runSmokeTest(userData)
   }
+}
+
+/** 登记表快照 → 插件侧进度快照（字段名与渲染层账本同形）。 */
+function toPluginTransferProgress(snapshot: TransferActivitySnapshot): PluginTransferProgress {
+  return {
+    id: snapshot.id,
+    direction: snapshot.direction,
+    transport: snapshot.transport,
+    name: snapshot.name,
+    totalBytes: snapshot.totalBytes,
+    receivedBytes: snapshot.receivedBytes,
+    bytesPerSecond: snapshot.bytesPerSecond,
+    startedAt: snapshot.startedAt,
+    state: snapshot.state,
+    ...(snapshot.error === undefined ? {} : { error: snapshot.error }),
+  }
+}
+
+/** 登记表快照 → 插件事件载荷（终态多带完成时间与落盘位置）。 */
+function toPluginTransferEvent(snapshot: TransferActivitySnapshot): PluginTransferProgress {
+  const base = toPluginTransferProgress(snapshot)
+  if (snapshot.state === 'active') return base
+  const completed: PluginTransferCompleted = {
+    ...base,
+    completedAt: snapshot.completedAt ?? new Date().toISOString(),
+    ...(snapshot.path === undefined ? {} : { path: snapshot.path }),
+    ...(snapshot.fileId === undefined ? {} : { fileId: snapshot.fileId }),
+  }
+  return completed
 }
 
 function formatTransferSize(bytes: number): string {

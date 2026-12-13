@@ -4,6 +4,8 @@ import { createServer, type Server, type IncomingMessage, type ServerResponse } 
 import { networkInterfaces } from 'node:os'
 import { extname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { removeTempFile } from './temp-file.js'
+import type { TransferActivityPort } from './transfer-activity.js'
 
 interface Ticket {
   name: string
@@ -19,7 +21,13 @@ export interface LanTransferProgress {
     id: string,
     update: { receivedBytes: number; totalBytes: number; bytesPerSecond: number },
   ): void
-  finish(id: string, outcome: { ok: boolean; name: string }): void
+  /**
+   * 收尾。
+   *
+   * `cancelled` 与 `ok: false` **必须分开**：用户主动取消不是「接收失败」，
+   * 装配层据此显示「已取消」，而不是「文件接收失败，请重试」。
+   */
+  finish(id: string, outcome: { ok: boolean; name: string; cancelled?: boolean }): void
 }
 
 export interface LanTransferOptions {
@@ -29,6 +37,8 @@ export interface LanTransferOptions {
   received(name: string, path: string, size: number): void
   /** 可选：接收进度（宿主据此显示流光进度卡） */
   progress?: LanTransferProgress
+  /** 可选：传输活动登记表（插件端口与「取消在途传输」能力的唯一来源） */
+  activity?: TransferActivityPort
 }
 
 export class LanTransfer {
@@ -42,6 +52,7 @@ export class LanTransfer {
   async prepare(input: { name: string; size: number; origin: string }): Promise<{
     urls: string[]
     token: string
+    expiresAt: string
   }> {
     if (!this.options.enabled()) throw new Error('E_REMOTE_DISABLED')
     const origin = new URL(input.origin)
@@ -73,7 +84,8 @@ export class LanTransfer {
     if (!this.options.enabled() || !this.server) throw new Error('E_REMOTE_DISABLED')
     if (this.tickets.size >= 20) throw new Error('待接收文件过多，请稍后重试')
     const token = randomBytes(32).toString('hex')
-    this.tickets.set(token, { ...input, expires: Date.now() + 300_000, busy: false })
+    const expires = Date.now() + 300_000
+    this.tickets.set(token, { ...input, expires, busy: false })
     const addresses = Object.values(networkInterfaces()).flatMap((entries) =>
       (entries ?? [])
         .filter(
@@ -87,6 +99,7 @@ export class LanTransfer {
     return {
       urls: [...new Set(addresses)].map((address) => `http://${address}:${port}/receive`),
       token,
+      expiresAt: new Date(expires).toISOString(),
     }
   }
 
@@ -180,36 +193,70 @@ export class LanTransfer {
     } catch {
       progressId = undefined
     }
+    // 传输活动登记（插件端口 / 取消能力）：登记失败不该打断接收 —— 进度是锦上添花
+    let activityId: string | undefined
+    let cancelled = false
+    if (this.options.activity !== undefined) {
+      try {
+        activityId = this.options.activity.begin({
+          direction: 'download',
+          transport: 'lan',
+          name: ticket.name,
+          totalBytes: ticket.size,
+          abort: () => {
+            cancelled = true
+            // 断掉上传连接 → pipeline 抛错 → finally 删 .part、票据作废
+            req.destroy()
+          },
+        })
+      } catch {
+        activityId = undefined
+      }
+    }
     const startedAt = Date.now()
     const progress = this.options.progress
+    const activity = this.options.activity
+    // 写流自己持有：收尾时先等它 close 再删 .part（Windows 上句柄未关时删不掉）
+    let writer: ReturnType<typeof createWriteStream> | undefined
     let lastReportedAt = 0
     let saved = false
+    let savedPath = ''
     let size = 0
     try {
       await fs.mkdir(this.options.targetDir, { recursive: true })
+      writer = createWriteStream(temp, { flags: 'wx' })
       await pipeline(
         req,
         async function* (source) {
+          const currentId = activityId
           for await (const chunk of source) {
             size += (chunk as Buffer).length
             if (size > maxBytes) throw new Error('E_TOO_LARGE')
             // 分块很密：进度卡按 200ms 节流，失败不影响传输本身
             if (progressId !== undefined && Date.now() - lastReportedAt >= 200) {
               lastReportedAt = Date.now()
+              const bytesPerSecond = size / Math.max((lastReportedAt - startedAt) / 1000, 0.1)
               try {
                 progress?.update(progressId, {
                   receivedBytes: size,
                   totalBytes: ticket.size,
-                  bytesPerSecond: size / Math.max((lastReportedAt - startedAt) / 1000, 0.1),
+                  bytesPerSecond,
                 })
               } catch {
                 // 进度只是锦上添花，绝不打断文件接收
+              }
+              try {
+                if (currentId !== undefined) {
+                  activity?.update(currentId, { receivedBytes: size, bytesPerSecond })
+                }
+              } catch {
+                // 同上
               }
             }
             yield chunk
           }
         },
-        createWriteStream(temp, { flags: 'wx' }),
+        writer,
       )
       if (size !== ticket.size) throw new Error('E_INCOMPLETE')
       if (size > this.options.maxBytes()) throw new Error('E_TOO_LARGE')
@@ -227,16 +274,33 @@ export class LanTransfer {
         }
       }
       saved = true
+      savedPath = path
       res.end(JSON.stringify({ path, size }))
       this.options.received(ticket.name, path, size)
     } finally {
       this.tickets.delete(token)
-      await fs.rm(temp, { force: true })
+      // 先等写流关掉再删：open() 未完成时 rm 会「文件不存在」被忽略、随后文件才出现
+      await removeTempFile(temp, writer)
       if (progressId !== undefined) {
         try {
-          this.options.progress?.finish(progressId, { ok: saved, name: ticket.name })
+          this.options.progress?.finish(progressId, {
+            ok: saved,
+            name: ticket.name,
+            cancelled,
+          })
         } catch {
           // 同上：收尾失败不影响响应
+        }
+      }
+      if (activityId !== undefined) {
+        try {
+          // 已被取消时登记表是终态，这次 finish 不会覆盖它（保持「已取消」）
+          this.options.activity?.finish(activityId, {
+            ok: saved,
+            ...(saved ? { path: savedPath } : { error: cancelled ? '已取消' : '接收未完成' }),
+          })
+        } catch {
+          // 同上
         }
       }
     }

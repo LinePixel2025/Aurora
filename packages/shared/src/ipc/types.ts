@@ -2582,6 +2582,27 @@ export interface CenterFileTransferOpenRequest {
   mode: 'default' | 'reveal'
 }
 
+/**
+ * 局域网入站放行状态（docs/12 §7）：Windows 防火墙入站规则的现状。
+ *
+ * `granted` 只表示「有一条规则指向**当前** exe 且已启用」——
+ * 只看规则名存在会把一条指向旧安装目录的规则当成已放行，实际拦不住当前进程。
+ */
+export interface CenterNetworkAccessStatus {
+  /** 当前系统是否支持（仅 Windows） */
+  supported: boolean
+  /** 规则已存在且指向当前程序 */
+  granted: boolean
+  /** 规则名（ASCII 固定串） */
+  ruleName: string
+  /** 用户在设置页撤销过：撤销后不再自动申请 */
+  optedOut: boolean
+  /** 最近一次失败原因（无则省略） */
+  lastError?: string
+  /** 本次状态读取时间 */
+  checkedAt: string
+}
+
 // ───────────────────────── 插件（v36，docs/14） ─────────────────────────
 
 /** `disabled` = 用户关闭或总开关关闭；`stopped` = 已启用但懒加载尚未启动。 */
@@ -3516,10 +3537,20 @@ export interface AuroraApi {
     onRuntimeNotice(listener: (notice: CenterRuntimeNotice) => void): () => void
     /** 本机文件传输账本（成功上传到 Center / 从 Center 接收，时间倒序） */
     transfers(): Promise<Result<CenterFileTransfersSnapshot>>
-    /** 新增一笔成功传输后推送（on/off 成对）；页面据此重拉全量快照 */
-    onTransfersChanged(listener: (record: CenterFileTransferRecord) => void): () => void
+    /**
+     * 账本变化推送（on/off 成对）：新增一笔成功传输时回传该记录，
+     * 账本被清空（插件 `ctx.transfer.clear()`）时回传 `null`。
+     * 页面据此重拉全量快照。
+     */
+    onTransfersChanged(listener: (record: CenterFileTransferRecord | null) => void): () => void
     /** 按记录 id 打开本机文件 / 在资源管理器中定位；渲染层不直接传任意路径 */
     openTransfer(request: CenterFileTransferOpenRequest): Promise<Result<string>>
+    /** 局域网入站放行状态（只读查询，不弹 UAC） */
+    networkAccess(): Promise<Result<CenterNetworkAccessStatus>>
+    /** 申请局域网入站放行；缺规则时会弹 UAC，已放行则直接返回 */
+    networkAccessEnsure(): Promise<Result<CenterNetworkAccessStatus>>
+    /** 撤销局域网入站放行；会弹 UAC，撤销后不再自动申请 */
+    networkAccessRevoke(): Promise<Result<CenterNetworkAccessStatus>>
   }
   /** 自动化（docs/13 §9）：定义 CRUD + 历史 + 手动触发 + 组件目录 */
   automation: {

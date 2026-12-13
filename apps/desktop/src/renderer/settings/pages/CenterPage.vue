@@ -11,6 +11,7 @@
  * 本页走 settings:update 不受影响；登录凭据只经 `center:deviceLogin` 由主进程写入凭据链路。
  */
 import CenterConnectionSection from '../components/CenterConnectionSection.vue'
+import CenterNetworkAccessSection from '../components/CenterNetworkAccessSection.vue'
 import CenterPermissionsSection from '../components/CenterPermissionsSection.vue'
 import CenterStatusSection from '../components/CenterStatusSection.vue'
 </script>
@@ -26,6 +27,7 @@ import CenterStatusSection from '../components/CenterStatusSection.vue'
 
     <CenterConnectionSection />
     <CenterPermissionsSection />
+    <CenterNetworkAccessSection />
     <CenterStatusSection />
   </section>
 </template>

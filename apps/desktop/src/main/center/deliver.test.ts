@@ -133,6 +133,33 @@ describe('downloadFileFromCenter', () => {
     ).rejects.toThrow(/403/)
   })
 
+  it('中断信号：中止下载并清理 .part 残骸（取消 ≠ 失败）', async () => {
+    const controller = new AbortController()
+    const fetchImpl = (async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('partial'))
+          controller.abort()
+          c.error(new Error('aborted'))
+        },
+      })
+      return new Response(stream, { headers: { 'Content-Length': '100' } })
+    }) as unknown as typeof fetch
+
+    await expect(
+      downloadFileFromCenter({
+        ...base,
+        name: 'a.bin',
+        targetDir: dir,
+        maxBytes: 1024,
+        fetchImpl,
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ code: 'E_CANCELLED' })
+    // 半截文件不留残骸
+    expect(await fs.readdir(dir)).toEqual([])
+  })
+
   it('未配置（缺 token / clientId）：抛 E_NOT_CONFIGURED，且不发请求', async () => {
     const spy = vi.fn()
     await expect(

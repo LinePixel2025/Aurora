@@ -72,7 +72,8 @@ const totalSize = computed(() => records.value.reduce((sum, record) => sum + rec
 onMounted(() => {
   void refresh()
   offChanged = window.aurora.center.onTransfersChanged((record) => {
-    selectedId.value = record.id
+    // null = 账本被清空（插件 ctx.transfer.clear()）：没有可高亮的记录
+    selectedId.value = record?.id ?? ''
     void refresh()
   })
 })

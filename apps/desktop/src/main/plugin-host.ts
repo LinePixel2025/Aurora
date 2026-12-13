@@ -18,6 +18,9 @@ import {
   type PluginContext,
   type PluginModule,
   type PluginRpcErrorCode,
+  type PluginTransferPrepared,
+  type PluginTransferProgress,
+  type PluginTransferRecord,
 } from '@aurora/shared'
 import { PluginRpcFailure, PluginRpcPeer } from './plugins/protocol.js'
 
@@ -101,6 +104,35 @@ function makeContext(signal: AbortSignal): PluginContext {
     usage: {
       summary: (query?: Parameters<PluginContext['usage']['summary']>[0]) =>
         clientCall(PLUGIN_CLIENT_CALLS.usageSummary, query ?? {}, 10_000, signal),
+    },
+    // 本机文件传输（docs/14 §4.2）：权限在宿主侧校验，这里只转发。
+    // prepare 要等监听端口就绪，超时给得比别的调用宽一点。
+    transfer: {
+      list: (input?: { limit?: number }) =>
+        clientCall<PluginTransferRecord[]>(
+          PLUGIN_CLIENT_CALLS.transferList,
+          input ?? {},
+          10_000,
+          signal,
+        ),
+      active: () =>
+        clientCall<PluginTransferProgress[]>(
+          PLUGIN_CLIENT_CALLS.transferActive,
+          {},
+          10_000,
+          signal,
+        ),
+      cancel: (input: { id: string }) =>
+        clientCall<boolean>(PLUGIN_CLIENT_CALLS.transferCancel, { id: input.id }, 10_000, signal),
+      clear: () =>
+        clientCall<{ cleared: number }>(PLUGIN_CLIENT_CALLS.transferClear, {}, 10_000, signal),
+      prepare: (input: { name: string; size: number }) =>
+        clientCall<PluginTransferPrepared>(
+          PLUGIN_CLIENT_CALLS.transferPrepare,
+          { name: input.name, size: input.size },
+          15_000,
+          signal,
+        ),
     },
     net: {
       fetch: (input: Parameters<PluginContext['net']['fetch']>[0]) =>

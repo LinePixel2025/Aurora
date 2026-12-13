@@ -66,6 +66,47 @@ describe('CenterFileTransferStore', () => {
     expect(await reloaded.list()).toHaveLength(2)
   })
 
+  it('clear() 清空账本并立即落盘；重复调用幂等', async () => {
+    const file = await tempFile()
+    let cleared = 0
+    const store = new CenterFileTransferStore({
+      file,
+      logger: createNoopLogger(),
+      writeDebounceMs: 0,
+      onCleared: () => {
+        cleared += 1
+      },
+    })
+    await store.append({
+      direction: 'upload',
+      transport: 'relay',
+      name: '课程表.xlsx',
+      size: 2048,
+    })
+    await store.append({
+      direction: 'download',
+      transport: 'lan',
+      name: '作业.pdf',
+      size: 4096,
+    })
+
+    expect(await store.clear()).toBe(2)
+    expect(await store.list()).toEqual([])
+    expect(cleared).toBe(1)
+
+    // 已落盘：重新打开是空账本
+    const reloaded = new CenterFileTransferStore({
+      file,
+      logger: createNoopLogger(),
+      writeDebounceMs: 0,
+    })
+    expect(await reloaded.list()).toEqual([])
+
+    // 重复调用幂等：第二次清 0 条，也不再重复通知
+    expect(await store.clear()).toBe(0)
+    expect(cleared).toBe(1)
+  })
+
   it('损坏文件备份后重建空账本，不让启动失败', async () => {
     const file = await tempFile()
     await writeFile(file, '{not-json', 'utf8')

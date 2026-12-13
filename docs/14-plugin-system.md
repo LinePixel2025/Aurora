@@ -96,7 +96,8 @@ type PluginRpcMessage =
 
 **插件 → 宿主（按权限白名单）**：`storage.get/set/delete/list`、`net.fetch`、`notify`、`banner`、
 `progress.start/update/finish`、`log`、
-`emitEvent`、`ui.openPanel`、`ui.toast`、`ui.panelEvent`、`ui.openDialog`、`config.get/set`、`usage.summary`。
+`emitEvent`、`ui.openPanel`、`ui.toast`、`ui.panelEvent`、`ui.openDialog`、`config.get/set`、`usage.summary`、
+`transfer.list/active/cancel/clear/prepare`。
 
 ### 2.4 工具返回
 
@@ -132,7 +133,7 @@ v1 不开放图片 / 附件返回值。面板 / 页面返回值见 §5。
   "main": "main.js",
   "activation": "startup",
   "permissions": ["tools", "skills", "commands", "automation", "automation.events",
-                  "storage", "config", "usage", "ui.panels", "ui.widgets", "ui.dialogs",
+                  "storage", "config", "usage", "transfer", "ui.panels", "ui.widgets", "ui.dialogs",
                   "themes", "net", "notifications", "events"],
   "contributes": {
     "tools": [{
@@ -237,6 +238,7 @@ v1 不开放图片 / 附件返回值。面板 / 页面返回值见 §5。
 | `storage` | 插件私有键值存储（5 MB 总量、单值 256 KB） |
 | `config` | `ctx.config` 读取与 `config.set` 写入（非密文） |
 | `usage` | 本机用量统计（`ctx.usage.summary`：Token / 缓存命中 / 生图 / 语音次数，只读聚合） |
+| `transfer` | 本机文件传输（`ctx.transfer.*`：进度 / 记录 / 取消 / 清空 / 发起局域网接收） |
 | `net` | `ctx.net.fetch`（只 http/https，响应 ≤ 5 MB） |
 | `net.private` | 允许 loopback / 私网（必须同时声明 `net`） |
 | `notifications` | 系统通知 / 流光提醒 `ctx.banner` / 持续进度卡 `ctx.progress`（v0.8.9 起） |
@@ -248,6 +250,9 @@ v1 不开放图片 / 附件返回值。面板 / 页面返回值见 §5。
 | `events` | 订阅清单 `events` 中声明的宿主事件 |
 
 未声明的宿主 API 一律回 `E_PLUGIN_PERMISSION`。
+
+`transfer.progress` / `transfer.completed` 两个事件**额外**要求 `transfer` 权限 ——
+清单里写明订阅某个事件，不等于授权看到它的内容。
 
 ### 4.1 用量统计（`ctx.usage`）
 
@@ -283,6 +288,47 @@ const stats = await ctx.usage.summary({ days: 30 }) // days 缺省 30，夹取�
 - 数据来自 Agent 宿主 provider 的真实 `usage` 收尾（含子代理 / 摘要等内部轮次）与服务成功返回：
   provider 没回传 usage 的轮次不会伪造 0；生图 / TTS / STT 失败也不计入。
 - 该权限在安装确认里逐条展示；插件不需要、也拿不到 Center 账号或模型凭据。
+
+### 4.2 文件传输（`ctx.transfer`）
+
+需要 `transfer` 权限。三条传输路径（局域网直传 / Center 中转接收 / 上传到 Center）
+共用同一份「传输活动登记表」，插件看到的就是用户看到的同一口径。
+
+```ts
+// 已完成的记录（时间倒序；limit 缺省 50，上限 200）
+const records = await ctx.transfer.list({ limit: 50 })
+// records[i] = { id, direction: 'upload' | 'download', transport: 'relay' | 'lan',
+//                 name, size, completedAt, path?, fileId? }
+
+// 正在进行的传输快照
+const active = await ctx.transfer.active()
+// active[i] = { id, direction, transport, name, totalBytes, receivedBytes,
+//                bytesPerSecond, startedAt, state, error? }
+
+// 取消一条在途传输；未知 / 已终态返回 false（幂等）
+const stopped = await ctx.transfer.cancel({ id: active[0].id })
+
+// 清空本机传输账本（只清元数据，**不删文件本体**）
+const cleared = await ctx.transfer.clear()
+
+// 发起一次局域网接收，返回一次性票据
+const offer = await ctx.transfer.prepare({ name: '报告.pdf', size: 102400 })
+// offer = { urls: ['http://192.168.1.10:51234/receive'], token, expiresAt }
+```
+
+口径与边界：
+
+- **取消 ≠ 失败**：取消后的终态是 `cancelled`，不会显示成「文件接收失败」；
+  取消的传输**不写入账本**（只有成功才记账）。
+- **`prepare` 的票据强制绑定「配置里的 Center 服务器 origin」**：插件拿不到「向任意站点
+  开一个接收口」的能力。Center 未配置时直接回 `E_PLUGIN_NOT_READY`。
+- 票据 5 分钟内有效、只允许一次写入；插件传入的 origin 必须与配置的 Center 同源，
+  否则回 `E_PLUGIN_INVALID_ARGS`。
+- 记录里的 `path` 是**本机绝对路径**（与渲染层一致）。插件进程本就持有当前用户的完整
+  Node 权限，这不是提权 —— 但清单安装弹窗必须如实展示该权限说明。
+- `clear` / `cancel` 是破坏性操作：宿主不再二次确认（插件调用视同用户已授权该能力），
+  确认权在安装弹窗。
+- 在途传输上限 16 条、终态条目保留 60 秒（防失控常量，不做成设置项）。
 
 ---
 
@@ -583,8 +629,11 @@ invokeDialog(dialogId, method, params, ctx)
 | `session.created` | `{ sessionId }` |
 | `session.deleted` | `{ sessionId }` |
 | `theme.changed` | `{}` |
+| `transfer.progress` | 传输进行中快照（同 `ctx.transfer.active()` 的元素；需 `transfer` 权限） |
+| `transfer.completed` | 传输终态快照（额外带 `completedAt` / `path` / `fileId`；需 `transfer` 权限） |
 
 只投给**正在运行**且声明了该事件的插件；投递失败只记 debug 日志。
+传输事件额外要求 `transfer` 权限 —— 只声明 `events` 的插件收不到传输元数据。
 
 ---
 
@@ -597,6 +646,8 @@ invokeDialog(dialogId, method, params, ctx)
 <userData>/plugin-data/<id>/storage.json      插件键值存储（5 MB 配额）
 <userData>/plugin-widget-layout.json         桌面小组件位置 / 尺寸 / 显隐 / 层级覆盖 / 固定（独立于 settings）
 <userData>/usage-stats.json                  本机用量账本（按日计数，保留 90 天；插件只读汇总）
+<userData>/center-file-transfers.json            本机文件传输账本（成功传输的元数据）
+<userData>/lan-network-access.json               局域网入站放行的撤销标记（不进 settings）
 <userData>/logs/plugins/<id>.log
 ```
 

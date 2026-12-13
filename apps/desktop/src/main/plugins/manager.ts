@@ -28,6 +28,7 @@ import {
   PLUGIN_STORAGE_MAX_BYTES,
   PLUGIN_STORAGE_VALUE_MAX_BYTES,
   PLUGIN_TOOL_CONTENT_MAX,
+  PLUGIN_TRANSFER_MAX_RECORDS,
   pluginToolName,
   type Logger,
   type PluginCommandInfo,
@@ -49,11 +50,15 @@ import {
   type PluginAutomationEventInfo,
   type PluginInstallPreview,
   type PluginRunCommandResult,
+  type PluginTransferPrepared,
+  type PluginTransferProgress,
+  type PluginTransferRecord,
   type PluginUsageQuery,
   type PluginUsageSummary,
   type Settings,
 } from '@aurora/shared'
 import { PluginRpcFailure } from './protocol.js'
+import { TransferPortError } from '../center/transfer-activity.js'
 import type { PluginProcessFactory, PluginProcessHandle } from './process.js'
 import {
   commitStagedPackage,
@@ -122,6 +127,20 @@ export interface PluginManagerOptions {
    * 管理器只做权限校验与参数透传，不碰计数口径。
    */
   usageSummary: (query?: PluginUsageQuery) => PluginUsageSummary
+  /**
+   * 本机文件传输（`transfer` 权限，docs/14 §4.2）：由装配层注入登记表实现，
+   * 管理器只做权限校验与参数透传，不碰传输口径。
+   *
+   * `prepare` 的 origin 由宿主**强制**绑定「配置里的 Center 服务器 origin」——
+   * 插件传入的 origin 只允许与之同源，否则回 E_INVALID_ARGUMENT。
+   */
+  transfers?: {
+    list(limit?: number): Promise<PluginTransferRecord[]>
+    active(): Promise<PluginTransferProgress[]>
+    cancel(id: string): Promise<boolean>
+    clear(): Promise<{ cleared: number }>
+    prepare(input: { name: string; size: number; origin?: string }): Promise<PluginTransferPrepared>
+  }
   /** 出网 fetch（走主进程的代理链） */
   resolveFetch?: () => typeof fetch | undefined
 }
@@ -1053,11 +1072,23 @@ export class PluginManager {
     }
   }
 
-  /** 宿主事件投递（只投给声明了该事件、且正在运行的插件）。 */
-  async deliverEvent(event: string, payload: unknown): Promise<void> {
+  /**
+   * 宿主事件投递（只投给声明了该事件、且正在运行的插件）。
+   *
+   * `permission` 不为空时**额外**要求插件声明了该权限 —— 否则一个只声明了
+   * `events` 的插件也能收到传输元数据（清单里写明要哪些事件 ≠ 授权看这些内容）。
+   */
+  async deliverEvent(
+    event: string,
+    payload: unknown,
+    permission?: PluginPermission,
+  ): Promise<void> {
     for (const entry of this.entries.values()) {
       if (!this.isEnabled(entry)) continue
       if (!entry.manifest.events.includes(event as never)) continue
+      if (permission !== undefined && !hasPermission(entry.manifest.permissions, permission)) {
+        continue
+      }
       if (entry.process === undefined) continue
       void entry.process.peer
         .request(
@@ -1462,6 +1493,64 @@ export class PluginManager {
       return this.options.usageSummary(days === undefined ? undefined : { days })
     }
 
+    // 本机文件传输（docs/14 §4.2）：三条路径共用一份「传输活动登记表」，
+    // 插件看到的进度 / 记录与用户看到的完全一致。
+    if (method === PLUGIN_CLIENT_CALLS.transferList) {
+      this.requirePermission(entry, 'transfer')
+      const limit = raw['limit']
+      if (limit !== undefined && (typeof limit !== 'number' || !Number.isFinite(limit))) {
+        throw new PluginRpcFailure('E_PLUGIN_INVALID_ARGS', 'limit 必须是有限数字')
+      }
+      const effective =
+        limit === undefined
+          ? 50
+          : Math.min(Math.max(Math.floor(limit), 1), PLUGIN_TRANSFER_MAX_RECORDS)
+      return await this.requireTransfers().list(effective)
+    }
+    if (method === PLUGIN_CLIENT_CALLS.transferActive) {
+      this.requirePermission(entry, 'transfer')
+      return await this.requireTransfers().active()
+    }
+    if (method === PLUGIN_CLIENT_CALLS.transferCancel) {
+      this.requirePermission(entry, 'transfer')
+      const id = typeof raw['id'] === 'string' ? raw['id'].trim() : ''
+      if (id === '') throw new PluginRpcFailure('E_PLUGIN_INVALID_ARGS', '缺少传输 id')
+      return await this.requireTransfers().cancel(id)
+    }
+    if (method === PLUGIN_CLIENT_CALLS.transferClear) {
+      this.requirePermission(entry, 'transfer')
+      return await this.requireTransfers().clear()
+    }
+    if (method === PLUGIN_CLIENT_CALLS.transferPrepare) {
+      this.requirePermission(entry, 'transfer')
+      const name = typeof raw['name'] === 'string' ? raw['name'].trim() : ''
+      if (name === '' || name.length > 255) {
+        throw new PluginRpcFailure('E_PLUGIN_INVALID_ARGS', '文件名无效')
+      }
+      const size = raw['size']
+      if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) {
+        throw new PluginRpcFailure('E_PLUGIN_INVALID_ARGS', 'size 必须是非负整数')
+      }
+      // origin 可选：传了就必须与宿主配置的 Center 同源（宿主会校验）
+      const origin = typeof raw['origin'] === 'string' ? raw['origin'] : undefined
+      try {
+        return await this.requireTransfers().prepare({
+          name,
+          size,
+          ...(origin === undefined ? {} : { origin }),
+        })
+      } catch (error) {
+        // 端口的结构化失败 → 对插件可判定的错误码（不靠 message 匹配本地化文案）
+        if (error instanceof TransferPortError) {
+          throw new PluginRpcFailure(
+            error.code === 'E_NOT_CONFIGURED' ? 'E_PLUGIN_NOT_READY' : 'E_PLUGIN_INVALID_ARGS',
+            error.message,
+          )
+        }
+        throw error
+      }
+    }
+
     if (method === PLUGIN_CLIENT_CALLS.notify) {
       this.requirePermission(entry, 'notifications')
       const title = typeof raw['title'] === 'string' ? raw['title'].slice(0, 120) : ''
@@ -1640,6 +1729,14 @@ export class PluginManager {
     }
 
     throw new PluginRpcFailure('E_PLUGIN_PERMISSION', `不允许的宿主调用：${method}`)
+  }
+
+  /** 传输端口未装配时如实报错（而不是静默返回空数组）。 */
+  private requireTransfers(): NonNullable<PluginManagerOptions['transfers']> {
+    if (this.options.transfers === undefined) {
+      throw new PluginRpcFailure('E_PLUGIN_NOT_READY', '文件传输端口尚未装配')
+    }
+    return this.options.transfers
   }
 
   private requirePermission(entry: PluginEntry, permission: PluginPermission): void {

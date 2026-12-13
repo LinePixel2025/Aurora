@@ -249,6 +249,9 @@ const CHANNELS = {
     transfers: 'center:transfers',
     transfersChanged: 'center:transfersChanged',
     openTransfer: 'center:openTransfer',
+    networkAccess: 'center:networkAccess',
+    networkAccessEnsure: 'center:networkAccessEnsure',
+    networkAccessRevoke: 'center:networkAccessRevoke',
   },
   // 自动化（docs/13 §9）：与 shared 契约同构，编译期双向断言会兜住
   automation: {

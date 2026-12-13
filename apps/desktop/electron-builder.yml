@@ -77,6 +77,8 @@ win:
   artifactName: Aurora-Setup-${version}.${ext}
 
 nsis:
+  # 卸载时清理局域网入站放行规则（docs/12 §7）：按程序放行的规则随程序一起消失
+  include: build/installer.nsh
   # 保留安装包：自动更新只下载增量 blockmap，不需要重新打包
   oneClick: false
   perMachine: false

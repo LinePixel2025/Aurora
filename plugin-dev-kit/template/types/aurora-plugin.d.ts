@@ -55,6 +55,40 @@ export interface PluginUsageSummary {
   }>
 }
 
+export interface PluginTransferRecord {
+  id: string
+  direction: 'upload' | 'download'
+  transport: 'relay' | 'lan'
+  name: string
+  size: number
+  completedAt: string
+  /** 本机源文件 / 落盘文件路径（绝对路径） */
+  path?: string
+  /** Center 文件索引 id（局域网直传没有） */
+  fileId?: string
+}
+
+export interface PluginTransferProgress {
+  id: string
+  direction: 'upload' | 'download'
+  transport: 'relay' | 'lan'
+  name: string
+  totalBytes: number
+  receivedBytes: number
+  bytesPerSecond: number
+  startedAt: string
+  /** cancelled = 用户主动取消（不是失败） */
+  state: 'active' | 'done' | 'failed' | 'cancelled'
+  error?: string
+}
+
+export interface PluginTransferPrepared {
+  /** 局域网接收地址（一次性票据，5 分钟内有效） */
+  urls: string[]
+  token: string
+  expiresAt: string
+}
+
 export interface PluginDialogOpenInput {
   dialogId: string
   /** 初始参数（≤ 64 KB）；每次 invokeDialog 以 `init` 字段提供 */
@@ -90,6 +124,19 @@ export interface PluginContext {
   usage: {
     /** 本机最近 N 天的 Token / 生图 / 语音用量（N 缺省 30，夹取到 1–90） */
     summary(query?: { days?: number }): Promise<PluginUsageSummary>
+  }
+  /** 本机文件传输（需 `transfer` 权限） */
+  transfer: {
+    /** 已完成的记录（时间倒序；limit 缺省 50，上限 200） */
+    list(input?: { limit?: number }): Promise<PluginTransferRecord[]>
+    /** 正在进行的传输快照 */
+    active(): Promise<PluginTransferProgress[]>
+    /** 取消一条在途传输；未知 / 已终态返回 false */
+    cancel(input: { id: string }): Promise<boolean>
+    /** 清空传输账本（只清元数据，不删文件本体） */
+    clear(): Promise<{ cleared: number }>
+    /** 发起一次局域网接收，返回一次性票据 */
+    prepare(input: { name: string; size: number }): Promise<PluginTransferPrepared>
   }
   net: PluginNet
   notify(input: { title: string; body: string }): Promise<boolean>
