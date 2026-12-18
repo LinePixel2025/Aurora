@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PreferenceHelp from '../components/PreferenceHelp.vue'
+import PreferenceSwitch from '../components/PreferenceSwitch.vue'
 /**
  * AI 模型设置页（docs/08 §5）：provider **目录行列表 + 一次只开一张编辑卡**。
  *
@@ -46,9 +48,9 @@ import {
   type ReasoningEffort,
   type TestConnectionResult,
 } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from '../components/PreferenceRow.vue'
 import ImageGenSection from '../components/ImageGenSection.vue'
 import ProviderAddDialog, { type ProviderAddPayload } from '../components/ProviderAddDialog.vue'
 import { useCenterOfficialCatalog } from '../../shared/composables/useCenterOfficialCatalog.js'
@@ -867,8 +869,6 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
 <template>
   <section class="page">
     <header>
-      <h1 class="page-title">AI 模型</h1>
-      <p class="page-sub">支持任何 OpenAI 兼容服务；凭据加密保存在本机，日志与导出均脱敏。</p>
       <!-- 页头摘要：当前默认模型来自哪个 provider，一眼可见（Center 官方也能如实显示） -->
       <p class="summary tiny">
         <template v-if="activeSummary">
@@ -889,8 +889,9 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
       v-if="defaultGroups.length > 0 || officialDefaultGroup !== null"
       class="section-card default-model-card"
     >
-      <h2 class="section-title">默认模型</h2>
-      <p class="section-desc">新建会话与未单独指定模型的会话默认调用它。</p>
+      <h2 class="section-title">
+        默认模型<PreferenceHelp label="默认模型" text="用于未指定模型的会话。" />
+      </h2>
       <select
         class="input"
         data-field="llm.defaultModel"
@@ -922,22 +923,17 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
     <!-- 「显示思考过程」（v8 新增）：独立小节，改动即时保存 -->
     <section class="section-card">
       <h2 class="section-title">对话展示</h2>
-      <p class="section-desc">对话窗里模型推理内容的呈现方式。</p>
 
-      <SettingField
+      <PreferenceRow
         data-field="general.chat.showThinking"
         label="显示思考过程"
-        hint="展示模型的思考过程，需模型支持 reasoning 输出"
+        hint="仅支持推理输出的模型可用"
       >
-        <label class="row tiny">
-          <input
-            type="checkbox"
-            :checked="showThinking"
-            @change="setShowThinking(($event.target as HTMLInputElement).checked)"
-          />
-          <span>在回复上方显示可折叠的思考过程</span>
-        </label>
-      </SettingField>
+        <PreferenceSwitch
+          :checked="showThinking"
+          @change="setShowThinking(($event.target as HTMLInputElement).checked)"
+        />
+      </PreferenceRow>
     </section>
 
     <!-- 空状态：既没有本机 provider 也没有官方目录时，不摆一排空行，直接给主入口 -->
@@ -947,19 +943,19 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
       data-empty="llm.providers"
     >
       <h2 class="section-title">还没有 AI 模型配置</h2>
-      <p class="section-desc">添加一个 Provider 后主功能才可用；未配置时启动会进入首次引导向导。</p>
+      <p class="section-desc">请先添加模型服务，否则启动时会进入引导。</p>
       <div class="row">
-        <AppButton variant="primary" data-action="add-llm-provider" @click="openAdd">
+        <PreferenceButton variant="primary" data-action="add-llm-provider" @click="openAdd">
           添加 AI 模型
-        </AppButton>
+        </PreferenceButton>
       </div>
     </section>
 
     <!-- 工具行：新增入口 -->
     <div v-if="drafts.length > 0 || officialDefaultGroup !== null" class="row wrap toolbar">
-      <AppButton size="sm" data-action="add-llm-provider" @click="openAdd">
+      <PreferenceButton size="sm" data-action="add-llm-provider" @click="openAdd">
         + 添加 Provider
-      </AppButton>
+      </PreferenceButton>
       <span class="grow" />
       <span v-if="drafts.length > 0" class="tiny muted">{{ drafts.length }} 个 Provider</span>
     </div>
@@ -977,22 +973,22 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
         <span v-if="draft.apiKeySet" class="badge ok">凭据已保存</span>
         <span v-else class="badge warn">缺少凭据</span>
         <span class="grow" />
-        <AppButton
+        <PreferenceButton
           size="sm"
           variant="ghost"
           data-action="edit-provider"
           @click="openEditor(draft.id)"
         >
           编辑
-        </AppButton>
-        <AppButton
+        </PreferenceButton>
+        <PreferenceButton
           size="sm"
           :variant="pendingRemoveId === draft.id ? 'danger' : 'ghost'"
           data-action="remove-provider"
           @click="requestRemove(draft.id)"
         >
           删除
-        </AppButton>
+        </PreferenceButton>
       </header>
 
       <!-- 危险操作二次确认：确认条就地出现，点「确认删除」才真的删 -->
@@ -1000,42 +996,42 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
         <span class="tiny confirm-text">
           删除 provider「{{ draft.id }}」？依赖它的会话将无法再请求模型。
         </span>
-        <AppButton
+        <PreferenceButton
           size="sm"
           variant="danger"
           data-action="confirm-remove-provider"
           @click="removeProvider(draft.id)"
         >
           确认删除
-        </AppButton>
-        <AppButton
+        </PreferenceButton>
+        <PreferenceButton
           size="sm"
           variant="ghost"
           data-action="cancel-remove-provider"
           @click="pendingRemoveId = null"
         >
           取消
-        </AppButton>
+        </PreferenceButton>
       </div>
 
       <!-- 编辑卡：一次只渲染一张（editingId 是单值） -->
       <template v-if="isEditing(draft.id) && pendingRemoveId !== draft.id">
         <!-- 必填区：三个 `data-field` 与重构前逐字一致（capture 抓手） -->
-        <SettingField
+        <PreferenceRow
           :data-field="`llm.providers.${draft.id}.baseUrl`"
-          label="baseURL"
+          label="接口地址"
           required
           hint="OpenAI 兼容端点，例如 https://api.deepseek.com/v1"
         >
           <input v-model="draft.baseUrl" class="input" type="text" spellcheck="false" />
-        </SettingField>
-        <SettingField
+        </PreferenceRow>
+        <PreferenceRow
           :data-field="`llm.providers.${draft.id}.apiKey`"
           label="API Key"
           :hint="
             draft.apiKeySet
               ? '已保存（留空表示不修改）'
-              : '必填；明文只写入系统安全存储，页面不回显'
+              : '必填；密钥加密保存在本机，保存后不再显示'
           "
         >
           <input
@@ -1045,12 +1041,12 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
             spellcheck="false"
             placeholder="sk-..."
           />
-        </SettingField>
-        <SettingField
+        </PreferenceRow>
+        <PreferenceRow
           :data-field="`llm.providers.${draft.id}.model`"
           label="模型名"
           required
-          hint="例：deepseek-chat；拉取模型列表后可直接点选"
+          hint="可从拉取的模型列表中选择"
         >
           <!-- 刻意不用 `v-model`：填的 id 要**同时**写回 `model` 与候选列表（见 onModelInput） -->
           <input
@@ -1060,24 +1056,29 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
             spellcheck="false"
             @input="onModelInput(draft, $event)"
           />
-        </SettingField>
+        </PreferenceRow>
         <p class="tiny model-note">这里填当前使用的模型 id；模型列表只是候选项</p>
 
         <!-- 「模型设置」区（step 5）：候选模型列表。真正生效的仍是上面那个「模型名」 -->
         <section class="model-section" :data-field="`llm.providers.${draft.id}.modelList`">
           <div class="row wrap">
             <h3 class="model-title grow">模型列表</h3>
-            <AppButton
+            <PreferenceButton
               size="sm"
               variant="ghost"
               :disabled="testing !== null"
               @click="loadModels(draft)"
             >
               {{ testing === draft.id ? '拉取中…' : '拉取模型列表' }}
-            </AppButton>
-            <AppButton size="sm" variant="ghost" data-action="add-model" @click="addModel(draft)">
+            </PreferenceButton>
+            <PreferenceButton
+              size="sm"
+              variant="ghost"
+              data-action="add-model"
+              @click="addModel(draft)"
+            >
               + 手动添加
-            </AppButton>
+            </PreferenceButton>
           </div>
 
           <!-- 空态：列表为空就用一句话说清两条路（手动填 / 拉取），不摆一排空行 -->
@@ -1107,21 +1108,21 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
                     @keydown.enter="commitRename(draft, index)"
                     @keydown.esc="cancelRename(draft, index)"
                   />
-                  <AppButton
+                  <PreferenceButton
                     size="sm"
                     data-action="commit-rename-model"
                     @click="commitRename(draft, index)"
                   >
                     确定
-                  </AppButton>
-                  <AppButton
+                  </PreferenceButton>
+                  <PreferenceButton
                     size="sm"
                     variant="ghost"
                     data-action="cancel-rename-model"
                     @click="cancelRename(draft, index)"
                   >
                     取消
-                  </AppButton>
+                  </PreferenceButton>
                 </template>
                 <template v-else>
                   <label class="model-pick">
@@ -1147,7 +1148,7 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
                     窗口 {{ formatContextWindow(paramsOf(draft, item).contextWindow) }}
                   </span>
                   <span class="grow" />
-                  <AppButton
+                  <PreferenceButton
                     size="sm"
                     variant="ghost"
                     data-action="toggle-model-params"
@@ -1155,23 +1156,23 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
                     @click="toggleParams(draft.id, index)"
                   >
                     参数
-                  </AppButton>
-                  <AppButton
+                  </PreferenceButton>
+                  <PreferenceButton
                     size="sm"
                     variant="ghost"
                     data-action="rename-model"
                     @click="startRename(draft, index)"
                   >
                     重命名
-                  </AppButton>
-                  <AppButton
+                  </PreferenceButton>
+                  <PreferenceButton
                     size="sm"
                     variant="ghost"
                     data-action="remove-model"
                     @click="removeModel(draft, index)"
                   >
                     删除
-                  </AppButton>
+                  </PreferenceButton>
                 </template>
               </div>
               <!--
@@ -1210,7 +1211,11 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
                   class="param-field"
                   :data-field="`llm.providers.${draft.id}.modelList.${index}.contextWindow`"
                 >
-                  <span class="tiny muted">上下文窗口</span>
+                  <span class="tiny muted"
+                    >上下文窗口<PreferenceHelp
+                      label="上下文窗口"
+                      text="用于计算对话占用比例，最多 200 万 token，留空或填 0 时不显示。"
+                  /></span>
                   <input
                     class="input input-num"
                     type="number"
@@ -1225,8 +1230,7 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
                   class="param-field"
                   :data-field="`llm.providers.${draft.id}.modelList.${index}.vision`"
                 >
-                  <input
-                    type="checkbox"
+                  <PreferenceSwitch
                     data-action="toggle-vision"
                     :checked="paramsOf(draft, item).vision"
                     @change="
@@ -1237,12 +1241,9 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
                   />
                   <span class="tiny">把拖入的图片交给这个模型</span>
                 </label>
-                <span class="tiny muted param-hint">
-                  窗口单位 token，仅作对话窗「上下文占用比例」的分母，留空或 0 =
-                  未知（不显示占比），上限
-                  2000000；图片输入开启后这个模型的图片附件才会作为图片发出去（需该模型支持视觉），
-                  并给模型开放看图 / 截屏 / 读剪贴板图片三个工具
-                </span>
+                <span class="tiny muted param-hint"
+                  >启用图片输入会向视觉模型发送图片，并开放看图、截屏和读取剪贴板图片的工具。</span
+                >
               </div>
             </div>
           </div>
@@ -1279,17 +1280,17 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
               改它等于换端点，因此放在折叠区第一项、并紧挨着「保存并测试连接」——
               改完立刻能测；`data-field` 供 capture 抓手。
             -->
-            <SettingField
+            <PreferenceRow
               :data-field="`llm.providers.${draft.id}.type`"
               label="接口类型"
-              hint="openai-compat 走 /chat/completions（默认）；openai-responses 走 /responses。改完请点下面的「保存并测试连接」验一次"
+              hint="更改协议后请保存并测试连接"
             >
               <select v-model="draft.type" class="input">
                 <option v-for="item in PROVIDER_TYPE_OPTIONS" :key="item.value" :value="item.value">
                   {{ item.label }}
                 </option>
               </select>
-            </SettingField>
+            </PreferenceRow>
 
             <!--
               这里**刻意只剩接口类型**：思考等级 / 上下文窗口 / 支持图片输入三项都随**模型**走
@@ -1297,17 +1298,17 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
               它们描述的是「这个模型能做什么」，放在 provider 级会让切模型时显示出另一套谎话。
             -->
             <div class="row wrap">
-              <AppButton size="sm" :disabled="testing !== null" @click="testProvider(draft)">
+              <PreferenceButton size="sm" :disabled="testing !== null" @click="testProvider(draft)">
                 {{ testing === draft.id ? '测试中…' : '保存并测试连接' }}
-              </AppButton>
-              <AppButton
+              </PreferenceButton>
+              <PreferenceButton
                 size="sm"
                 variant="ghost"
                 :disabled="testing !== null"
                 @click="loadModels(draft)"
               >
                 拉取模型列表
-              </AppButton>
+              </PreferenceButton>
               <AppToast v-if="resultOf(draft.id)" :tone="resultOf(draft.id)?.ok ? 'ok' : 'error'">
                 {{ resultOf(draft.id)?.message }}（{{ resultOf(draft.id)?.latencyMs }}ms）
               </AppToast>
@@ -1330,15 +1331,15 @@ async function loadModels(draft: ProviderDraft): Promise<void> {
 
         <!-- 卡片底部：只提交这一张卡 -->
         <footer class="row wrap card-actions">
-          <AppButton
+          <PreferenceButton
             size="sm"
             variant="primary"
             :disabled="testing !== null"
             @click="applyDraft(draft)"
           >
             应用
-          </AppButton>
-          <AppButton size="sm" variant="ghost" @click="closeEditor">取消</AppButton>
+          </PreferenceButton>
+          <PreferenceButton size="sm" variant="ghost" @click="closeEditor">取消</PreferenceButton>
         </footer>
       </template>
     </article>

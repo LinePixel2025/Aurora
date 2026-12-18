@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceSwitch from './PreferenceSwitch.vue'
 /**
  * 生图模型区组（docs/08 §1、Betav2 规格 §9）：provider **目录行列表 + 一次只开一张编辑卡**。
  *
@@ -25,9 +26,9 @@ import {
   type ImageGenProviderConfig,
   type SettingsPatch,
 } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from './PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from './PreferenceRow.vue'
 import CenterOfficialProviderRow from './CenterOfficialProviderRow.vue'
 import ProviderAddDialog, { type ProviderAddPayload } from './ProviderAddDialog.vue'
 import { useCenterOfficialCatalog } from '../../shared/composables/useCenterOfficialCatalog.js'
@@ -417,22 +418,18 @@ async function setActive(id: string): Promise<void> {
         <AppToast v-if="error && !showAdd" tone="error">{{ error }}</AppToast>
 
         <!-- 常显区：两项都不门控（总开关就在其中，跟着它藏起来就再也开不回来） -->
-        <SettingField
+        <PreferenceRow
           data-field="imagegen.enabled"
           label="启用图像生成"
           hint="关闭后 generate_image 不再注册，已保存的模型保留"
         >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="enabled"
-              @change="saveEnabled(($event.target as HTMLInputElement).checked)"
-            />
-            <span>允许 Agent 生成图片</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="enabled"
+            @change="saveEnabled(($event.target as HTMLInputElement).checked)"
+          />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="imagegen.active"
           label="默认生图模型"
           hint="生成时默认使用它；留空表示尚未配置"
@@ -457,7 +454,7 @@ async function setActive(id: string): Promise<void> {
               }}{{ provider.official && !provider.available ? '（Center 暂不可用）' : '' }}
             </option>
           </select>
-        </SettingField>
+        </PreferenceRow>
         <!-- 空状态：没有模型时不摆一排空行，直接给主入口（锚点保留，capture 探针依赖它）。
              这里刻意只留**一句**文案 —— 相邻两句近义提示会让人在两句话之间找重点。 -->
         <p v-if="!hasProviders" class="empty-inline" data-empty="imagegen.providers">
@@ -466,16 +463,16 @@ async function setActive(id: string): Promise<void> {
 
         <!-- 空态自带主按钮（与 LlmPage 空态同款）：此时工具行不渲染，不会重复出现同名按钮 -->
         <div v-if="!hasProviders" class="row wrap toolbar">
-          <AppButton variant="primary" data-action="add-imagegen-provider" @click="openAdd">
+          <PreferenceButton variant="primary" data-action="add-imagegen-provider" @click="openAdd">
             + 添加生图模型
-          </AppButton>
+          </PreferenceButton>
         </div>
 
         <!-- 工具行：新增入口（列表非空时它才需要） -->
         <div v-if="hasProviders" class="row wrap toolbar">
-          <AppButton size="sm" data-action="add-imagegen-provider" @click="openAdd">
+          <PreferenceButton size="sm" data-action="add-imagegen-provider" @click="openAdd">
             + 添加生图模型
-          </AppButton>
+          </PreferenceButton>
           <span class="grow" />
           <span class="tiny muted">{{ selectableProviders.length }} 个生图模型</span>
         </div>
@@ -506,22 +503,22 @@ async function setActive(id: string): Promise<void> {
               <span v-if="draft.apiKeySet" class="badge ok">凭据已保存</span>
               <span v-else class="badge warn">缺少凭据</span>
               <span class="grow" />
-              <AppButton
+              <PreferenceButton
                 size="sm"
                 variant="ghost"
                 data-action="edit-imagegen-provider"
                 @click="openEditor(draft.id)"
               >
                 编辑
-              </AppButton>
-              <AppButton
+              </PreferenceButton>
+              <PreferenceButton
                 size="sm"
                 :variant="pendingRemoveId === draft.id ? 'danger' : 'ghost'"
                 data-action="remove-imagegen-provider"
                 @click="requestRemove(draft.id)"
               >
                 删除
-              </AppButton>
+              </PreferenceButton>
             </header>
 
             <!-- 危险操作二次确认：确认条就地出现，点「确认删除」才真的删 -->
@@ -531,42 +528,42 @@ async function setActive(id: string): Promise<void> {
                   draft.apiKeySet ? '它的 API Key 密文会一并清除。' : '它还没有保存凭据。'
                 }}
               </span>
-              <AppButton
+              <PreferenceButton
                 size="sm"
                 variant="danger"
                 data-action="confirm-remove-imagegen-provider"
                 @click="removeProvider(draft.id)"
               >
                 确认删除
-              </AppButton>
-              <AppButton
+              </PreferenceButton>
+              <PreferenceButton
                 size="sm"
                 variant="ghost"
                 data-action="cancel-remove-imagegen-provider"
                 @click="pendingRemoveId = null"
               >
                 取消
-              </AppButton>
+              </PreferenceButton>
             </div>
 
             <!-- 编辑卡：一次只渲染一张（editingId 是单值） -->
             <template v-if="isEditing(draft.id) && pendingRemoveId !== draft.id">
-              <SettingField
+              <PreferenceRow
                 :data-field="`imagegen.providers.${draft.id}.baseUrl`"
-                label="baseURL"
+                label="接口地址"
                 required
                 hint="OpenAI 兼容端点，例如 https://api.openai.com/v1"
               >
                 <input v-model="draft.baseUrl" class="input" type="text" spellcheck="false" />
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`imagegen.providers.${draft.id}.apiKey`"
                 label="API Key"
                 :hint="
                   draft.apiKeySet
                     ? '已保存（留空表示不修改）'
-                    : '必填；明文只写入系统安全存储，页面不回显'
+                    : '必填；密钥加密保存在本机，保存后不再显示'
                 "
               >
                 <input
@@ -576,18 +573,18 @@ async function setActive(id: string): Promise<void> {
                   spellcheck="false"
                   placeholder="sk-..."
                 />
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`imagegen.providers.${draft.id}.model`"
                 label="模型名"
                 required
                 hint="例：dall-e-3"
               >
                 <input v-model="draft.model" class="input" type="text" spellcheck="false" />
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`imagegen.providers.${draft.id}.size`"
                 label="生成尺寸"
                 hint="请求体的 size 参数；auto 表示由服务端决定"
@@ -597,12 +594,16 @@ async function setActive(id: string): Promise<void> {
                     {{ size }}
                   </option>
                 </select>
-              </SettingField>
+              </PreferenceRow>
 
               <!-- 卡片底部：只提交这一张卡 -->
               <footer class="row wrap card-actions">
-                <AppButton size="sm" variant="primary" @click="applyDraft(draft)">应用</AppButton>
-                <AppButton size="sm" variant="ghost" @click="closeEditor">取消</AppButton>
+                <PreferenceButton size="sm" variant="primary" @click="applyDraft(draft)"
+                  >应用</PreferenceButton
+                >
+                <PreferenceButton size="sm" variant="ghost" @click="closeEditor"
+                  >取消</PreferenceButton
+                >
               </footer>
             </template>
           </article>

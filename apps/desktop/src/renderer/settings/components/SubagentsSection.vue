@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceSwitch from './PreferenceSwitch.vue'
 /**
  * 子代理区组（v46，docs/06 §19.6、docs/08 §1）：
  * 自定义子代理的增删改 + 每个子代理的工具权限档与独立模型。
@@ -22,8 +23,8 @@ import {
   SUBAGENT_ACCESS_LABELS,
   SUBAGENT_ACCESS_LEVELS,
 } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceButton from './PreferenceButton.vue'
+import PreferenceRow from './PreferenceRow.vue'
 import SubagentCreateDialog from './SubagentCreateDialog.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 
@@ -226,10 +227,6 @@ function toggleEditing(id: string): void {
 
 <template>
   <div class="subagents" data-field="agent.subagents">
-    <p class="section-desc">
-      让 Agent 按场合把任务派给不同子代理；每个子代理可单独指定模型与工具权限。
-    </p>
-
     <p v-if="agents.length === 0" class="subagents-empty tiny muted">
       还没有子代理。点「新建子代理」创建一条（可以一句话让 Aurora 起草），主代理就会按
       「用途说明」判断什么时候派它。
@@ -244,8 +241,7 @@ function toggleEditing(id: string): void {
     >
       <header class="row-head">
         <label class="row-toggle">
-          <input
-            type="checkbox"
+          <PreferenceSwitch
             :checked="item.enabled"
             :data-field="`agent.subagents.${item.id}.enabled`"
             @change="setEnabled(item, ($event.target as HTMLInputElement).checked)"
@@ -269,7 +265,7 @@ function toggleEditing(id: string): void {
       </header>
 
       <div class="row-fields">
-        <SettingField
+        <PreferenceRow
           :data-field="`agent.subagents.${item.id}.name`"
           label="名称"
           hint="展示名，报告、工具卡徽章与侧栏标题都用它"
@@ -281,9 +277,9 @@ function toggleEditing(id: string): void {
             :value="item.name"
             @change="rename(item, ($event.target as HTMLInputElement).value)"
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           :data-field="`agent.subagents.${item.id}.description`"
           label="用途说明"
           hint="主代理据此判断什么时候派它，写清适用场合"
@@ -295,9 +291,9 @@ function toggleEditing(id: string): void {
             :value="item.description"
             @change="setDescription(item, ($event.target as HTMLInputElement).value)"
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           :data-field="`agent.subagents.${item.id}.access`"
           label="工具权限"
           hint="写入与命令仍按当前权限档逐次确认"
@@ -311,9 +307,9 @@ function toggleEditing(id: string): void {
               {{ SUBAGENT_ACCESS_LABELS[level] }}
             </option>
           </select>
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           :data-field="`agent.subagents.${item.id}.model.providerId`"
           label="模型来源"
           hint="默认跟随当前会话模型；独立指定可降低子任务成本"
@@ -337,9 +333,9 @@ function toggleEditing(id: string): void {
               {{ provider.id }}
             </option>
           </select>
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           v-if="item.model.providerId !== ''"
           :data-field="`agent.subagents.${item.id}.model.model`"
           label="模型"
@@ -355,7 +351,7 @@ function toggleEditing(id: string): void {
               {{ model }}
             </option>
           </select>
-        </SettingField>
+        </PreferenceRow>
       </div>
 
       <div v-if="editingId === item.id" class="row-instructions">
@@ -376,28 +372,28 @@ function toggleEditing(id: string): void {
       </div>
 
       <footer class="row-actions">
-        <AppButton
+        <PreferenceButton
           v-if="item.builtin"
           size="sm"
           :data-field="`agent.subagents.${item.id}.reset`"
           @click="resetBuiltin(item)"
         >
           恢复预设
-        </AppButton>
+        </PreferenceButton>
         <span class="grow" />
         <template v-if="pendingRemoveId === item.id">
           <span class="tiny">确定删除「{{ item.name }}」？</span>
-          <AppButton size="sm" @click="pendingRemoveId = null">取消</AppButton>
-          <AppButton size="sm" @click="removeAgent(item)">删除</AppButton>
+          <PreferenceButton size="sm" @click="pendingRemoveId = null">取消</PreferenceButton>
+          <PreferenceButton size="sm" @click="removeAgent(item)">删除</PreferenceButton>
         </template>
-        <AppButton
+        <PreferenceButton
           v-else
           size="sm"
           :data-field="`agent.subagents.${item.id}.remove`"
           @click="pendingRemoveId = item.id"
         >
           删除
-        </AppButton>
+        </PreferenceButton>
       </footer>
     </article>
 
@@ -406,7 +402,7 @@ function toggleEditing(id: string): void {
       空列表时它是页面上最该被点的东西；有列表时它是唯一的「加一条」入口。
     -->
     <div class="add-area">
-      <AppButton
+      <PreferenceButton
         variant="primary"
         size="sm"
         :disabled="agents.length >= MAX_SUBAGENTS"
@@ -415,7 +411,7 @@ function toggleEditing(id: string): void {
       >
         <Plus :size="14" :stroke-width="2" aria-hidden="true" />
         新建子代理
-      </AppButton>
+      </PreferenceButton>
       <span class="tiny muted">
         最多 {{ MAX_SUBAGENTS }} 个；可以让 Aurora 起草，也可以手动填写
       </span>

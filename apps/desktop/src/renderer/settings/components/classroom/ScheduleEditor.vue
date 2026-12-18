@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceSwitch from '../PreferenceSwitch.vue'
 /**
  * 课程表（docs/05 §3.4）：`schedule.provider` 切换、`lessons[]` 编辑、
  * ClassIsland 桥接子配置（`schedule.classisland.*`，含连接测试、**提醒通道测试**与状态），
@@ -18,9 +19,9 @@ import type {
   Lesson,
   ScheduleProviderId,
 } from '@aurora/shared'
-import AppButton from '../../../shared/components/AppButton.vue'
+import PreferenceButton from '../PreferenceButton.vue'
 import AppToast from '../../../shared/components/AppToast.vue'
-import SettingField from '../../../shared/components/SettingField.vue'
+import PreferenceRow from '../PreferenceRow.vue'
 import TimeDial from '../../../shared/components/TimeDial.vue'
 import type { ClassroomNotify, ClassroomPatch } from './types.js'
 
@@ -200,7 +201,7 @@ async function removeLesson(index: number): Promise<void> {
 </script>
 
 <template>
-  <SettingField
+  <PreferenceRow
     data-field="modes.classroom.schedule.provider"
     label="课程表来源"
     hint="手动维护，或从 ClassIsland 桥接插件读取"
@@ -209,11 +210,11 @@ async function removeLesson(index: number): Promise<void> {
       <option value="manual">手动维护（默认）</option>
       <option value="classisland">ClassIsland 联动</option>
     </select>
-  </SettingField>
+  </PreferenceRow>
 
   <!-- ClassIsland 桥接配置：仅在选中该来源时存在（否则这些字段在 DOM 里不该出现） -->
   <template v-if="classroom.schedule.provider === 'classisland'">
-    <SettingField
+    <PreferenceRow
       data-field="modes.classroom.schedule.classisland.source"
       label="数据来源"
       hint="文件：桥接插件写出的 JSON；HTTP：桥接插件的本地回环端点"
@@ -229,9 +230,9 @@ async function removeLesson(index: number): Promise<void> {
         <option value="file">JSON 文件</option>
         <option value="http">本地 HTTP 端点</option>
       </select>
-    </SettingField>
+    </PreferenceRow>
 
-    <SettingField
+    <PreferenceRow
       data-field="modes.classroom.schedule.classisland.endpoint"
       label="端点 / 文件路径"
       :hint="
@@ -249,20 +250,21 @@ async function removeLesson(index: number): Promise<void> {
           placeholder="留空表示未配置（此时课表为空）"
           @change="patchClassisland({ endpoint: ($event.target as HTMLInputElement).value.trim() })"
         />
-        <AppButton
+        <PreferenceButton
           size="sm"
           data-field="modes.classroom.schedule.classisland"
           :disabled="testing"
           @click="testClassisland"
         >
           {{ testing ? '测试中…' : '测试连接' }}
-        </AppButton>
+        </PreferenceButton>
       </div>
-    </SettingField>
+    </PreferenceRow>
 
-    <SettingField
+    <PreferenceRow
       data-field="modes.classroom.schedule.classisland.timeoutMs"
       label="读取超时"
+      unit="毫秒"
       hint="毫秒；桥接不可用时按此超时降级为空课表"
     >
       <input
@@ -274,7 +276,7 @@ async function removeLesson(index: number): Promise<void> {
         :value="classisland().timeoutMs"
         @change="patchClassisland({ timeoutMs: Number(($event.target as HTMLInputElement).value) })"
       />
-    </SettingField>
+    </PreferenceRow>
 
     <AppToast v-if="testResult" :tone="testResult.ok ? 'ok' : 'error'">
       <template v-if="testResult.ok">
@@ -308,25 +310,26 @@ async function removeLesson(index: number): Promise<void> {
     </AppToast>
 
     <!-- 提醒通道（v3，docs/05 §3.4）：Aurora → ClassIsland 的提醒是否可用 + 最近一次结果 -->
-    <SettingField
+    <PreferenceRow
+      as="div"
       data-field="settings.classisland-notify-test"
       label="提醒通道"
-      hint="调用 ClassIsland 的提醒（需桥接插件 v3）；是否弹出与朗读由 ClassIsland 决定"
+      hint="需桥接插件 v3，弹窗和朗读由 ClassIsland 控制"
     >
       <div class="row grow">
         <span class="tiny muted grow" data-field="settings.classisland-notify-state">
           {{ notifyState ? describeNotifyState(notifyState) : '尚未获取提醒通道状态' }}
         </span>
-        <AppButton
+        <PreferenceButton
           size="sm"
           data-field="settings.classisland-notify-test-button"
           :disabled="notifyTesting"
           @click="sendTestReminder"
         >
           {{ notifyTesting ? '发送中…' : '发送测试提醒' }}
-        </AppButton>
+        </PreferenceButton>
       </div>
-    </SettingField>
+    </PreferenceRow>
 
     <AppToast
       v-if="notifyResult"
@@ -339,9 +342,9 @@ async function removeLesson(index: number): Promise<void> {
 
   <div class="row">
     <span class="tiny muted grow"> 共 {{ classroom.schedule.lessons.length }} 个节次 </span>
-    <AppButton size="sm" data-field="modes.classroom.schedule.lessons" @click="addLesson">
+    <PreferenceButton size="sm" data-field="modes.classroom.schedule.lessons" @click="addLesson">
       添加节次
-    </AppButton>
+    </PreferenceButton>
   </div>
 
   <p
@@ -407,31 +410,33 @@ async function removeLesson(index: number): Promise<void> {
           {{ lesson.subject }}（科目已删除）
         </option>
       </select>
-      <AppButton size="sm" variant="danger" @click="removeLesson(index)">删除</AppButton>
+      <PreferenceButton size="sm" variant="danger" @click="removeLesson(index)"
+        >删除</PreferenceButton
+      >
     </div>
   </div>
 
   <template v-if="classroom.schedule.lessons.length > 0">
-    <SettingField
+    <PreferenceRow
       data-field="modes.classroom.preClassReminder"
       label="课前提醒"
       :hint="`课前 ${classroom.preClassLeadMinutes ?? 5} 分钟系统通知；是否同时打开科目文件夹见下一项`"
     >
       <label class="row tiny">
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="classroom.preClassReminder"
           @change="patch({ preClassReminder: ($event.target as HTMLInputElement).checked })"
         />
         <span>开启课前提醒</span>
       </label>
-    </SettingField>
+    </PreferenceRow>
 
-    <!-- v10 新增（docs/08 §1）：提前分钟数可配，改完即时生效（每次 tick 即时读取） -->
-    <SettingField
+    <!-- v10 新增（docs/08 §1）：提前时间（分钟）可配，改完即时生效（每次 tick 即时读取） -->
+    <PreferenceRow
       data-field="modes.classroom.preClassLeadMinutes"
-      label="提前分钟数"
-      hint="1 ～ 30 分钟，改完即时生效；设得太大时多节课会同时进入提醒窗口"
+      label="提前时间"
+      unit="分钟"
+      hint="提前 1～30 分钟，间隔过长可能同时提醒多节课"
     >
       <input
         class="input"
@@ -449,23 +454,22 @@ async function removeLesson(index: number): Promise<void> {
           })
         "
       />
-    </SettingField>
+    </PreferenceRow>
 
     <!-- v8 新增（docs/08 §1）：打开动作单独门控，通知照发（main/pre-class-reminder.ts） -->
-    <SettingField
+    <PreferenceRow
       data-field="modes.classroom.preClassOpenFolder"
       label="自动打开科目文件夹"
       hint="课前提醒时自动打开对应科目文件夹；关闭后只发通知"
     >
       <label class="row tiny">
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="classroom.preClassOpenFolder"
           @change="patch({ preClassOpenFolder: ($event.target as HTMLInputElement).checked })"
         />
         <span>课前提醒时自动打开对应科目文件夹</span>
       </label>
-    </SettingField>
+    </PreferenceRow>
   </template>
   <p v-else class="section-desc" data-empty="modes.classroom.preClassReminder">
     先在课表里添加节次，才能开启课前提醒。

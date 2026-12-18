@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PreferenceHelp from '../components/PreferenceHelp.vue'
+import PreferenceSwitch from '../components/PreferenceSwitch.vue'
 /**
  * 插件设置页（docs/07 §8）：已安装 / 市场 / 开发 三个视图。
  *
@@ -15,10 +17,10 @@ import type {
 } from '@aurora/shared'
 import { Blocks, Play, Puzzle } from '@aurora/shared/browser'
 import { PLUGIN_PERMISSION_LABELS, PLUGIN_TOOL_FACE_LIMIT } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
 import AppTooltip from '../../shared/components/AppTooltip.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from '../components/PreferenceRow.vue'
 import StatusDot from '../../shared/components/StatusDot.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 
@@ -286,14 +288,13 @@ onUnmounted(() => {
 <template>
   <section class="page page-plugins">
     <header>
-      <h1 class="page-title">插件</h1>
-      <p class="page-sub">扩展 Agent 能力与界面；插件以你的用户权限运行。</p>
+      <p class="page-sub">插件以你的用户权限运行。</p>
     </header>
 
     <AppToast v-if="error" tone="error">{{ error }}</AppToast>
     <AppToast v-else-if="notice" tone="ok">{{ notice }}</AppToast>
 
-    <div class="tabs" role="tablist" aria-label="插件视图">
+    <div class="pref-segments" role="tablist" aria-label="插件视图">
       <button
         type="button"
         role="tab"
@@ -333,24 +334,20 @@ onUnmounted(() => {
     <!-- ───────── 已安装 ───────── -->
     <template v-if="tab === 'installed'">
       <section class="section-card">
-        <SettingField
+        <PreferenceRow
           data-field="plugins.enabled"
           label="启用插件"
           hint="关闭后所有插件进程停止，工具、命令与面板都不再加载"
         >
-          <label class="check-row">
-            <input
-              type="checkbox"
-              :checked="masterEnabled"
-              @change="setMasterEnabled(($event.target as HTMLInputElement).checked)"
-            />
-            <span>允许插件运行（安装与信任状态会保留）</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="masterEnabled"
+            @change="setMasterEnabled(($event.target as HTMLInputElement).checked)"
+          />
+        </PreferenceRow>
       </section>
 
       <section v-if="pluginThemes.length > 0" class="section-card">
-        <SettingField
+        <PreferenceRow
           data-field="plugins.activeTheme"
           label="插件主题"
           hint="只覆盖表面、文字、边框与圆角，强调色与毛玻璃仍由外观设置决定"
@@ -364,7 +361,7 @@ onUnmounted(() => {
               {{ theme.label }}
             </option>
           </select>
-        </SettingField>
+        </PreferenceRow>
       </section>
 
       <!-- 安装同意：选包后的 inspect 结果，确认前不落盘 -->
@@ -431,17 +428,22 @@ onUnmounted(() => {
         </div>
 
         <div class="row actions">
-          <AppButton
+          <PreferenceButton
             variant="primary"
             size="sm"
             :disabled="installing || preview.conflicts.length > 0"
             @click="installPreview"
           >
             {{ installing ? '安装中…' : '安装' }}
-          </AppButton>
-          <AppButton variant="ghost" size="sm" :disabled="installing" @click="preview = null">
+          </PreferenceButton>
+          <PreferenceButton
+            variant="ghost"
+            size="sm"
+            :disabled="installing"
+            @click="preview = null"
+          >
             取消
-          </AppButton>
+          </PreferenceButton>
         </div>
       </section>
 
@@ -449,9 +451,9 @@ onUnmounted(() => {
         <div class="row list-head">
           <h2 class="section-title">已安装插件</h2>
           <div class="row">
-            <AppButton size="sm" :disabled="previewing" @click="pickPackage">
+            <PreferenceButton size="sm" :disabled="previewing" @click="pickPackage">
               {{ previewing ? '读取中…' : '安装插件包' }}
-            </AppButton>
+            </PreferenceButton>
           </div>
         </div>
 
@@ -483,7 +485,7 @@ onUnmounted(() => {
                 </span>
               </div>
               <div class="row plugin-actions">
-                <AppButton
+                <PreferenceButton
                   v-if="!plugin.isDev"
                   size="sm"
                   variant="ghost"
@@ -491,8 +493,8 @@ onUnmounted(() => {
                   @click="toggleEnabled(plugin)"
                 >
                   {{ plugin.enabled ? '停用' : '启用' }}
-                </AppButton>
-                <AppButton
+                </PreferenceButton>
+                <PreferenceButton
                   size="sm"
                   variant="ghost"
                   :data-field="`plugins.config.${plugin.id}`"
@@ -500,7 +502,7 @@ onUnmounted(() => {
                   @click="openConfig(plugin)"
                 >
                   配置
-                </AppButton>
+                </PreferenceButton>
               </div>
             </div>
 
@@ -523,7 +525,7 @@ onUnmounted(() => {
     <section v-else-if="tab === 'market'" class="section-card">
       <div class="row list-head">
         <h2 class="section-title">插件市场</h2>
-        <AppButton size="sm" variant="ghost" @click="loadMarket">刷新</AppButton>
+        <PreferenceButton size="sm" variant="ghost" @click="loadMarket">刷新</PreferenceButton>
       </div>
       <div v-if="market?.error" class="empty-state">
         <Puzzle :size="22" :stroke-width="1.5" aria-hidden="true" />
@@ -544,7 +546,7 @@ onUnmounted(() => {
               <span v-else-if="entry.installedVersion" class="badge">已安装</span>
             </div>
             <div class="row">
-              <AppButton
+              <PreferenceButton
                 size="sm"
                 :variant="entry.updateAvailable ? 'primary' : 'ghost'"
                 :disabled="
@@ -560,7 +562,7 @@ onUnmounted(() => {
                       ? '更新'
                       : '已安装'
                 }}
-              </AppButton>
+              </PreferenceButton>
             </div>
           </div>
           <p class="plugin-desc">{{ entry.summary }}</p>
@@ -575,12 +577,16 @@ onUnmounted(() => {
     <!-- ───────── 开发 ───────── -->
     <section v-else class="section-card">
       <div class="row list-head">
-        <h2 class="section-title">开发目录</h2>
-        <AppButton size="sm" :disabled="devDirs.length >= 8" @click="addDevDir">
+        <h2 class="section-title">
+          开发目录<PreferenceHelp
+            label="开发目录"
+            text="最多添加 8 个目录，插件在原目录加载，修改后自动重启。"
+          />
+        </h2>
+        <PreferenceButton size="sm" :disabled="devDirs.length >= 8" @click="addDevDir">
           添加目录
-        </AppButton>
+        </PreferenceButton>
       </div>
-      <p class="section-desc">目录中的插件原地加载，修改文件后自动重启；最多 8 个目录。</p>
 
       <div v-if="devDirs.length === 0" class="empty-state">
         <Play :size="22" :stroke-width="1.5" aria-hidden="true" />
@@ -590,7 +596,9 @@ onUnmounted(() => {
       <template v-else>
         <div v-for="dir in devDirs" :key="dir" class="dev-row">
           <span class="mono dev-path" :title="dir">{{ dir }}</span>
-          <AppButton size="sm" variant="ghost" @click="removeDevDir(dir)">移除</AppButton>
+          <PreferenceButton size="sm" variant="ghost" @click="removeDevDir(dir)"
+            >移除</PreferenceButton
+          >
         </div>
       </template>
 
@@ -611,38 +619,6 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-
-.tabs {
-  display: flex;
-  gap: var(--space-1);
-  padding: 3px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--glass-border-soft);
-  background: var(--glass-surface);
-  width: fit-content;
-}
-
-.tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 14px;
-  border-radius: var(--radius-pill);
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  transition:
-    background var(--transition-fast),
-    color var(--transition-fast);
-}
-
-.tab:hover {
-  color: var(--text-primary);
-}
-
-.tab.active {
-  background: var(--fill-3);
-  color: var(--text-primary);
 }
 
 .tab-count {

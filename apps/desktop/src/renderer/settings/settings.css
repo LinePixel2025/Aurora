@@ -1,185 +1,207 @@
-/**
- * 设置窗口的页面骨架与分组卡片（docs/07 §2.5、docs/08）。
- *
- * 只用设置窗加载（`settings/main.ts` 在 `theme.css` 之后 import），因此这里的类
- * 不会泄漏到其它窗口。选择这种"窗口局部样式表"而不是改 `theme.css` 的原因：
- * `theme.css` 是四个窗口共用的 SSOT，下面这些约束只对设置窗成立 ——
- * 比如「内容区 `.content` 已经给了内边距，页面不再自带 padding」，
- * 放进全局会让其它窗口的 `.page` 一起失去内边距。
- *
- * 2026-10-31 视觉收敛（用户反馈「设置页太冗杂」）：
- * - 一页只有一个页头（标题 + 一句说明 + 发丝线），页面之间靠大留白而不是堆卡片；
- * - 区组统一成"标题 / 一句说明 / 行列表"三层，字段之间用发丝线分隔，不再每项一张小卡；
- * - 说明文字统一 12.5px 弱色，标题用 13.5/22 两级，信息密度靠层级而不是靠加框；
- * - 空态 / 临时表单块去掉虚线框与大字按钮，退成安静的浅填充块。
- *
- * 复用关系：`.page` / `.page-title` / `.page-sub` 直接用全局类（theme.css），
- * 这里补全局缺少的 `.section-card` / `.section-title` / `.section-desc` / `.empty-state`
- * 与设置窗内的 `.page` 覆盖、内联控件统一外观。
- */
-
-/**
- * 页面骨架覆盖：全局 `.page` 是「撑满窗口 + 自带 padding」的独立窗口用法，
- * 设置窗的滚动容器是 `.content`，因此页面自身不再加内边距、不再撑满高度。
- * 选择器带 `.settings` 提高优先级，不依赖样式表的注入顺序。
- *
- * `flex: none` 必须保留：全局 `.page` 还带 `min-height: 0`，而 `.content` 是
- * 定高 flex 滚动容器 —— 不禁收缩的话页面会被压到视口高度（`.content` 永不滚动），
- * 超高卡片再被孙级 `.group` 的 `overflow: hidden` 裁掉内容（v0.0.1
- * 「智能与工具」页实测踩过：警示条与技能目录行被拦腰截断）。
- *
- * 列宽上限 + 居中：窗口拖到最大时正文不再一路铺到右缘（长行难读、观感廉价）。
- */
+/* Scoped to the settings renderer, including teleported dialogs. */
+:root {
+  --pref-space: 8px;
+  --pref-pad: 16px;
+  --pref-height: 48px;
+  --pref-line: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  --pref-surface: color-mix(in srgb, var(--bg-raised) 72%, var(--glass-surface));
+  --pref-tint: color-mix(in srgb, var(--aurora-blue) 11%, transparent);
+  --pref-corner: 10px;
+}
 .settings .page {
-  width: 100%;
-  max-width: 780px;
-  margin-inline: auto;
-  padding: 0;
-  padding-bottom: var(--space-6);
-  height: auto;
   flex: none;
-  gap: var(--space-5);
+  height: auto;
+  margin-inline: auto;
+  width: min(100%, 780px);
+  padding: 0 0 24px;
+  gap: var(--pref-pad);
 }
-
-/* ───────── 页头（每页一处：标题 + 一句说明 + 发丝线） ───────── */
-
-.settings .page > header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
+.settings .page > header:empty {
+  display: none;
 }
-
-.settings .page-title {
-  font-size: var(--text-xl);
-  letter-spacing: var(--tracking-display);
-  line-height: var(--leading-tight);
+.settings .page-sub,
+.section-desc,
+.dialog-card .dialog-sub {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
+  text-wrap: pretty;
 }
-
-.settings .page-sub {
-  max-width: 62ch;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: var(--leading-relaxed);
+.section-card,
+.dialog-body {
+  container: preferences / inline-size;
 }
-
-/* ───────── 分组卡片 ───────── */
-
-/**
- * 静止态只靠 1px 描边区分层次（Apple 风：边界先于阴影）：
- * 去掉内高光与发丝投影，圆角收一档，卡片不再像一块浮起来的玻璃。
- */
 .section-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-5) var(--space-4) var(--space-4);
-  border-radius: var(--radius-md);
-  border: 1px solid var(--glass-border-soft);
-  background: var(--glass-surface);
-  box-shadow: none;
+  gap: 0;
+  padding: 12px var(--pref-pad) var(--pref-space);
+  border: 1px solid var(--pref-line);
+  border-radius: 16px;
+  background: var(--pref-surface);
+  box-shadow: 0 2px 5px #00000004;
 }
-
-/* 当前生效 / 默认对象（当前模式卡片、默认 provider）的强调描边 */
 .section-card.accent {
-  border-color: var(--aurora-blue);
+  border-color: var(--accent-ring);
 }
-
-.section-title {
+.section-card
+  > :not(.pref-row, .section-title, .section-desc, .group-head, .group-body)
+  + :not(.pref-row) {
+  margin-top: 8px;
+}
+.section-title,
+.settings .page .sub-title {
   margin: 0;
-  font-size: var(--text-base);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-tight);
-  letter-spacing: -0.005em;
-}
-
-.section-desc {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-}
-
-.section-desc strong {
-  color: var(--text-secondary);
-  font-weight: var(--weight-medium);
-}
-
-/* 字段之间的发丝线：一行一个设置项，读起来是列表而不是「一坨表单」 */
-.settings .section-card > .field + .field,
-.settings .group-body > .field + .field {
-  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 58%, transparent);
-}
-
-/* 标签列略宽一档（200 → 220）：中文 hint 少折一行，行高更稳。
- * 只作用于设置页，引导页 / 插件配置窗沿用 SettingField 的原值。 */
-.settings .page .field {
-  grid-template-columns: minmax(150px, 220px) 1fr;
-  padding: 10px 0;
-}
-
-/* ───────── 空状态（无 provider / 无 MCP / 无技能 / 占位模式） ───────── */
-
-.empty-state {
-  gap: var(--space-2);
-  padding: var(--space-5) var(--space-4);
-  border-style: solid;
-  border-color: var(--glass-border-soft);
-  background: var(--fill-1);
-  align-items: flex-start;
-}
-
-.settings .page > .empty-state {
-  padding-block: var(--space-5);
-}
-
-/* ───────── 统一内联控件（拆出的 classroom 子组件与各页共用） ───────── */
-
-.settings .input {
-  width: 100%;
-  min-height: 34px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--fill-1);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.45;
   color: var(--text-primary);
-  outline: none;
-  transition:
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast),
-    background var(--transition-fast);
+  letter-spacing: -0.015em;
 }
-
-.settings .input:hover {
+.section-card > h2.section-title {
+  padding: 2px 0 6px;
+}
+.section-card > .section-desc {
+  margin: 0 0 8px;
+}
+.section-title + .section-desc {
+  margin-top: -4px;
+}
+.section-desc strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.pref-row + .pref-row {
+  border-top: 1px solid var(--pref-line);
+}
+.pref-row:has(.pref-switch)::selection {
+  background: transparent;
+}
+.settings .page .badge,
+.dialog-card .badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 550;
+  background: var(--fill-2);
+  color: var(--text-secondary);
+}
+.settings .page .badge:is(.ok, .warn, .error) {
+  background: color-mix(in srgb, var(--signal) 12%, transparent);
+  color: color-mix(in srgb, var(--signal) 60%, var(--text-primary));
+}
+.badge.ok {
+  --signal: var(--status-ok);
+}
+.badge.warn {
+  --signal: var(--status-unread);
+}
+.badge.error {
+  --signal: var(--status-error);
+}
+.settings .page .badge:is(.ok, .warn, .error)::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+.empty-state {
+  padding: 20px;
+  align-items: flex-start;
+  gap: 8px;
+}
+:is(.pref-value, .dialog-card, .settings .page)
+  :is(
+    input:not([type]),
+    input[type='text'],
+    input[type='password'],
+    input[type='number'],
+    input[type='url'],
+    textarea,
+    select
+  ) {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  min-height: 33px;
+  margin: 0;
+  border-radius: var(--pref-corner);
+  border: 1px solid var(--pref-line);
+  background-color: var(--fill-1);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 6px 10px;
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+:is(.pref-value, .dialog-card, .settings .page)
+  :is(
+    select,
+    textarea,
+    input:not([type='checkbox'], [type='range'], [type='radio'])
+  ):enabled:hover {
   border-color: var(--border-strong);
 }
-
-.settings .input:focus {
-  border-color: var(--focus-ring);
-  background: var(--fill-2);
+:is(.pref-value, .dialog-card, .settings .page)
+  :is(select, textarea, input:not([type='checkbox'], [type='range'], [type='radio'])):focus {
+  outline: 0;
+  border-color: var(--aurora-blue);
+  box-shadow: 0 0 0 3px var(--pref-tint);
 }
-
-.settings .input:focus-visible {
-  outline: 1px solid var(--focus-ring);
-  outline-offset: 1px;
-  box-shadow: 0 0 0 1px var(--accent-ring);
+:is(.pref-value, .dialog-card, .settings .page) select {
+  appearance: none;
+  padding-right: 30px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  background-image:
+    linear-gradient(45deg, transparent 48%, var(--text-secondary) 50% 70%, transparent 72%),
+    linear-gradient(-45deg, transparent 48%, var(--text-secondary) 50% 70%, transparent 72%);
+  background-repeat: no-repeat;
+  background-size: 6px 7px;
+  background-position:
+    right 15px center,
+    right 10px center;
 }
-
-.settings .input[type='range'] {
-  padding: 0;
-  border: none;
-  background: none;
-  accent-color: var(--aurora-blue);
+:is(.pref-value, .dialog-card, .settings .page) textarea {
+  resize: vertical;
+  min-height: 80px;
 }
-
-/* 数字输入框（命令超时 / 输出上限 / 单次读取上限等）：取值尺度小，定宽不吃满行（docs/07 §2.5）。
- * 双类名提权，盖过上面 `.settings .input` 的 width: 100%。 */
-.settings .input.input-num {
-  width: 120px;
+:is(.pref-value, .dialog-card, .settings .page) input[type='number'] {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.settings .page input.input-num {
+  width: 110px;
   flex: none;
 }
-
+:is(.pref-value, .dialog-card, .settings .page) input[type='range'] {
+  accent-color: var(--aurora-blue);
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  cursor: pointer;
+}
+:is(.pref-value, .dialog-card, .settings .page)
+  :is(select, textarea, input:not([type='checkbox'])):disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+@media (forced-colors: active) {
+  :is(.pref-value, .dialog-card, .settings .page) select {
+    appearance: auto;
+  }
+}
 /* 行内代码（各页原本各自写了一套，这里收敛） */
 .settings code {
   padding: 1px 4px;
@@ -205,8 +227,8 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  min-height: 48px;
-  padding: var(--space-3) var(--space-4);
+  min-height: var(--pref-height);
+  padding: 12px var(--pref-pad);
   text-align: left;
   transition: background var(--transition-fast);
 }
@@ -247,9 +269,21 @@
 .group-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-4) var(--space-4);
-  border-top: 1px solid var(--border-subtle);
+  gap: var(--pref-space);
+  padding: 4px var(--pref-pad) 12px;
+  border-top: 1px solid var(--pref-line);
+}
+:is(.group-body, .dialog-body, .settings .sub) > .pref-row + .pref-row {
+  margin-top: calc(-1 * var(--pref-space));
+}
+.settings .page .sub + .sub {
+  padding-top: var(--pref-pad);
+}
+.settings .page .sub > .sub-title {
+  font-size: 14px;
+}
+.settings .page .group-body > .section-desc:first-child {
+  margin-top: var(--pref-space);
 }
 
 /* 区组内的内联空态：一句话说清，**不画框**（描边 + 填充会被读成一个输入框） */
@@ -284,48 +318,6 @@
   background: var(--fill-1);
 }
 
-/* ───────── 按钮（设置窗内的尺度收紧） ─────────
- * 页面里大多是「添加 / 检查 / 清空」这类次级动作，按钮比全局小一档，
- * 主动作仍靠 primary 色与页内唯一性区分。AppButton 自带 scoped 样式，
- * 这里用三选择器提权，不依赖样式表注入顺序。 */
-.settings .aurora-button {
-  font-size: var(--text-sm);
-  transition:
-    transform var(--dur-press) var(--ease-standard),
-    box-shadow var(--transition-fast),
-    background var(--transition-fast),
-    border-color var(--transition-fast);
-}
-
-.settings .aurora-button.s-md {
-  min-height: 36px;
-  padding: 0 var(--space-4);
-}
-
-.settings .aurora-button.s-lg {
-  min-height: var(--control-h-md);
-  padding: 0 var(--space-4);
-  font-size: var(--text-base);
-}
-
-/* 按钮悬停只换色，不位移：避免指针停在边缘时按钮在光标下进出而产生误悬停 / 误按观感。 */
-.settings .aurora-button:hover:not(:disabled) {
-  transform: none;
-}
-
-.settings .aurora-button:active:not(:disabled) {
-  transform: scale(0.97);
-}
-
-.settings .aurora-button:disabled:active {
-  transform: none;
-}
-
-/**
- * 顶部提示条（未配置模型 / 安全存储不可用）：设置页里它只是常驻提醒，
- * 不该比页面标题更抢眼。退成「浅底 + 左侧 2px 语义色」的安静提示，
- * 文字回到次级色，语义仍由左侧色条承担。
- */
 .settings .content > .banner {
   padding: 8px 12px 8px 10px;
   border: 1px solid var(--border-subtle);
@@ -335,4 +327,39 @@
   box-shadow: none;
   color: var(--text-secondary);
   font-size: var(--text-sm);
+}
+
+.pref-segments {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px;
+  background: var(--fill-2);
+  border-radius: 11px;
+}
+.pref-segments > button {
+  flex: 1 1 0;
+  min-width: max-content;
+  min-height: 32px;
+  padding: 4px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.pref-segments > button:hover:enabled {
+  color: var(--text-primary);
+  background: var(--fill-1);
+}
+.pref-segments > button.active {
+  background: var(--bg-overlay);
+  box-shadow: 0 1px 4px #0002;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.pref-segments > button:disabled {
+  opacity: 0.5;
 }

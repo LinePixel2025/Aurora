@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import PreferenceHelp from '../components/PreferenceHelp.vue'
+import PreferenceSwitch from '../components/PreferenceSwitch.vue'
 /** 文件自感知设置页（v28，docs/06 §26、docs/07 §2.5）。 */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { FileAwarenessNote, FileAwarenessRecord, FileAwarenessStatus } from '@aurora/shared'
 import { formatTokenCount, isCenterOfficialProviderId } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from '../components/PreferenceRow.vue'
 import { useSettingsStore, useWindowStore } from '../../shared/stores.js'
 import FileAwarenessRecordList from '../components/FileAwarenessRecordList.vue'
 
@@ -284,11 +286,6 @@ onUnmounted(() => {
 
 <template>
   <section class="page">
-    <header>
-      <h1 class="page-title">文件自感知</h1>
-      <p class="page-sub">记录图片与常见文档变化，并生成可长期查阅的 Markdown 笔记。</p>
-    </header>
-
     <AppToast v-if="error" tone="error">{{ error }}</AppToast>
     <AppToast v-if="message" tone="ok">{{ message }}</AppToast>
 
@@ -297,94 +294,98 @@ onUnmounted(() => {
       <p class="section-desc">
         开启后，图片和可解析文档会发给所选后台模型；老式 doc/ppt/xls 只记录使用与变化。
       </p>
-      <SettingField
+      <PreferenceRow
         data-field="fileAwareness.contentConsentAccepted"
         label="正文分析授权"
         hint="只对本页选定目录生效；关闭后停止提取与出网"
       >
         <label class="check">
-          <input
-            type="checkbox"
+          <PreferenceSwitch
             :checked="config?.contentConsentAccepted ?? false"
             @change="setConsent(($event.target as HTMLInputElement).checked)"
           />
           我同意把选定目录内文档正文和图片发送给所选后台模型
         </label>
-      </SettingField>
-      <SettingField
+      </PreferenceRow>
+      <PreferenceRow
         data-field="fileAwareness.enabled"
         label="文件自感知"
         hint="修改配置后即时生效；关闭时队列暂停但不会丢"
       >
         <label class="check">
-          <input
-            type="checkbox"
+          <PreferenceSwitch
             :checked="config?.enabled ?? false"
             @change="setEnabled(($event.target as HTMLInputElement).checked)"
           />
           启用后台监听与分析
         </label>
-      </SettingField>
+      </PreferenceRow>
     </section>
 
     <section class="section-card">
       <h2 class="section-title">扫描位置</h2>
       <p class="section-desc">最多选择 3 个目录；首次扫描会把已有图片和可解析文档加入队列。</p>
-      <SettingField data-field="fileAwareness.watchedDirs" label="监控目录">
+      <PreferenceRow as="div" data-field="fileAwareness.watchedDirs" label="监控目录">
         <div class="stack">
           <div v-for="dir in config?.watchedDirs ?? []" :key="dir" class="row spread">
             <code class="mono path">{{ dir }}</code>
-            <AppButton size="sm" variant="ghost" @click="removeDirectory(dir)">移除</AppButton>
+            <PreferenceButton size="sm" variant="ghost" @click="removeDirectory(dir)"
+              >移除</PreferenceButton
+            >
           </div>
-          <AppButton
+          <PreferenceButton
             size="sm"
             :disabled="(config?.watchedDirs.length ?? 0) >= 3"
             @click="addDirectory"
           >
             添加目录
-          </AppButton>
+          </PreferenceButton>
         </div>
-      </SettingField>
-      <SettingField
+      </PreferenceRow>
+      <PreferenceRow
+        as="div"
         data-field="fileAwareness.knowledgeDir"
         label="Markdown 知识库"
         hint="按文件格式与首次感知日期分文件夹，建议放在 Documents/Aurora/文件记忆"
       >
         <div class="row spread">
           <code class="mono path">{{ config?.knowledgeDir || '尚未选择' }}</code>
-          <AppButton size="sm" @click="pickKnowledgeDir">选择目录</AppButton>
+          <PreferenceButton size="sm" @click="pickKnowledgeDir">选择目录</PreferenceButton>
         </div>
-      </SettingField>
-      <SettingField
+      </PreferenceRow>
+      <PreferenceRow
         data-field="fileAwareness.includeRecent"
         label="Windows 最近使用"
         hint="只记录目录外 Office 文件路径，不自动分析正文"
       >
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="config?.includeRecent ?? false"
           @change="save({ includeRecent: ($event.target as HTMLInputElement).checked })"
         />
-      </SettingField>
-      <SettingField
+      </PreferenceRow>
+      <PreferenceRow
         data-field="fileAwareness.suggestionsEnabled"
         label="服务气泡"
         hint="只在模型给出可行动建议时显示"
       >
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="config?.suggestionsEnabled ?? false"
           @change="save({ suggestionsEnabled: ($event.target as HTMLInputElement).checked })"
         />
-      </SettingField>
+      </PreferenceRow>
     </section>
 
     <section class="section-card">
-      <h2 class="section-title">后台模型</h2>
-      <p class="section-desc">用于文件后台分析；显式选择不可用时暂停，不静默改用主模型。</p>
-      <SettingField
+      <h2 class="section-title">
+        后台模型<PreferenceHelp
+          label="后台模型"
+          text="所选模型不可用时暂停分析，不会改用主模型。"
+        />
+      </h2>
+      <PreferenceRow
         data-field="fileAwareness.backgroundModel.providerId"
         label="模型服务"
+        inline-hint
         hint="文件正文只会发送给这里显式选择的服务"
       >
         <select
@@ -405,12 +406,11 @@ onUnmounted(() => {
             {{ provider.id }}
           </option>
         </select>
-      </SettingField>
-      <SettingField
+      </PreferenceRow>
+      <PreferenceRow
         v-if="(config?.backgroundModel.providerId ?? '') !== ''"
         data-field="fileAwareness.backgroundModel.model"
         label="分析模型"
-        hint="从所选服务的模型列表中选择"
       >
         <select
           class="input"
@@ -422,15 +422,20 @@ onUnmounted(() => {
             {{ model }}
           </option>
         </select>
-      </SettingField>
+      </PreferenceRow>
     </section>
 
     <section class="section-card">
-      <h2 class="section-title">后台预算</h2>
-      <p class="section-desc">每日额度和单文件上限控制模型成本；队列跨重启保留。</p>
-      <SettingField
+      <h2 class="section-title">
+        后台预算<PreferenceHelp
+          label="后台预算"
+          text="每日额度和单文件上限控制模型成本；队列跨重启保留。"
+        />
+      </h2>
+      <PreferenceRow
         data-field="fileAwareness.defaultMemoryTtlDays"
-        label="记忆默认有效期（天）"
+        label="记忆默认有效期"
+        unit="天"
         hint="0 = 永不过期；跟随默认的记忆在重新分析后自动续期"
       >
         <input
@@ -446,8 +451,8 @@ onUnmounted(() => {
             })
           "
         />
-      </SettingField>
-      <SettingField data-field="fileAwareness.dailyAnalysisLimit" label="每日分析上限">
+      </PreferenceRow>
+      <PreferenceRow data-field="fileAwareness.dailyAnalysisLimit" label="每日分析上限" unit="次">
         <input
           class="input"
           type="number"
@@ -456,8 +461,8 @@ onUnmounted(() => {
           :value="config?.dailyAnalysisLimit ?? 20"
           @change="save({ dailyAnalysisLimit: Number(($event.target as HTMLInputElement).value) })"
         />
-      </SettingField>
-      <SettingField data-field="fileAwareness.maxFileMb" label="单文件上限（MB）">
+      </PreferenceRow>
+      <PreferenceRow data-field="fileAwareness.maxFileMb" label="单文件上限" unit="MB">
         <input
           class="input"
           type="number"
@@ -466,12 +471,16 @@ onUnmounted(() => {
           :value="config?.maxFileMb ?? 100"
           @change="save({ maxFileMb: Number(($event.target as HTMLInputElement).value) })"
         />
-      </SettingField>
+      </PreferenceRow>
       <div class="row wrap">
-        <AppButton size="sm" @click="scanNow">立即扫描</AppButton>
-        <AppButton size="sm" variant="ghost" @click="openKnowledge">打开知识库文件夹</AppButton>
-        <AppButton size="sm" variant="ghost" @click="clearHistory">清空历史</AppButton>
-        <AppButton
+        <PreferenceButton size="sm" @click="scanNow">立即扫描</PreferenceButton>
+        <PreferenceButton size="sm" variant="ghost" @click="openKnowledge"
+          >打开知识库文件夹</PreferenceButton
+        >
+        <PreferenceButton size="sm" variant="ghost" @click="clearHistory"
+          >清空历史</PreferenceButton
+        >
+        <PreferenceButton
           v-if="!resetConfirming"
           size="sm"
           variant="danger"
@@ -480,12 +489,12 @@ onUnmounted(() => {
           @click="requestReset"
         >
           重置自感知系统
-        </AppButton>
+        </PreferenceButton>
       </div>
       <div v-if="resetConfirming" class="reset-confirm">
         <p>将删除全部笔记、分析历史、用量与后台分析会话；配置和源文件保留，重置后不会自动重建。</p>
         <div class="row wrap">
-          <AppButton
+          <PreferenceButton
             size="sm"
             variant="danger"
             data-action="awareness.reset-confirm"
@@ -493,10 +502,10 @@ onUnmounted(() => {
             @click="resetSystem"
           >
             {{ resetting ? '正在重置…' : '确认重置' }}
-          </AppButton>
-          <AppButton size="sm" variant="ghost" :disabled="resetting" @click="cancelReset">
+          </PreferenceButton>
+          <PreferenceButton size="sm" variant="ghost" :disabled="resetting" @click="cancelReset">
             取消
-          </AppButton>
+          </PreferenceButton>
         </div>
       </div>
     </section>
@@ -551,7 +560,7 @@ onUnmounted(() => {
     <section class="section-card">
       <div class="row spread">
         <h2 class="section-title">最近记录</h2>
-        <AppButton
+        <PreferenceButton
           v-if="records.length > 5"
           size="sm"
           variant="ghost"
@@ -559,7 +568,7 @@ onUnmounted(() => {
           @click="recordsOpen = true"
         >
           查看更多
-        </AppButton>
+        </PreferenceButton>
       </div>
       <div data-field="fileAwareness.recent-list">
         <FileAwarenessRecordList :records="records.slice(0, 5)" @analyze="analyzeRecord" />
@@ -575,7 +584,7 @@ onUnmounted(() => {
             {{ status?.conflictCount ?? 0 }} 个手工修改冲突
           </p>
         </div>
-        <AppButton size="sm" @click="openMemory">打开记忆库</AppButton>
+        <PreferenceButton size="sm" @click="openMemory">打开记忆库</PreferenceButton>
       </div>
     </section>
   </section>
@@ -594,14 +603,14 @@ onUnmounted(() => {
             <h2 id="awareness-records-title" class="modal-title">最近记录</h2>
             <p class="tiny muted">共 {{ records.length }} 条</p>
           </div>
-          <AppButton
+          <PreferenceButton
             size="sm"
             variant="ghost"
             data-field="fileAwareness.records-modal-close"
             @click="closeRecords"
           >
             关闭
-          </AppButton>
+          </PreferenceButton>
         </header>
         <div class="modal-body">
           <FileAwarenessRecordList :records="records" @analyze="analyzeRecord" />

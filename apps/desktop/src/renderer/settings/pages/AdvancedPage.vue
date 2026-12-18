@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceHelp from '../components/PreferenceHelp.vue'
 /**
  * 高级设置页（docs/08 §6，BetaV2 六页 IA）：网络（代理）、日志、安全（权限档位）、
  * 危险操作（打开目录 / 导出脱敏配置 / 重置）。
@@ -22,9 +23,9 @@
 import { computed, ref } from 'vue'
 import type { PermissionMode } from '@aurora/shared'
 import { resolvePermissionMode } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from '../components/PreferenceRow.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 
 const settingsStore = useSettingsStore()
@@ -128,23 +129,13 @@ async function resetAll(): Promise<void> {
 
 <template>
   <section class="page">
-    <header>
-      <h1 class="page-title">系统</h1>
-      <p class="page-sub">网络代理、日志与安全；排障时可导出脱敏配置。</p>
-    </header>
-
     <AppToast v-if="error" tone="error">{{ error }}</AppToast>
     <AppToast v-if="message" tone="ok">{{ message }}</AppToast>
 
     <section class="section-card">
       <h2 class="section-title">网络</h2>
-      <p class="section-desc">出网统一走 Electron 网络栈，因此代理对模型与 MCP 一并生效。</p>
 
-      <SettingField
-        data-field="advanced.proxy"
-        label="系统代理"
-        hint="留空表示直连，例 http://127.0.0.1:7890；保存后立即对模型与 MCP 生效"
-      >
+      <PreferenceRow data-field="advanced.proxy" label="网络代理" hint="用于模型与 MCP，留空直连">
         <input
           class="input"
           type="text"
@@ -152,16 +143,15 @@ async function resetAll(): Promise<void> {
           :value="advanced?.proxy ?? ''"
           @change="save({ proxy: ($event.target as HTMLInputElement).value })"
         />
-      </SettingField>
+      </PreferenceRow>
     </section>
 
     <section class="section-card">
-      <h2 class="section-title">日志</h2>
-      <p class="section-desc">
-        日志写入用户数据目录 / <code class="mono">logs</code>，保留 7 天且自动脱敏。
-      </p>
+      <h2 class="section-title">
+        日志<PreferenceHelp label="日志" text="日志自动脱敏，保留 7 天。" />
+      </h2>
 
-      <SettingField data-field="advanced.logLevel" label="日志级别" hint="保存后立即生效">
+      <PreferenceRow data-field="advanced.logLevel" label="日志级别">
         <select
           :value="advanced?.logLevel ?? 'info'"
           @change="save({ logLevel: ($event.target as HTMLSelectElement).value as never })"
@@ -171,28 +161,22 @@ async function resetAll(): Promise<void> {
           <option value="warn">warn</option>
           <option value="error">error</option>
         </select>
-      </SettingField>
+      </PreferenceRow>
 
       <div class="row">
-        <AppButton size="sm" @click="openLogs">打开日志目录</AppButton>
+        <PreferenceButton size="sm" @click="openLogs">打开日志目录</PreferenceButton>
       </div>
     </section>
 
     <section class="section-card">
       <h2 class="section-title">安全</h2>
-      <p class="section-desc">
-        敏感工具是否先问你：<strong>只读</strong>不注册写入与命令类工具，<strong>变更前确认</strong>项目根内直接执行、越界弹卡，<strong>完全权限</strong>不再弹卡。
-      </p>
+      <p class="section-desc">只读禁止写入和命令，变更前确认仅在项目外询问，完全权限无需确认。</p>
 
       <!--
         三档权限（v13）：data-field 用档位字段名 `agent.permissionMode`。
         两档时代的 `advanced.confirmSensitiveTools` 锚点已随口径一起废弃（见文件头注释）。
       -->
-      <SettingField
-        data-field="agent.permissionMode"
-        label="权限档位"
-        hint="改完无需重启，每次调用即时判断；该档位 AI 改不动，防自我提权"
-      >
+      <PreferenceRow data-field="agent.permissionMode" label="权限档位" hint="仅你可更改，即时生效">
         <select
           :value="permissionMode"
           @change="savePermissionMode(($event.target as HTMLSelectElement).value as PermissionMode)"
@@ -201,7 +185,7 @@ async function resetAll(): Promise<void> {
             {{ item.label }}
           </option>
         </select>
-      </SettingField>
+      </PreferenceRow>
     </section>
 
     <section class="section-card">
@@ -209,24 +193,26 @@ async function resetAll(): Promise<void> {
       <p class="section-desc">重置会恢复默认值并清除已保存凭据，不可撤销；导出均做脱敏处理。</p>
 
       <div class="row wrap">
-        <AppButton size="sm" @click="openConfig">打开配置目录</AppButton>
-        <AppButton size="sm" variant="ghost" @click="exportRedacted">导出脱敏配置</AppButton>
+        <PreferenceButton size="sm" @click="openConfig">打开配置目录</PreferenceButton>
+        <PreferenceButton size="sm" variant="ghost" @click="exportRedacted"
+          >导出脱敏配置</PreferenceButton
+        >
       </div>
 
       <pre v-if="exported" class="export mono">{{ exported }}</pre>
 
       <div class="row wrap">
-        <AppButton variant="danger" @click="onResetClick">
+        <PreferenceButton variant="danger" @click="onResetClick">
           {{ confirmingReset ? '确认重置？' : '重置为默认配置' }}
-        </AppButton>
-        <AppButton
+        </PreferenceButton>
+        <PreferenceButton
           v-if="confirmingReset"
           size="sm"
           variant="ghost"
           @click="confirmingReset = false"
         >
           取消
-        </AppButton>
+        </PreferenceButton>
         <span v-if="confirmingReset" class="tiny muted">再点一次「确认重置？」才会执行</span>
       </div>
     </section>

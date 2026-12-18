@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceSwitch from './PreferenceSwitch.vue'
 /**
  * Aurora Center 连接设置区组（docs/12 §3/§4.3/§7）：
  * 总开关 / **固定服务器地址（只读）** / 展示名 / 登录账户（设备授权主按钮）/ clientId 只读展示。
@@ -15,9 +16,9 @@
 import { onUnmounted, ref, watch } from 'vue'
 import { CENTER_SERVER_URL, ChevronRight } from '@aurora/shared/browser'
 import type { CenterSettings, SettingsPatch } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from './PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from './PreferenceRow.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 
 /** 本卡可保存的字段即 `SettingsPatch.center`（主进程已登记该分组并运行期剥 `tokenEnc`） */
@@ -173,35 +174,28 @@ function tookEffect(sent: Partial<CenterSettings>): boolean {
 
     <Transition name="collapse">
       <div v-if="open" class="group-body">
-        <p class="section-desc">
-          登录后自动连接官方 Center，可在网页端远程查看本机状态、发起会话。
-        </p>
-
         <AppToast v-if="message" tone="ok">{{ message }}</AppToast>
         <AppToast v-if="error" tone="error">{{ error }}</AppToast>
 
-        <SettingField
+        <PreferenceRow
           data-field="center.enabled"
           label="启用 Aurora Center"
-          hint="关闭后不再连接 Center，远程会话 / 远程配置 / 文件上传全部停用"
+          hint="关闭后停用远程会话、配置和文件上传"
         >
-          <label class="row tiny">
-            <input v-model="enabled" type="checkbox" />
-            <span>连接 Aurora Center 服务器</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch v-model="enabled" />
+        </PreferenceRow>
 
         <!-- 固定地址：只读展示。设置页不再允许改向，避免把本机数据发往任意服务器。 -->
-        <SettingField
+        <PreferenceRow
           as="div"
           data-field="center.serverUrl"
           label="服务器地址"
           hint="固定为官方 Center 地址，不可修改"
         >
           <span class="tiny mono fixed-url">{{ CENTER_SERVER_URL }}</span>
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="center.displayName"
           label="展示名称"
           hint="在 Center 的设备列表里显示的名字；留空 = 使用本机主机名"
@@ -213,27 +207,27 @@ function tookEffect(sent: Partial<CenterSettings>): boolean {
             spellcheck="false"
             placeholder="留空显示主机名"
           />
-        </SettingField>
+        </PreferenceRow>
 
         <!--
           主按钮：设备授权登录（docs/12 §4.3）。点击后主进程打开 Center 网页确认页
           并后台轮询；按钮停在等待态直到结果推送（成功 / 过期 / 拒绝 / 出错）。
         -->
-        <SettingField
+        <PreferenceRow
           as="div"
           data-field="center.deviceLogin"
           label="登录账户"
           hint="点击后在浏览器打开 Center 网页，登录并确认后自动拿到凭据"
         >
           <div class="row wrap token-row">
-            <AppButton
+            <PreferenceButton
               variant="primary"
               size="sm"
               :disabled="deviceLoginPending"
               @click="deviceLogin"
             >
               {{ deviceLoginPending ? '已打开浏览器，请在 Center 网页确认…' : '登录账户' }}
-            </AppButton>
+            </PreferenceButton>
             <span class="badge" :class="tokenSet ? 'ok' : 'warn'">
               {{ tokenSet ? '已登录' : '未登录' }}
             </span>
@@ -241,19 +235,20 @@ function tookEffect(sent: Partial<CenterSettings>): boolean {
           <p v-if="tokenSet && account.trim() !== ''" class="tiny muted account-line">
             当前账号：<span class="mono">{{ account }}</span>
           </p>
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="center.clientId"
           label="客户端 ID"
           hint="首次登录时由本机生成；仅用于在 Center 侧标识本机，不可编辑"
         >
           <span class="tiny muted mono">{{ clientId === '' ? '尚未生成' : clientId }}</span>
-        </SettingField>
+        </PreferenceRow>
 
         <footer class="row wrap card-actions">
-          <AppButton variant="primary" size="sm" :disabled="saving" @click="save">保存</AppButton>
-          <span class="tiny muted">开关 / 展示名在点「保存」后落盘</span>
+          <PreferenceButton variant="primary" size="sm" :disabled="saving" @click="save"
+            >保存</PreferenceButton
+          >
         </footer>
       </div>
     </Transition>

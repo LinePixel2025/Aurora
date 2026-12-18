@@ -15,7 +15,7 @@
  * 深链或导航定位后把当前条目滚入可视范围（不改变窗口几何）。
  *
  * 本窗无系统标题栏（`frame: false`），拖动能力由 `useWindowDrag('settings')` 统一提供
- * （docs/07 §1）：窗口顶部一条完整的 32px 标题带，滚动内容始终不会盖住它。
+ * （docs/07 §1）：窗口顶部一条完整的 52px 标题带，滚动内容始终不会盖住它。
  * Windows 式窗口按钮（WindowCaption）挂在**窗口右上角**（`position: fixed`，2026-10 起
  * 从品牌行右移出——Windows 通用布局是三键贴窗口右上缘，不在侧栏里）；
  * 「关闭」= 隐藏窗口，`Esc` 等效；不退出应用，退出只走托盘菜单。
@@ -59,6 +59,7 @@ import {
   MousePointer2,
   MonitorSmartphone,
   Puzzle,
+  Search,
   SettingsGear,
   Terminal,
   Wrench,
@@ -130,13 +131,52 @@ const navGroups: Array<{ title: string; ids: PageId[] }> = [
 ]
 
 /** 分组渲染用：分组标题 + 该组条目（条目与 `nav` 是同一批对象，避免两处维护文案） */
+const query = ref('')
+const search = ref<HTMLInputElement>()
+const pageScrolled = ref(false)
+const navScrolled = ref(false)
+const currentTitle = computed(() => nav.find((item) => item.id === active.value)?.label)
+const topics: Record<PageId, [string, string]> = {
+  general: [
+    '#858a97',
+    '启动 开机 管理员 快捷键 外观 主题 深色 暗色 亮色 强调色 毛玻璃 提示条 游戏模式 勿扰时段 透明度 系统感知',
+  ],
+  sessions: ['#3486ed', '项目 归档 删除 历史'],
+  modes: ['#9864dd', '教室 课堂 课表 科目 分类 工作'],
+  notifications: ['#f34c50', '通知 流光 声音 提示音 智慧 课前 勿扰时段 自动化'],
+  llm: ['#5365e8', '服务商 api key 密钥 默认模型 图片 生成 openai'],
+  voice: ['#ea547e', '朗读 语音输入 tts stt'],
+  'computer-use': ['#3379d9', '鼠标 键盘 截图 虚拟光标 授权'],
+  awareness: ['#ea9b21', '知识库 记忆 监控目录 文件分析'],
+  'agent-tools': ['#525765', '命令 工具 循环 工作目录 备份 快照'],
+  'agent-browser': ['#198ce9', '网页 标签 内网 浏览器'],
+  'agent-subagents': ['#9162db', '多代理 任务 权限'],
+  'agent-skills': ['#28ab7b', 'skill'],
+  'agent-mcp': ['#707886', '外部工具 服务'],
+  center: ['#268fd1', '远程 连接 账号 登录 网络'],
+  plugins: ['#ec8840', '扩展 市场 安装'],
+  advanced: ['#7c8492', '代理 日志 权限 安全 重置 导出'],
+  about: ['#2887ee', '更新 版本 许可'],
+}
 const grouped = computed(() =>
-  navGroups.map((group) => ({
-    title: group.title,
-    items: group.ids
-      .map((id) => nav.find((item) => item.id === id))
-      .filter((item): item is NavItem => item !== undefined),
-  })),
+  navGroups
+    .map((group) => ({
+      title: group.title,
+      items: group.ids
+        .map((id) => nav.find((item) => item.id === id))
+        .filter((item): item is NavItem => item !== undefined)
+        .filter((item) => {
+          const text = [item.label, item.id, topics[item.id][1], group.title]
+            .join(' ')
+            .toLowerCase()
+          return query.value
+            .trim()
+            .toLowerCase()
+            .split(/\s+/)
+            .every((word) => text.includes(word))
+        }),
+    }))
+    .filter((group) => group.items.length),
 )
 
 /** 页面 id → 组件：`<component :is>` 渲染当前页，配合 `<Transition name="page">` 做切换动画 */
@@ -214,7 +254,19 @@ async function closeSettings(): Promise<void> {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') void closeSettings()
+  if (event.isComposing || event.defaultPrevented) return
+  if (event.ctrlKey && event.key.toLowerCase() === 'f') {
+    event.preventDefault()
+    search.value?.focus()
+    search.value?.select()
+  } else if (event.key === 'Escape') {
+    if (query.value || document.activeElement === search.value) {
+      event.preventDefault()
+      query.value = ''
+      search.value?.blur()
+      void nextTick(revealActive)
+    } else void closeSettings()
+  }
 }
 
 onMounted(() => {
@@ -233,67 +285,85 @@ onUnmounted(() => {
  * 滚动位置），并让当前导航条目保持可见。页面本身仍由 `<component :key>` 重新挂载。
  */
 function select(id: PageId): void {
+  query.value = ''
+  search.value?.blur()
+  pageScrolled.value = false
   active.value = id
   void nextTick(() => {
     contentRef.value?.scrollTo({ top: 0 })
     revealActive()
   })
 }
+function openFirst(event: KeyboardEvent) {
+  const first = grouped.value[0]?.items[0]
+  if (!event.isComposing && first) select(first.id)
+}
 </script>
 
 <template>
   <div class="settings anim-window">
     <ZoomBadge />
-    <!-- 标题栏（2026-11-14 重设计，docs/07 §2.5）：品牌从侧栏上移，左品牌锁up + 右 caption；
-         整行是唯一全宽拖动区（40px ≥ 32px 探针下限），品牌锁up 不挂 no-drag（可抓着拖）。 -->
     <div class="titlebar-drag" :class="dragClass">
       <div class="titlebar-brand" data-field="settings.titlebar-brand">
         <span class="brand-mark aurora-mark" aria-hidden="true" />
-        <strong>Aurora</strong>
-        <!-- 发行线路小徽标：纯标识、不可交互 -->
-        <span class="brand-badge">Line Production</span>
-        <span class="titlebar-divider" aria-hidden="true" />
-        <span class="titlebar-context">设置</span>
+        <strong>Aurora 设置</strong>
       </div>
-      <!-- Windows 式窗口按钮：位于窗口标题带右端，按钮自身 no-drag。 -->
+      <h1 class="page-title">{{ currentTitle }}</h1>
       <WindowCaption window="settings" class="window-caption" />
     </div>
     <aside class="sidebar glass-shell rail-surface anim-shell-left">
-      <nav ref="navRef">
-        <template v-for="group in grouped" :key="group.title">
-          <p class="nav-group">{{ group.title }}</p>
-          <button
-            v-for="item in group.items"
-            :key="item.id"
-            type="button"
-            class="nav-item"
-            :class="{ active: active === item.id }"
-            :aria-current="active === item.id ? 'page' : undefined"
-            @click="select(item.id)"
-          >
-            <component
-              :is="item.icon"
-              class="nav-icon"
-              :size="15"
-              :stroke-width="1.6"
-              aria-hidden="true"
-            />
-            <span class="label">{{ item.label }}</span>
-          </button>
-        </template>
-      </nav>
-      <div class="foot">
-        <p class="tiny muted">
-          v{{ settingsStore.appInfo?.appVersion ?? '0.1.0' }} · Electron
-          {{ settingsStore.appInfo?.electronVersion ?? '-' }}
-        </p>
+      <label class="search-box">
+        <Search :size="14" aria-hidden="true" />
+        <input
+          ref="search"
+          v-model="query"
+          type="search"
+          placeholder="搜索设置"
+          aria-label="搜索设置"
+          @keydown.enter="openFirst"
+        />
+      </label>
+      <div class="nav-scroll">
+        <nav
+          ref="navRef"
+          aria-label="设置"
+          @scroll.passive="navScrolled = (navRef?.scrollTop ?? 0) > 0"
+        >
+          <p v-if="!grouped.length" class="no-match">未找到相关设置</p>
+          <template v-for="group in grouped" :key="group.title">
+            <p class="nav-group">{{ group.title }}</p>
+            <button
+              v-for="item in group.items"
+              :key="item.id"
+              type="button"
+              class="nav-item"
+              :class="{ active: active === item.id }"
+              :aria-current="active === item.id ? 'page' : undefined"
+              @click="select(item.id)"
+            >
+              <span class="tile" :style="{ '--tile': topics[item.id][0] }">
+                <component :is="item.icon" :size="14" :stroke-width="2" aria-hidden="true" />
+              </span>
+              <span class="label">{{ item.label }}</span>
+              <span
+                v-if="item.id === 'llm' && needsOnboarding"
+                class="notice"
+                title="请配置模型以启用 AI 功能"
+                aria-label="尚未配置模型"
+                >!</span
+              >
+            </button>
+          </template>
+        </nav>
+        <div class="fade" :class="{ visible: navScrolled }" aria-hidden="true" />
       </div>
     </aside>
 
-    <main ref="contentRef" class="content anim-pane">
-      <AppToast v-if="needsOnboarding" tone="warn" class="banner">
-        尚未完成 AI 模型配置：主功能不可用，请前往「AI 模型」页配置。
-      </AppToast>
+    <main
+      ref="contentRef"
+      class="content"
+      @scroll.passive="pageScrolled = (contentRef?.scrollTop ?? 0) > 0"
+    >
       <AppToast v-if="!settingsStore.cryptoAvailable" tone="warn" class="banner">
         当前系统未提供安全存储：API Key 只在本次运行的内存中有效。
       </AppToast>
@@ -306,237 +376,201 @@ function select(id: PageId): void {
       -->
       <component :is="pages[active]" :key="active" class="anim-pane" />
     </main>
+    <div class="fade content-fade" :class="{ visible: pageScrolled }" aria-hidden="true" />
   </div>
 </template>
 
 <style scoped>
 .settings {
+  --rail: clamp(186px, 22vw, 224px);
+  --inset: clamp(18px, 3vw, 36px);
+  --pane: color-mix(in srgb, var(--glass-content) 94%, var(--text-primary));
   display: grid;
-  grid-template-columns: 208px 1fr;
-  grid-template-rows: 40px minmax(0, 1fr);
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  grid-template-rows: 52px minmax(0, 1fr);
   height: 100vh;
-  background: transparent;
+  background: var(--pane);
 }
-
-/**
- * 顶部标题栏（2026-11-14 重设计，docs/07 §2.5）：设置窗唯一的窗口拖动入口，
- * 始终贴在窗口最上缘且不随内容滚动。左侧品牌锁up（可抓着拖），右侧 caption
- * 自带 no-drag 仍可点击。表面与主界面头部同语言（--glass-bar + 发丝线）。
- */
 .titlebar-drag {
-  grid-column: 1 / -1;
-  grid-row: 1;
+  grid-column: 1/-1;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  padding-left: var(--space-3);
   z-index: 30;
-  min-width: 0;
-  background: var(--glass-bar);
-  border-bottom: 1px solid var(--border-subtle);
 }
-
-/* 品牌锁up：mark + Aurora + 线路徽标 + 分隔 + 「设置」；flex:1 把 caption 推到右缘 */
+.titlebar-brand,
+.sidebar {
+  background: var(--glass-bar);
+  border-right: 1px solid var(--border-subtle);
+}
 .titlebar-brand {
+  flex: none;
+  width: var(--rail);
+  height: 100%;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  padding-left: 18px;
+  gap: 8px;
+  font-size: 15px;
+}
+.brand-mark {
+  width: 21px;
+  height: 21px;
+}
+.page-title {
   flex: 1;
-  min-width: 0;
+  margin: 0;
+  padding-left: max(var(--inset), calc((100vw - var(--rail) - 780px) / 2));
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  font-weight: 650;
 }
-
-.titlebar-brand .brand-mark {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-
-.titlebar-brand strong {
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-display);
-  white-space: nowrap;
-}
-
-.titlebar-divider {
-  width: 1px;
-  height: 14px;
-  flex: none;
-  background: var(--border-subtle);
-}
-
-.titlebar-context {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-
 .window-caption {
+  align-self: flex-start;
   display: flex;
-  align-self: stretch;
 }
-
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) var(--space-3);
-  grid-column: 1;
-  grid-row: 2;
-  /* 2026-11：16 项导航默认高度放不下，nav 自己滚；侧栏本身不滚，底部版本行固定 */
   min-height: 0;
+  gap: 10px;
 }
-
-/* 发行线路徽标：9.5px 小字 + 胶囊描边，只做标识，不与品牌名抢层级 */
-.brand-badge {
-  flex: none;
-  padding: 1px 6px;
-  border: 1px solid color-mix(in srgb, var(--aurora-blue) 26%, transparent);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--aurora-blue) 10%, transparent);
-  color: var(--aurora-blue);
-  font-size: 9.5px;
-  font-weight: var(--weight-medium);
-  line-height: 15px;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-}
-
-/* 侧栏导航（2026-11 Agent 独立栏目后共 16 项）：默认窗口高度放不下，nav 独立滚动，
- * 底部版本号行固定；分组标题与条目都不可被 flex 收缩，否则条目会被压扁。
- * 滚动条走 thin 档：208px 宽的侧栏里常规滚动条太抢眼。 */
-nav {
+.search-box {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  padding-bottom: var(--space-1);
-}
-
-/* 分组标题：小字号 + 弱色 + 中文不做大写字距，只承担分层，不与可点条目抢注意力。
- * 四组时上边距收一档（--space-4 → --space-3），让 Agent 组在 640px 高窗口里尽量完整。 */
-.nav-group {
-  flex: none;
-  margin: var(--space-3) 0 var(--space-1);
-  padding: 0 var(--space-2);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  color: var(--text-muted);
-  letter-spacing: 0.04em;
-}
-
-nav > .nav-group:first-child {
-  margin-top: 0;
-}
-
-/**
- * 侧栏条目：图标 + 单行文字；行高 34px、圆角收一档，条目之间不再各带一段空白。
- * 按下微缩用 `.press` 的 0.97 + `--dur-press`（这里手动展开，为了与背景过渡合并）。
- */
-.nav-item {
-  position: relative;
-  display: flex;
-  flex-direction: row;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
+  margin: 0 12px;
+  border-radius: 9px;
+  padding: 0 9px;
+  height: 31px;
   flex: none;
-  height: 34px;
-  padding: 0 var(--space-2) 0 10px;
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  text-align: left;
-  transition:
-    background var(--transition-fast),
-    color var(--transition-fast),
-    transform var(--dur-press) var(--ease-standard);
-}
-
-/* 16px 描边图标：与主界面头部图标同一套笔触 */
-.nav-icon {
-  flex: 0 0 auto;
-  stroke: currentColor;
-  color: var(--text-muted);
-  transition: color var(--transition-fast);
-}
-
-.nav-item:hover .nav-icon,
-.nav-item.active .nav-icon {
-  color: var(--aurora-blue);
-}
-
-.nav-item:hover {
-  background: var(--fill-1);
-}
-
-.nav-item:active {
-  transform: scale(0.98);
-}
-
-/* 当前项：分层填充 + 左侧强调色指示条（不靠纯色块区分，色觉障碍下也可辨） */
-.nav-item.active {
   background: var(--fill-2);
+  color: var(--text-secondary);
+}
+.search-box:focus-within {
+  box-shadow: 0 0 0 2px var(--accent-ring);
+}
+.search-box input {
+  border: 0;
+  outline: none;
+  padding: 0;
+  min-width: 0;
+  flex: 1;
+  background: transparent;
   color: var(--text-primary);
+  font: inherit;
 }
-
-.nav-item:focus-visible {
-  outline: 1px solid var(--focus-ring);
-  outline-offset: 2px;
+.nav-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
 }
-
-.nav-item.active::before {
-  content: '';
-  position: absolute;
-  left: 3px;
-  top: 9px;
-  bottom: 9px;
-  width: 2px;
-  border-radius: var(--radius-pill);
+nav {
+  overflow-y: auto;
+  height: 100%;
+  padding: 0 10px 16px;
+  scrollbar-width: none;
+}
+.nav-group,
+.no-match {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text-muted);
+  margin: 12px 8px 4px;
+}
+nav > :first-child {
+  margin-top: 2px;
+}
+.nav-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  height: 33px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--text-primary);
+  scroll-margin-top: 26px;
+}
+.nav-item:hover {
+  background: var(--fill-2);
+}
+.nav-item.active {
   background: var(--aurora-blue);
+  color: white;
+  font-weight: 550;
 }
-
-.nav-item .label {
-  font-size: var(--text-base);
+.nav-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.tile {
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border-radius: 6px;
+  color: white;
+  background: linear-gradient(color-mix(in srgb, var(--tile) 78%, white), var(--tile) 85%);
+  box-shadow:
+    inset 0 0 0 1px #00000009,
+    0 1px 2px #0001;
+}
+.nav-item.active .tile {
+  background: #ffffff26;
+  box-shadow: none;
+}
+.label {
   white-space: nowrap;
-  overflow: hidden;
   text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 13px;
 }
-
-.foot {
-  flex: none;
-  margin-top: auto;
-  padding: var(--space-2) var(--space-2) 0;
-  border-top: 1px solid var(--border-subtle);
+.notice {
+  margin-left: auto;
+  width: 16px;
+  border-radius: 50%;
+  line-height: 16px;
+  background: #dc591d;
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
 }
-
-.foot p {
-  margin: 0;
-  font-size: var(--text-xs);
-  letter-spacing: 0.01em;
-}
-
-/**
- * 滚动容器：页面自己不再加内边距（见 settings.css）。
- * 内部的 `.content-drag` 依赖这里的 `display: flex; flex-direction: column` —— 改这两条前先看它。
- */
-.content {
+.content,
+.content-fade {
   grid-column: 2;
   grid-row: 2;
+}
+.content {
   overflow-y: auto;
-  padding: var(--space-6) var(--space-6) var(--space-7);
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  background-color: var(--glass-content);
+  padding: 6px var(--inset) 36px;
+  gap: 12px;
+  scroll-padding-top: 34px;
+  scrollbar-width: thin;
 }
-
-.banner {
-  margin-bottom: 0;
+.fade {
+  height: 26px;
+  background: linear-gradient(to bottom, var(--glass-bar), transparent);
+  backdrop-filter: blur(7px);
+  mask-image: linear-gradient(black, transparent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.nav-scroll .fade {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.content-fade {
+  align-self: start;
+  height: 36px;
+  z-index: 2;
+  background: linear-gradient(to bottom, var(--pane), transparent);
+  mask-image: linear-gradient(black 4%, #000a 42%, transparent);
+}
+.fade.visible {
+  opacity: 1;
 }
 </style>

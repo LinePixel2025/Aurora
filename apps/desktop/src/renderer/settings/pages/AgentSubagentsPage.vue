@@ -31,11 +31,6 @@ function onNotify(payload: NotifyPayload): void {
 
 <template>
   <section class="page page-agent-subagents">
-    <header>
-      <h1 class="page-title">子代理</h1>
-      <p class="page-sub">把任务派给带独立模型与工具权限的子代理。</p>
-    </header>
-
     <AppToast v-if="toast" :tone="toast.tone">{{ toast.text }}</AppToast>
 
     <section class="group section-card">

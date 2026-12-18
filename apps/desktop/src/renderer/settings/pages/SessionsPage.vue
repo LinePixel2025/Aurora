@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceHelp from '../components/PreferenceHelp.vue'
 /**
  * 会话管理设置页（2026-09-30，docs/08 §7）：**项目管理 + 会话列表**两个区组。
  *
@@ -26,10 +27,10 @@ import type {
   ProjectsSettings,
   ProjectStatus,
 } from '@aurora/shared'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
 import SessionBatchBar from '../../shared/components/SessionBatchBar.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from '../components/PreferenceRow.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 import { appendProject, pickProjectEntry } from '../../shared/projects.js'
 import {
@@ -400,20 +401,17 @@ watch(
 
 <template>
   <section class="page sessions-page">
-    <header>
-      <h1 class="page-title">会话管理</h1>
-      <p class="page-sub">项目登记、会话归档与删除；项目根同时决定 AGENTS.md 注入与权限边界。</p>
-    </header>
-
     <!-- 项目机制（v13，docs/06 §5.1）：项目根同时决定注入的 AGENTS.md 与权限边界 -->
     <section class="section-card">
-      <h2 class="section-title">项目</h2>
-      <p class="section-desc">
-        登记后注入项目根的 AGENTS.md；项目根也是「根内 / 根外」的权限边界。不添加 = 无项目。
-      </p>
+      <h2 class="section-title">
+        项目<PreferenceHelp
+          label="项目"
+          text="项目根目录决定文件权限边界及 AGENTS.md 的加载位置。"
+        />
+      </h2>
 
       <div v-for="item in projects?.list ?? []" :key="item.id" class="project-row">
-        <SettingField data-field="projects.name" label="项目名">
+        <PreferenceRow data-field="projects.name" label="项目名">
           <input
             class="input grow"
             type="text"
@@ -426,9 +424,9 @@ watch(
               })
             "
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="projects.root"
           label="项目根目录"
           hint="绝对路径，或相对当前工作目录的路径；目录不存在时该项目降级为无项目"
@@ -445,7 +443,7 @@ watch(
               })
             "
           />
-        </SettingField>
+        </PreferenceRow>
 
         <div class="row project-actions">
           <span
@@ -454,22 +452,22 @@ watch(
             data-field="projects.unavailable"
             >目录不可用</span
           >
-          <AppButton
+          <PreferenceButton
             data-field="projects.repick"
             size="sm"
             variant="ghost"
             @click="repickProjectRoot(item.id)"
           >
             重新选择目录
-          </AppButton>
-          <AppButton
+          </PreferenceButton>
+          <PreferenceButton
             data-field="projects.remove"
             size="sm"
             variant="ghost"
             @click="removeProject(item.id)"
           >
             删除
-          </AppButton>
+          </PreferenceButton>
         </div>
 
         <AppToast v-if="rootUnavailableOf(item.id)" tone="error">
@@ -483,9 +481,9 @@ watch(
       </p>
 
       <div class="row project-actions">
-        <AppButton data-field="projects.add" size="sm" variant="primary" @click="addProject">
+        <PreferenceButton data-field="projects.add" size="sm" variant="primary" @click="addProject">
           添加项目
-        </AppButton>
+        </PreferenceButton>
         <span class="tiny muted">
           AGENTS.md 注入上限 {{ projects?.maxAgentsBytes ?? 32768 }} 字节
         </span>
@@ -496,7 +494,7 @@ watch(
     <section class="section-card" data-field="sessions.section">
       <div class="section-head">
         <h2 class="section-title">会话</h2>
-        <AppButton
+        <PreferenceButton
           size="sm"
           variant="ghost"
           data-field="sessions.batch-toggle"
@@ -505,7 +503,7 @@ watch(
           @click="toggleSelecting"
         >
           {{ selecting ? '完成' : '批量管理' }}
-        </AppButton>
+        </PreferenceButton>
       </div>
       <p class="section-desc">
         归档只把会话移出左栏主列表（可取消）；删除会移除会话文件与其历史，<strong>不可恢复</strong>。
@@ -567,26 +565,28 @@ watch(
             </span>
           </div>
           <div v-if="!selecting" class="row session-actions">
-            <AppButton
+            <PreferenceButton
               size="sm"
               variant="ghost"
               data-field="sessions.archive"
               @click="setArchived(item.id, item.archived !== true)"
             >
               {{ item.archived === true ? '取消归档' : '归档' }}
-            </AppButton>
+            </PreferenceButton>
             <template v-if="confirmingId === item.id">
-              <AppButton
+              <PreferenceButton
                 size="sm"
                 variant="danger"
                 data-field="sessions.delete"
                 @click="onDelete(item.id)"
               >
                 确认删除
-              </AppButton>
-              <AppButton size="sm" variant="ghost" @click="confirmingId = null">取消</AppButton>
+              </PreferenceButton>
+              <PreferenceButton size="sm" variant="ghost" @click="confirmingId = null"
+                >取消</PreferenceButton
+              >
             </template>
-            <AppButton
+            <PreferenceButton
               v-else
               size="sm"
               variant="ghost"
@@ -594,7 +594,7 @@ watch(
               @click="onDelete(item.id)"
             >
               删除
-            </AppButton>
+            </PreferenceButton>
           </div>
         </div>
       </div>

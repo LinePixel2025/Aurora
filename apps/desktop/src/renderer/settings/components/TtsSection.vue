@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceSwitch from './PreferenceSwitch.vue'
 /**
  * 语音合成（TTS）区组（docs/06 §13、docs/08 §1/§5）：provider **目录行列表 + 一次只开一张编辑卡**。
  *
@@ -33,9 +34,9 @@ import {
   type TtsProviderType,
   type TtsTestResult,
 } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from './PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from './PreferenceRow.vue'
 import CenterOfficialProviderRow from './CenterOfficialProviderRow.vue'
 import ProviderAddDialog, { type ProviderAddPayload } from './ProviderAddDialog.vue'
 import { useCenterOfficialCatalog } from '../../shared/composables/useCenterOfficialCatalog.js'
@@ -670,30 +671,22 @@ function stopPreview(): void {
 
     <Transition name="collapse">
       <div v-if="open" class="group-body">
-        <p class="section-desc">
-          让 Aurora 朗读回复；关闭后对话窗不再出现朗读按钮，已保存的模型保留。
-        </p>
-
         <AppToast v-if="message" tone="ok">{{ message }}</AppToast>
         <AppToast v-if="error && !showAdd" tone="error">{{ error }}</AppToast>
 
         <!-- 常显区：四项**都不门控**（总开关就在其中，跟着它藏起来就再也开不回来） -->
-        <SettingField
+        <PreferenceRow
           data-field="tts.enabled"
           label="启用语音朗读"
-          hint="关闭后对话窗不再提供朗读入口"
+          hint="关闭后隐藏朗读按钮，保留已保存的模型。"
         >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="enabled"
-              @change="saveTts({ enabled: ($event.target as HTMLInputElement).checked })"
-            />
-            <span>允许 Aurora 朗读回复</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="enabled"
+            @change="saveTts({ enabled: ($event.target as HTMLInputElement).checked })"
+          />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="tts.active"
           label="默认 TTS 模型"
           hint="朗读时默认使用它；留空表示尚未配置"
@@ -718,27 +711,24 @@ function stopPreview(): void {
               }}{{ provider.official && !provider.available ? '（Center 暂不可用）' : '' }}
             </option>
           </select>
-        </SettingField>
+        </PreferenceRow>
         <p v-if="!hasProviders" class="tiny muted">还没有可选的模型：先在下面「添加 TTS 模型」。</p>
 
-        <SettingField
+        <PreferenceRow
           data-field="tts.autoRead"
           label="自动朗读新回复"
           hint="回复结束后自动合成并播放；长回复按下面的上限截断"
         >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="autoRead"
-              @change="saveTts({ autoRead: ($event.target as HTMLInputElement).checked })"
-            />
-            <span>新回复自动朗读</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="autoRead"
+            @change="saveTts({ autoRead: ($event.target as HTMLInputElement).checked })"
+          />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="tts.maxChars"
           label="单次朗读文本上限"
+          unit="字符"
           hint="按字符截断，50 ～ 4096；超出部分不合成"
         >
           <input
@@ -750,23 +740,23 @@ function stopPreview(): void {
             :value="maxChars"
             @change="saveMaxChars($event)"
           />
-        </SettingField>
+        </PreferenceRow>
 
         <!-- 空状态：没有 TTS 模型时不摆一排空行，直接给主入口 -->
         <p v-if="!hasProviders" class="empty-inline" data-empty="tts.providers">
           还没有 TTS 模型：添加一个并在上方选为默认后就能朗读回复。
         </p>
         <div v-if="!hasProviders" class="row">
-          <AppButton variant="primary" data-action="add-tts-provider" @click="openAdd">
+          <PreferenceButton variant="primary" data-action="add-tts-provider" @click="openAdd">
             添加 TTS 模型
-          </AppButton>
+          </PreferenceButton>
         </div>
 
         <!-- 工具行：新增入口（列表非空时它才需要；空列表由上面的空状态承担） -->
         <div v-if="hasProviders" class="row wrap toolbar">
-          <AppButton size="sm" data-action="add-tts-provider" @click="openAdd">
+          <PreferenceButton size="sm" data-action="add-tts-provider" @click="openAdd">
             + 添加 TTS 模型
-          </AppButton>
+          </PreferenceButton>
           <span class="grow" />
           <span class="tiny muted">{{ selectableProviders.length }} 个 TTS 模型</span>
         </div>
@@ -797,22 +787,22 @@ function stopPreview(): void {
               <span v-if="draft.apiKeySet" class="badge ok">凭据已保存</span>
               <span v-else class="badge warn">缺少凭据</span>
               <span class="grow" />
-              <AppButton
+              <PreferenceButton
                 size="sm"
                 variant="ghost"
                 data-action="edit-tts-provider"
                 @click="openEditor(draft.id)"
               >
                 编辑
-              </AppButton>
-              <AppButton
+              </PreferenceButton>
+              <PreferenceButton
                 size="sm"
                 :variant="pendingRemoveId === draft.id ? 'danger' : 'ghost'"
                 data-action="remove-tts-provider"
                 @click="requestRemove(draft.id)"
               >
                 删除
-              </AppButton>
+              </PreferenceButton>
             </header>
 
             <!-- 危险操作二次确认：确认条就地出现，点「确认删除」才真的删 -->
@@ -822,41 +812,41 @@ function stopPreview(): void {
                   draft.apiKeySet ? '它的 API Key 密文会一并清除。' : '它还没有保存凭据。'
                 }}
               </span>
-              <AppButton
+              <PreferenceButton
                 size="sm"
                 variant="danger"
                 data-action="confirm-remove-tts-provider"
                 @click="removeProvider(draft.id)"
               >
                 确认删除
-              </AppButton>
-              <AppButton
+              </PreferenceButton>
+              <PreferenceButton
                 size="sm"
                 variant="ghost"
                 data-action="cancel-remove-tts-provider"
                 @click="pendingRemoveId = null"
               >
                 取消
-              </AppButton>
+              </PreferenceButton>
             </div>
 
             <!-- 编辑卡：一次只渲染一张（editingId 是单值） -->
             <template v-if="isEditing(draft.id) && pendingRemoveId !== draft.id">
-              <SettingField
+              <PreferenceRow
                 :data-field="`tts.providers.${draft.id}.type`"
                 label="接口类型"
-                hint="决定按哪套协议发合成请求；要用语气指令选 Qwen-Audio-TTS"
+                hint="使用语气指令请选择 Qwen-Audio-TTS"
               >
                 <select v-model="draft.type" class="input">
                   <option v-for="(label, value) in TYPE_LABELS" :key="value" :value="value">
                     {{ label }}
                   </option>
                 </select>
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`tts.providers.${draft.id}.baseUrl`"
-                label="baseURL"
+                label="接口地址"
                 required
                 :hint="baseUrlHint(draft.type)"
               >
@@ -867,15 +857,15 @@ function stopPreview(): void {
                   spellcheck="false"
                   :placeholder="baseUrlPlaceholder(draft.type)"
                 />
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`tts.providers.${draft.id}.apiKey`"
                 label="API Key"
                 :hint="
                   draft.apiKeySet
                     ? '已保存（留空表示不修改）'
-                    : '必填；明文只写入系统安全存储，页面不回显'
+                    : '必填；密钥加密保存在本机，保存后不再显示'
                 "
               >
                 <input
@@ -885,9 +875,9 @@ function stopPreview(): void {
                   spellcheck="false"
                   placeholder="sk-..."
                 />
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`tts.providers.${draft.id}.model`"
                 label="模型名"
                 required
@@ -905,20 +895,20 @@ function stopPreview(): void {
                   <datalist :id="`tts-model-options-${draft.id}`">
                     <option v-for="model in modelsOf(draft.id)" :key="model" :value="model" />
                   </datalist>
-                  <AppButton
+                  <PreferenceButton
                     size="sm"
                     :disabled="fetchingModels !== null"
                     @click="fetchModels(draft)"
                   >
                     {{ fetchingModels === draft.id ? '获取中…' : '获取模型列表' }}
-                  </AppButton>
+                  </PreferenceButton>
                   <span v-if="modelsOf(draft.id).length > 0" class="tiny muted">
                     共 {{ modelsOf(draft.id).length }} 个
                   </span>
                 </div>
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`tts.providers.${draft.id}.voice`"
                 label="音色"
                 required
@@ -932,7 +922,7 @@ function stopPreview(): void {
                   spellcheck="false"
                   @input="onVoiceInput(draft, $event)"
                 />
-              </SettingField>
+              </PreferenceRow>
 
               <!-- 候选音色 chips：只有整套预设都对得上同一个 id 时才给，自定义 id 不猜 -->
               <div v-if="voicesOf(draft.id).length > 0" class="voices">
@@ -947,7 +937,7 @@ function stopPreview(): void {
                 </button>
               </div>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`tts.providers.${draft.id}.instructions`"
                 label="语气指令"
                 hint="自然语言描述语气情感，仅支持指令控制的模型生效"
@@ -960,7 +950,7 @@ function stopPreview(): void {
                   :maxlength="TTS_INSTRUCTIONS_MAX_CHARS"
                   placeholder="例：用温柔平缓的语气朗读，语速稍慢"
                 ></textarea>
-              </SettingField>
+              </PreferenceRow>
 
               <!-- 语气 chips：常用风格一键填入，可再编辑（效果取决于模型支持面） -->
               <div class="voices">
@@ -975,7 +965,7 @@ function stopPreview(): void {
                 </button>
               </div>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`tts.providers.${draft.id}.language`"
                 label="语言"
                 :hint="languageHint(draft.type)"
@@ -985,9 +975,9 @@ function stopPreview(): void {
                     {{ TTS_LANGUAGE_LABELS[code] }}
                   </option>
                 </select>
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`tts.providers.${draft.id}.speed`"
                 label="语速"
                 :hint="speedHint(draft.type)"
@@ -1000,9 +990,9 @@ function stopPreview(): void {
                   :max="draft.type === 'dashscope-audio' ? 2 : 4"
                   step="0.05"
                 />
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`tts.providers.${draft.id}.format`"
                 label="输出格式"
                 :hint="formatHint(draft.type)"
@@ -1012,14 +1002,22 @@ function stopPreview(): void {
                     {{ format }}
                   </option>
                 </select>
-              </SettingField>
+              </PreferenceRow>
 
               <!-- 「连接测试」与「保存并试听」是两个独立按钮：前者只回文字，后者才出声音 -->
               <div class="row wrap">
-                <AppButton size="sm" :disabled="testing !== null" @click="testProvider(draft)">
+                <PreferenceButton
+                  size="sm"
+                  :disabled="testing !== null"
+                  @click="testProvider(draft)"
+                >
                   {{ testing === draft.id ? '测试中…' : '连接测试' }}
-                </AppButton>
-                <AppButton size="sm" :disabled="testing !== null" @click="previewDraft(draft)">
+                </PreferenceButton>
+                <PreferenceButton
+                  size="sm"
+                  :disabled="testing !== null"
+                  @click="previewDraft(draft)"
+                >
                   {{
                     previewing === 'loading'
                       ? '合成中…'
@@ -1027,15 +1025,15 @@ function stopPreview(): void {
                         ? '重新试听'
                         : '保存并试听'
                   }}
-                </AppButton>
-                <AppButton
+                </PreferenceButton>
+                <PreferenceButton
                   v-if="previewing === 'playing'"
                   size="sm"
                   variant="ghost"
                   @click="stopPreview"
                 >
                   停止
-                </AppButton>
+                </PreferenceButton>
                 <AppToast v-if="resultOf(draft.id)" :tone="resultOf(draft.id)?.ok ? 'ok' : 'error'">
                   {{ resultOf(draft.id)?.message }}（{{ resultOf(draft.id)?.latencyMs }}ms{{
                     resultOf(draft.id)?.bytes !== undefined
@@ -1047,15 +1045,17 @@ function stopPreview(): void {
 
               <!-- 卡片底部：只提交这一张卡 -->
               <footer class="row wrap card-actions">
-                <AppButton
+                <PreferenceButton
                   size="sm"
                   variant="primary"
                   :disabled="testing !== null"
                   @click="applyDraft(draft)"
                 >
                   应用
-                </AppButton>
-                <AppButton size="sm" variant="ghost" @click="closeEditor">取消</AppButton>
+                </PreferenceButton>
+                <PreferenceButton size="sm" variant="ghost" @click="closeEditor"
+                  >取消</PreferenceButton
+                >
               </footer>
             </template>
           </article>

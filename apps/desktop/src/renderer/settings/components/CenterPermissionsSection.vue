@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceSwitch from './PreferenceSwitch.vue'
 /**
  * Aurora Center 远程控制许可区组（docs/12 §6/§7）：Center 远程操作本机的**最终闸门**。
  * 三项许可 + 单文件上限，折叠卡风格与 `TtsSection.vue` / `SttSection.vue` 一致。
@@ -11,9 +12,9 @@
 import { ref, watch } from 'vue'
 import { ChevronRight } from '@aurora/shared/browser'
 import type { CenterSettings, SettingsPatch } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from './PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from './PreferenceRow.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 
 type CenterSettingsPatch = SettingsPatch & { center: Partial<CenterSettings> }
@@ -114,49 +115,38 @@ function tookEffect(sent: Partial<CenterSettings>): boolean {
 
     <Transition name="collapse">
       <div v-if="open" class="group-body">
-        <p class="section-desc">
-          Center 远程操作本机的<strong>最终闸门</strong>：关掉的许可一律被本机拒绝；三项相互独立。
-        </p>
-
         <AppToast v-if="message" tone="ok">{{ message }}</AppToast>
         <AppToast v-if="error" tone="error">{{ error }}</AppToast>
 
-        <SettingField
+        <PreferenceRow
           data-field="center.allowRemoteSession"
           label="允许远程会话"
           hint="允许 Center 发起对话，命令类工具仍受本机权限档位约束"
         >
-          <label class="row tiny">
-            <input v-model="allowRemoteSession" type="checkbox" />
-            <span>允许 Center 远程发起会话</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch v-model="allowRemoteSession" />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="center.allowRemoteConfig"
           label="允许远程配置"
-          hint="允许 Center 下发配置改动；仍受远端配置白名单约束，超出白名单一律拒绝"
+          hint="仅允许更改白名单内的设置"
         >
-          <label class="row tiny">
-            <input v-model="allowRemoteConfig" type="checkbox" />
-            <span>允许 Center 远程修改配置</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch v-model="allowRemoteConfig" />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="center.allowFileTransfer"
           label="允许文件上传"
-          hint="允许 Center 通过 center_send_file 把本机文件发到 Center"
+          inline-hint
+          hint="Center 可将本机文件上传至服务器"
         >
-          <label class="row tiny">
-            <input v-model="allowFileTransfer" type="checkbox" />
-            <span>允许 Center 上传本机文件</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch v-model="allowFileTransfer" />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="center.maxFileMb"
           label="单文件上限"
+          unit="MB"
           hint="本机发出的单文件上限；中转另按账号限额，局域网不限"
         >
           <input
@@ -167,11 +157,12 @@ function tookEffect(sent: Partial<CenterSettings>): boolean {
             max="1024"
             step="1"
           />
-        </SettingField>
+        </PreferenceRow>
 
         <footer class="row wrap card-actions">
-          <AppButton variant="primary" size="sm" :disabled="saving" @click="save">保存</AppButton>
-          <span class="tiny muted">改动在点「保存」后落盘</span>
+          <PreferenceButton variant="primary" size="sm" :disabled="saving" @click="save"
+            >保存</PreferenceButton
+          >
         </footer>
       </div>
     </Transition>

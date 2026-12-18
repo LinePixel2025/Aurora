@@ -82,16 +82,12 @@ function dotStyle(): Record<string, string> | undefined {
         :stroke-width="1.8"
         aria-hidden="true"
       />
-      <span class="section-title">连接状态</span>
+      <span class="section-title" title="每 5 秒刷新一次">连接状态</span>
       <span class="group-summary tiny muted grow">{{ stateLabel() }}</span>
     </button>
 
     <Transition name="collapse">
       <div v-if="open" class="group-body">
-        <p class="section-desc">
-          每 5 秒刷新连接器实时状态；地址与展示名是当前生效值，改完配置要点「保存」才生效。
-        </p>
-
         <div class="status-line" data-field="center.status">
           <StatusDot :tone="dotTone()" :style="dotStyle()" :title="stateLabel()" />
           <strong>{{ stateLabel() }}</strong>

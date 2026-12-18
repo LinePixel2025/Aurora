@@ -11,7 +11,7 @@
 import { onMounted, ref } from 'vue'
 import { ChevronRight } from '@aurora/shared/browser'
 import type { CenterNetworkAccessStatus } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from './PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
 
 /** 区组折叠状态（默认展开：状态与按钮常在 DOM 里） */
@@ -108,12 +108,12 @@ async function revoke(): Promise<void> {
         </p>
 
         <footer class="row wrap card-actions">
-          <AppButton variant="primary" size="sm" :disabled="busy" @click="ensure">
+          <PreferenceButton variant="primary" size="sm" :disabled="busy" @click="ensure">
             重新申请
-          </AppButton>
-          <AppButton variant="ghost" size="sm" :disabled="busy" @click="revoke">
+          </PreferenceButton>
+          <PreferenceButton variant="ghost" size="sm" :disabled="busy" @click="revoke">
             撤销放行
-          </AppButton>
+          </PreferenceButton>
           <span class="tiny muted">两个操作都会弹一次管理员授权</span>
         </footer>
       </div>

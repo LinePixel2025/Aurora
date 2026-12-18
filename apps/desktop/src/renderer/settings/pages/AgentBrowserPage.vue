@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceSwitch from '../components/PreferenceSwitch.vue'
 /**
  * Agent → 内置浏览器页（v35，docs/06 §27、docs/07 §2.5、docs/08 §6）。
  *
@@ -15,7 +16,7 @@ import { computed, ref } from 'vue'
 import type { AgentSettings } from '@aurora/shared/browser'
 import { DEFAULT_TOOLCHAIN_CONFIG, resolvePermissionMode } from '@aurora/shared/browser'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from '../components/PreferenceRow.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 
 type ToastTone = 'info' | 'warn' | 'error' | 'ok'
@@ -65,11 +66,6 @@ function clampNumber(event: Event, min: number, max: number, fallback: number): 
 
 <template>
   <section class="page page-agent-browser">
-    <header>
-      <h1 class="page-title">内置浏览器</h1>
-      <p class="page-sub">让 Agent 在右栏浏览器里做网页测试：打开、点击、输入、截图。</p>
-    </header>
-
     <AppToast v-if="toast" :tone="toast.tone">{{ toast.text }}</AppToast>
 
     <section class="group section-card">
@@ -82,25 +78,23 @@ function clampNumber(event: Event, min: number, max: number, fallback: number): 
           在右栏浏览器里打开页面、点击、输入并截图；页面内容会作为模型输入发送。
         </p>
 
-        <SettingField
+        <PreferenceRow
           data-field="agent.browser.enabled"
           label="启用内置浏览器"
-          hint="关闭后 Agent 看不到浏览器工具，正在进行的会话会被结束"
+          inline-hint
+          hint="关闭将结束所有 Agent 浏览器会话"
         >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="browser.enabled"
-              @change="saveBrowser({ enabled: ($event.target as HTMLInputElement).checked })"
-            />
-            <span>允许 Agent 操作内置浏览器（默认开启）</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="browser.enabled"
+            @change="saveBrowser({ enabled: ($event.target as HTMLInputElement).checked })"
+          />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="agent.browser.maxSessions"
-          label="同时最多会话"
-          hint="1 ～ 4，默认 2；到上限时 Agent 需先关闭一个会话"
+          label="并行会话上限"
+          unit="个"
+          hint="允许同时打开 1～4 个会话"
         >
           <input
             class="input input-num"
@@ -115,12 +109,13 @@ function clampNumber(event: Event, min: number, max: number, fallback: number): 
               })
             "
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="agent.browser.idleMinutes"
           label="空闲释放"
-          hint="单位分钟，1 ～ 60，默认 10；到点释放页面内存，标签保留"
+          unit="分钟"
+          hint="1～60 分钟，释放内存后保留标签"
         >
           <input
             class="input input-num"
@@ -135,64 +130,52 @@ function clampNumber(event: Event, min: number, max: number, fallback: number): 
               })
             "
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="agent.browser.allowPrivateNetwork"
           label="本机与内网地址"
-          hint="关闭后只允许公网域名，localhost 与内网 IP 会被拒绝"
+          hint="关闭后仅允许访问公网域名"
         >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="browser.allowPrivateNetwork"
-              @change="
-                saveBrowser({
-                  allowPrivateNetwork: ($event.target as HTMLInputElement).checked,
-                })
-              "
-            />
-            <span>允许访问本机 / 内网地址（默认开启）</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="browser.allowPrivateNetwork"
+            @change="
+              saveBrowser({
+                allowPrivateNetwork: ($event.target as HTMLInputElement).checked,
+              })
+            "
+          />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="agent.browser.compatUserAgent"
           label="兼容 User-Agent"
-          hint="去掉 Electron 标识，减少站点以浏览器不支持为由拒绝"
+          hint="隐藏 Electron 标识以兼容更多网站"
         >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="browser.compatUserAgent"
-              @change="
-                saveBrowser({
-                  compatUserAgent: ($event.target as HTMLInputElement).checked,
-                })
-              "
-            />
-            <span>对 Agent 标签使用兼容 UA（默认开启）</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="browser.compatUserAgent"
+            @change="
+              saveBrowser({
+                compatUserAgent: ($event.target as HTMLInputElement).checked,
+              })
+            "
+          />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="agent.browser.allowMedia"
-          label="网页媒体权限"
-          hint="默认关闭；仅对 Agent 控制的标签生效，测试音视频页面时再开"
+          label="网页摄像头与麦克风"
+          hint="仅对 Agent 控制的标签生效"
         >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="browser.allowMedia"
-              @change="
-                saveBrowser({
-                  allowMedia: ($event.target as HTMLInputElement).checked,
-                })
-              "
-            />
-            <span>允许网页使用摄像头 / 麦克风</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="browser.allowMedia"
+            @change="
+              saveBrowser({
+                allowMedia: ($event.target as HTMLInputElement).checked,
+              })
+            "
+          />
+        </PreferenceRow>
       </div>
     </section>
   </section>

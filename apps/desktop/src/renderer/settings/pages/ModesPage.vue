@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PreferenceRow from '../components/PreferenceRow.vue'
+import PreferenceSwitch from '../components/PreferenceSwitch.vue'
 /**
  * 模式设置页（docs/07 §2.5，BetaV2 六页 IA）：两模式卡片 + 引导状态。
  *
@@ -10,7 +12,7 @@
  */
 import { computed, ref } from 'vue'
 import type { ModeId } from '@aurora/shared'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
 import ClassroomSection from '../components/ClassroomSection.vue'
 import WorkSection from '../components/WorkSection.vue'
@@ -83,33 +85,18 @@ async function markDone(id: ModeId): Promise<void> {
 
 <template>
   <section class="page">
-    <header>
-      <h1 class="page-title">模式</h1>
-      <p class="page-sub">同一时刻只启用一个模式；引导未完成时，AI 会在对话窗主动发起引导。</p>
-    </header>
-
     <AppToast v-if="message" tone="ok">{{ message }}</AppToast>
     <AppToast v-if="error" tone="error">{{ error }}</AppToast>
 
     <!-- 自动化总开关（v19，docs/13 §2.2）：管理入口在主界面左栏「自动化」 -->
-    <section class="section-card auto-section" data-field="automations">
-      <div class="auto-row">
-        <div class="auto-text">
-          <strong>自动化</strong>
-          <p class="tiny muted">
-            按定时或课堂条件自动执行任务；关闭后已有自动化暂停评估，入口在主界面左栏。
-          </p>
-        </div>
-        <label class="auto-switch" :title="automationsEnabled ? '关闭自动化' : '开启自动化'">
-          <input
-            v-model="automationsEnabled"
-            type="checkbox"
-            data-field="automations.enabled"
-            @change="saveAutomationsEnabled"
-          />
-          <span class="track" aria-hidden="true"><span class="thumb" /></span>
-        </label>
-      </div>
+    <section class="section-card" data-field="automations">
+      <PreferenceRow label="自动化" inline-hint hint="关闭后暂停所有任务，可在主界面管理">
+        <PreferenceSwitch
+          v-model="automationsEnabled"
+          data-field="automations.enabled"
+          @change="saveAutomationsEnabled"
+        />
+      </PreferenceRow>
     </section>
 
     <div class="cards">
@@ -133,35 +120,35 @@ async function markDone(id: ModeId): Promise<void> {
         </ul>
 
         <footer class="row">
-          <AppButton
+          <PreferenceButton
             size="sm"
             :variant="mode.active || mode.placeholder ? 'secondary' : 'primary'"
             :disabled="busy !== null || mode.active"
             @click="choose(mode.id)"
           >
             {{ mode.active ? '已启用' : '启用' }}
-          </AppButton>
-          <AppButton
+          </PreferenceButton>
+          <PreferenceButton
             size="sm"
             variant="ghost"
             :aria-expanded="openActions === mode.id"
             @click="openActions = openActions === mode.id ? null : mode.id"
           >
             {{ openActions === mode.id ? '收起' : '引导设置…' }}
-          </AppButton>
+          </PreferenceButton>
         </footer>
 
         <Transition name="collapse">
           <div v-if="openActions === mode.id" class="actions">
-            <AppButton
+            <PreferenceButton
               size="sm"
               variant="ghost"
               :disabled="busy !== null"
               @click="restartGuide(mode.id)"
             >
               重新引导
-            </AppButton>
-            <AppButton
+            </PreferenceButton>
+            <PreferenceButton
               v-if="!mode.guideCompleted"
               size="sm"
               variant="ghost"
@@ -169,7 +156,7 @@ async function markDone(id: ModeId): Promise<void> {
               @click="markDone(mode.id)"
             >
               标记完成
-            </AppButton>
+            </PreferenceButton>
           </div>
         </Transition>
       </article>
@@ -184,11 +171,11 @@ async function markDone(id: ModeId): Promise<void> {
       :data-empty="`modes.${currentMode}`"
     >
       <h2 class="section-title">{{ currentLabel }} 暂无可配置项</h2>
-      <p class="section-desc">该模式当前没有专属设置项，对话与 Agent 能力不受影响。</p>
+
       <div class="row">
-        <AppButton size="sm" :disabled="busy !== null" @click="choose('classroom')">
+        <PreferenceButton size="sm" :disabled="busy !== null" @click="choose('classroom')">
           切换到 ClassRoom
-        </AppButton>
+        </PreferenceButton>
       </div>
     </section>
   </section>
@@ -260,80 +247,5 @@ async function markDone(id: ModeId): Promise<void> {
 
 .warn-text {
   color: var(--status-unread);
-}
-
-/* 自动化总开关区组：单行「说明 + 开关」，弱于模式卡片的视觉重心 */
-.auto-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.auto-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-}
-
-.auto-text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.auto-text p {
-  margin: 0;
-}
-
-.auto-switch {
-  position: relative;
-  display: inline-flex;
-  flex: 0 0 auto;
-  cursor: pointer;
-}
-
-.auto-switch input {
-  position: absolute;
-  opacity: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  cursor: pointer;
-}
-
-.auto-switch .track {
-  display: inline-flex;
-  align-items: center;
-  width: 34px;
-  height: 20px;
-  padding: 2px;
-  border-radius: var(--radius-pill);
-  background: var(--fill-3);
-  transition: background var(--transition-fast);
-}
-
-.auto-switch .thumb {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  /* 原来写的是不存在的 `--surface-1`（令牌清单里没有这个名字），滑块透明 → 开关看起来
-     像一条没有圆点的蓝色胶囊。滑块在两种明暗档都应是强调色上的前景白。 */
-  background: var(--on-accent);
-  box-shadow: var(--shadow-hairline);
-  transition: transform var(--transition-fast);
-}
-
-.auto-switch input:checked + .track {
-  background: var(--aurora-blue);
-}
-
-.auto-switch input:checked + .track .thumb {
-  transform: translateX(14px);
-}
-
-.auto-switch input:focus-visible + .track {
-  outline: 2px solid var(--aurora-blue);
-  outline-offset: 2px;
 }
 </style>

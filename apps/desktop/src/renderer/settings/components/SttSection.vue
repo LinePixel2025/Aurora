@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceSwitch from './PreferenceSwitch.vue'
 /**
  * 语音输入（STT）区组（docs/08 §1、Betav2 规格 §9）：provider **目录行列表 + 一次只开一张编辑卡**。
  *
@@ -20,9 +21,9 @@ import {
   type SettingsPatch,
   type SttProviderConfig,
 } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from './PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from './PreferenceRow.vue'
 import CenterOfficialProviderRow from './CenterOfficialProviderRow.vue'
 import ProviderAddDialog, { type ProviderAddPayload } from './ProviderAddDialog.vue'
 import { useCenterOfficialCatalog } from '../../shared/composables/useCenterOfficialCatalog.js'
@@ -431,31 +432,22 @@ async function setActive(id: string): Promise<void> {
 
     <Transition name="collapse">
       <div v-if="open" class="group-body">
-        <p class="section-desc">
-          在对话窗按麦克风说话，录音会转写成文本；需浏览器录音权限，未配置时按钮不出现。
-          识别协议可选 OpenAI 兼容或阿里云百炼原生接口。
-        </p>
-
         <AppToast v-if="message" tone="ok">{{ message }}</AppToast>
         <AppToast v-if="error && !showAdd" tone="error">{{ error }}</AppToast>
 
         <!-- 常显区：两项都不门控（总开关就在其中，跟着它藏起来就再也开不回来） -->
-        <SettingField
+        <PreferenceRow
           data-field="stt.enabled"
           label="启用语音输入"
-          hint="关闭后对话窗不再提供麦克风入口"
+          hint="语音输入需麦克风权限，关闭后隐藏麦克风入口。"
         >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="enabled"
-              @change="saveEnabled(($event.target as HTMLInputElement).checked)"
-            />
-            <span>允许语音输入转文字</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="enabled"
+            @change="saveEnabled(($event.target as HTMLInputElement).checked)"
+          />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="stt.active"
           label="默认 STT 模型"
           hint="识别时默认使用它；留空表示尚未配置"
@@ -480,7 +472,7 @@ async function setActive(id: string): Promise<void> {
               }}{{ provider.official && !provider.available ? '（Center 暂不可用）' : '' }}
             </option>
           </select>
-        </SettingField>
+        </PreferenceRow>
         <p v-if="!hasProviders" class="tiny muted">
           还没有可选的模型：先在下面「添加语音输入模型」。
         </p>
@@ -490,16 +482,16 @@ async function setActive(id: string): Promise<void> {
           还没有语音输入模型：添加一个并在上方选为默认后，对话窗才出现麦克风按钮。
         </p>
         <div v-if="!hasProviders" class="row">
-          <AppButton variant="primary" data-action="add-stt-provider" @click="openAdd">
+          <PreferenceButton variant="primary" data-action="add-stt-provider" @click="openAdd">
             添加语音输入模型
-          </AppButton>
+          </PreferenceButton>
         </div>
 
         <!-- 工具行：新增入口（列表非空时它才需要；空列表由上面的空状态承担） -->
         <div v-if="hasProviders" class="row wrap toolbar">
-          <AppButton size="sm" data-action="add-stt-provider" @click="openAdd">
+          <PreferenceButton size="sm" data-action="add-stt-provider" @click="openAdd">
             + 添加语音输入模型
-          </AppButton>
+          </PreferenceButton>
           <span class="grow" />
           <span class="tiny muted">{{ selectableProviders.length }} 个语音输入模型</span>
         </div>
@@ -530,22 +522,22 @@ async function setActive(id: string): Promise<void> {
               <span v-if="draft.apiKeySet" class="badge ok">凭据已保存</span>
               <span v-else class="badge warn">缺少凭据</span>
               <span class="grow" />
-              <AppButton
+              <PreferenceButton
                 size="sm"
                 variant="ghost"
                 data-action="edit-stt-provider"
                 @click="openEditor(draft.id)"
               >
                 编辑
-              </AppButton>
-              <AppButton
+              </PreferenceButton>
+              <PreferenceButton
                 size="sm"
                 :variant="pendingRemoveId === draft.id ? 'danger' : 'ghost'"
                 data-action="remove-stt-provider"
                 @click="requestRemove(draft.id)"
               >
                 删除
-              </AppButton>
+              </PreferenceButton>
             </header>
 
             <!-- 危险操作二次确认：确认条就地出现，点「确认删除」才真的删 -->
@@ -555,31 +547,31 @@ async function setActive(id: string): Promise<void> {
                   draft.apiKeySet ? '它的 API Key 密文会一并清除。' : '它还没有保存凭据。'
                 }}
               </span>
-              <AppButton
+              <PreferenceButton
                 size="sm"
                 variant="danger"
                 data-action="confirm-remove-stt-provider"
                 @click="removeProvider(draft.id)"
               >
                 确认删除
-              </AppButton>
-              <AppButton
+              </PreferenceButton>
+              <PreferenceButton
                 size="sm"
                 variant="ghost"
                 data-action="cancel-remove-stt-provider"
                 @click="pendingRemoveId = null"
               >
                 取消
-              </AppButton>
+              </PreferenceButton>
             </div>
 
             <!-- 编辑卡：一次只渲染一张（editingId 是单值） -->
             <template v-if="isEditing(draft.id) && pendingRemoveId !== draft.id">
               <!-- 协议排在第一位：它决定 baseURL 与模型名的语义（两套接口的字段含义不同） -->
-              <SettingField
+              <PreferenceRow
                 :data-field="`stt.providers.${draft.id}.type`"
                 label="接口协议"
-                hint="决定 baseURL 与模型名怎么下发；换协议请连带检查这两项的提示"
+                hint="切换协议后请核对接口地址和模型名"
               >
                 <select v-model="draft.type" class="input">
                   <option
@@ -590,24 +582,24 @@ async function setActive(id: string): Promise<void> {
                     {{ label }}
                   </option>
                 </select>
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`stt.providers.${draft.id}.baseUrl`"
-                label="baseURL"
+                label="接口地址"
                 required
                 :hint="baseUrlHint(draft)"
               >
                 <input v-model="draft.baseUrl" class="input" type="text" spellcheck="false" />
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`stt.providers.${draft.id}.apiKey`"
                 label="API Key"
                 :hint="
                   draft.apiKeySet
                     ? '已保存（留空表示不修改）'
-                    : '必填；明文只写入系统安全存储，页面不回显'
+                    : '必填；密钥加密保存在本机，保存后不再显示'
                 "
               >
                 <input
@@ -617,18 +609,18 @@ async function setActive(id: string): Promise<void> {
                   spellcheck="false"
                   placeholder="sk-..."
                 />
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`stt.providers.${draft.id}.model`"
                 label="模型名"
                 required
                 :hint="modelHint(draft)"
               >
                 <input v-model="draft.model" class="input" type="text" spellcheck="false" />
-              </SettingField>
+              </PreferenceRow>
 
-              <SettingField
+              <PreferenceRow
                 :data-field="`stt.providers.${draft.id}.language`"
                 label="识别语言"
                 hint="BCP-47 短码，如 zh / en；留空交给服务端自动检测"
@@ -640,12 +632,16 @@ async function setActive(id: string): Promise<void> {
                   spellcheck="false"
                   placeholder="zh"
                 />
-              </SettingField>
+              </PreferenceRow>
 
               <!-- 卡片底部：只提交这一张卡 -->
               <footer class="row wrap card-actions">
-                <AppButton size="sm" variant="primary" @click="applyDraft(draft)">应用</AppButton>
-                <AppButton size="sm" variant="ghost" @click="closeEditor">取消</AppButton>
+                <PreferenceButton size="sm" variant="primary" @click="applyDraft(draft)"
+                  >应用</PreferenceButton
+                >
+                <PreferenceButton size="sm" variant="ghost" @click="closeEditor"
+                  >取消</PreferenceButton
+                >
               </footer>
             </template>
           </article>

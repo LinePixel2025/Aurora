@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PreferenceHelp from './PreferenceHelp.vue'
+import PreferenceSwitch from './PreferenceSwitch.vue'
 /**
  * MCP 区组（docs/06 §7、docs/08 §6）：服务器配置增删改 + **真实连接状态灯**。
  *
@@ -15,8 +17,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 // 运行时值走浏览器子路径（`@aurora/shared` 主入口依赖 node:fs）；类型仍可从主入口取。
 import { ChevronRight, RESOURCE_NAME_PATTERN, RESOURCE_NAME_RULE } from '@aurora/shared/browser'
 import type { McpServerConfig, McpServerStatus } from '@aurora/shared'
-import AppButton from '../../shared/components/AppButton.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceButton from './PreferenceButton.vue'
+import PreferenceRow from './PreferenceRow.vue'
 import StatusDot from '../../shared/components/StatusDot.vue'
 import McpServerDialog, { type McpServerAddPayload } from './McpServerDialog.vue'
 import { useSettingsStore } from '../../shared/stores.js'
@@ -287,7 +289,11 @@ async function toggleEnabled(server: McpServerConfig): Promise<void> {
   <!-- data-group：capture 探针的组锚点（按页面分页后仍保留，避免选择器改名） -->
   <section class="group section-card" data-group="mcp">
     <div class="group-head static">
-      <span class="section-title">MCP 服务器</span>
+      <span class="section-title"
+        >MCP 服务器<PreferenceHelp
+          label="MCP 服务器"
+          text="连接外部工具服务，单个服务器连接失败不影响其他服务。"
+      /></span>
       <span class="group-summary tiny muted grow">
         {{
           servers.length === 0 ? '未配置' : `${servers.length} 台服务器 / ${enabledCount} 台启用`
@@ -296,20 +302,15 @@ async function toggleEnabled(server: McpServerConfig): Promise<void> {
     </div>
 
     <div class="group-body">
-      <p class="section-desc">
-        连接外部工具服务（Model Context Protocol）：工具以
-        <code class="mono">mcp.&lt;server&gt;.&lt;tool&gt;</code> 注册；连接失败只影响该服务器。
-      </p>
-
       <!-- 空状态：没有服务器时不显示 lazyConnect 等无对象的配置项 -->
       <template v-if="servers.length === 0">
         <p class="empty-inline" data-empty="mcp.servers">
           尚未配置 MCP 服务器：添加后它的工具会自动出现在对话可用工具里。
         </p>
         <div class="row">
-          <AppButton variant="primary" data-action="add-mcp-server" @click="openAdd">
+          <PreferenceButton variant="primary" data-action="add-mcp-server" @click="openAdd">
             添加服务器
-          </AppButton>
+          </PreferenceButton>
         </div>
       </template>
 
@@ -336,17 +337,17 @@ async function toggleEnabled(server: McpServerConfig): Promise<void> {
               <span class="grow" />
               <!-- 启停与工具 / 技能统一为 checkbox（绑 enabled，写路径走 saveServers 不变） -->
               <label class="row tiny enable-toggle">
-                <input type="checkbox" :checked="server.enabled" @change="toggleEnabled(server)" />
+                <PreferenceSwitch :checked="server.enabled" @change="toggleEnabled(server)" />
                 {{ server.enabled ? '已启用' : '已停用' }}
               </label>
-              <AppButton
+              <PreferenceButton
                 size="sm"
                 :variant="pendingRemoveId === server.name ? 'danger' : 'ghost'"
                 data-action="remove-mcp-server"
                 @click="requestRemove(server.name)"
               >
                 删除
-              </AppButton>
+              </PreferenceButton>
             </header>
 
             <!-- 危险操作二次确认（P2-24）：确认条就地出现，点「确认删除」才真的删 -->
@@ -358,22 +359,22 @@ async function toggleEnabled(server: McpServerConfig): Promise<void> {
                     : '它还没有保存凭据。'
                 }}此操作不可撤销。
               </span>
-              <AppButton
+              <PreferenceButton
                 size="sm"
                 variant="danger"
                 data-action="confirm-remove-mcp-server"
                 @click="remove(server.name)"
               >
                 确认删除
-              </AppButton>
-              <AppButton
+              </PreferenceButton>
+              <PreferenceButton
                 size="sm"
                 variant="ghost"
                 data-action="cancel-remove-mcp-server"
                 @click="pendingRemoveId = null"
               >
                 取消
-              </AppButton>
+              </PreferenceButton>
             </div>
             <p class="tiny muted mono target">
               {{
@@ -412,26 +413,24 @@ async function toggleEnabled(server: McpServerConfig): Promise<void> {
           </button>
           <Transition name="collapse">
             <div v-if="showAdvanced">
-              <SettingField
+              <PreferenceRow
                 data-field="mcp.lazyConnect"
                 label="懒连接"
-                hint="开启后首次使用该服务器的工具时才连接；关闭则启动即连（默认）"
+                hint="首次使用时连接，关闭则在启动时连接"
               >
-                <label class="row tiny">
-                  <input
-                    type="checkbox"
-                    :checked="lazyConnect"
-                    @change="setLazyConnect(($event.target as HTMLInputElement).checked)"
-                  />
-                  <span>首次使用时才连接服务器</span>
-                </label>
-              </SettingField>
+                <PreferenceSwitch
+                  :checked="lazyConnect"
+                  @change="setLazyConnect(($event.target as HTMLInputElement).checked)"
+                />
+              </PreferenceRow>
             </div>
           </Transition>
         </section>
 
         <div v-if="!showAdd" class="row">
-          <AppButton size="sm" data-action="add-mcp-server" @click="openAdd">添加服务器</AppButton>
+          <PreferenceButton size="sm" data-action="add-mcp-server" @click="openAdd"
+            >添加服务器</PreferenceButton
+          >
         </div>
       </template>
 

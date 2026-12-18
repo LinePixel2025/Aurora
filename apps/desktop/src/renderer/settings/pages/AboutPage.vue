@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PreferenceHelp from '../components/PreferenceHelp.vue'
+import PreferenceSwitch from '../components/PreferenceSwitch.vue'
 /**
  * 关于 Aurora（docs/07 §2.5、docs/08 §6、docs/09 §5）。
  *
@@ -6,9 +8,9 @@
  * 静默检查，下载与安装仍由用户逐条确认。更新操作与开关即时生效，不依赖通用页保存。
  */
 import { computed, onMounted, onUnmounted, watch } from 'vue'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from '../components/PreferenceRow.vue'
 import UpdateNotes from '../../shared/components/UpdateNotes.vue'
 import { useSettingsStore, useUpdateStore } from '../../shared/stores.js'
 
@@ -89,35 +91,33 @@ watch(
 
 <template>
   <section class="page about-page" data-field="about.page">
-    <header>
-      <h1 class="page-title">关于 Aurora</h1>
-      <p class="page-sub">版本信息、更新来源、自动更新与许可。</p>
-    </header>
-
     <section class="section-card">
       <h2 class="section-title">版本信息</h2>
-      <p class="section-desc">当前运行的 Aurora 与运行时版本，以及客户端更新来源。</p>
 
-      <SettingField label="当前版本" :hint="`更新来源：${update.state?.feed ?? 'Aurora Center'}`">
+      <PreferenceRow label="当前版本" :hint="`更新来源：${update.state?.feed ?? 'Aurora Center'}`">
         <div class="column grow" data-field="about.version">
           <span class="mono tiny"
             >v{{ settingsStore.appInfo?.appVersion ?? update.state?.currentVersion ?? '—' }}</span
           >
         </div>
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField label="Electron 版本">
+      <PreferenceRow label="Electron 版本">
         <div class="column grow" data-field="about.electron">
           <span class="mono tiny">{{ settingsStore.appInfo?.electronVersion ?? '—' }}</span>
         </div>
-      </SettingField>
+      </PreferenceRow>
     </section>
 
     <section class="section-card">
-      <h2 class="section-title">版本更新</h2>
-      <p class="section-desc">更新说明与安装包来自 Aurora Center；下载和安装由你确认。</p>
+      <h2 class="section-title">
+        版本更新<PreferenceHelp
+          label="版本更新"
+          text="更新说明与安装包来自 Aurora Center；下载和安装由你确认。"
+        />
+      </h2>
 
-      <SettingField label="更新状态">
+      <PreferenceRow as="div" label="更新状态">
         <div class="column grow">
           <AppToast :tone="updateTone" data-field="about.update-status">{{ updateLabel }}</AppToast>
           <div
@@ -132,7 +132,7 @@ watch(
             <span :style="{ width: `${update.state.progressPercent ?? 0}%` }" />
           </div>
           <div class="row wrap">
-            <AppButton
+            <PreferenceButton
               size="sm"
               data-field="about.check"
               :disabled="
@@ -141,8 +141,8 @@ watch(
               @click="update.check()"
             >
               检查更新
-            </AppButton>
-            <AppButton
+            </PreferenceButton>
+            <PreferenceButton
               v-if="update.state?.status === 'available'"
               size="sm"
               variant="primary"
@@ -151,8 +151,8 @@ watch(
               @click="update.download()"
             >
               下载更新
-            </AppButton>
-            <AppButton
+            </PreferenceButton>
+            <PreferenceButton
               v-if="update.state?.status === 'downloaded'"
               size="sm"
               variant="primary"
@@ -160,7 +160,7 @@ watch(
               @click="update.install()"
             >
               安装并重启
-            </AppButton>
+            </PreferenceButton>
             <a
               v-if="releaseUrl !== ''"
               class="about-link"
@@ -180,44 +180,37 @@ watch(
             {{ update.error }}
           </AppToast>
         </div>
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField v-if="showNotes" label="更新说明">
+      <PreferenceRow v-if="showNotes" label="更新说明">
         <div class="about-notes" data-field="about.notes">
           <UpdateNotes :notes="update.state?.releaseNotes" :release-url="releaseUrl" />
         </div>
-      </SettingField>
-    </section>
-
-    <section class="section-card">
-      <h2 class="section-title">自动更新</h2>
-      <p class="section-desc">只控制启动后是否自动检查新版本，不会静默下载或安装。</p>
-
-      <SettingField label="自动检查更新" hint="启动后自动检查新版本，下载和安装仍需确认">
-        <label class="about-switch">
-          <input
-            type="checkbox"
-            data-field="about.auto-check"
-            :checked="update.state?.autoCheckEnabled === true"
-            :disabled="autoCheckDisabled"
-            :aria-label="update.state?.autoCheckEnabled === true ? '关闭自动更新' : '开启自动更新'"
-            @change="toggleAutoCheck"
-          />
-          <span>{{ update.savingAutoCheck ? '保存中…' : '启动后自动检查' }}</span>
-        </label>
-      </SettingField>
+      </PreferenceRow>
+      <PreferenceRow
+        label="启动时检查更新"
+        inline-hint
+        :hint="update.savingAutoCheck ? '保存中…' : ''"
+      >
+        <PreferenceSwitch
+          data-field="about.auto-check"
+          :checked="update.state?.autoCheckEnabled === true"
+          :disabled="autoCheckDisabled"
+          :aria-label="update.state?.autoCheckEnabled === true ? '关闭自动更新' : '开启自动更新'"
+          @change="toggleAutoCheck"
+        />
+      </PreferenceRow>
     </section>
 
     <section class="section-card">
       <h2 class="section-title">许可</h2>
-      <p class="section-desc">随 Aurora 分发或在运行时使用的第三方资源许可。</p>
 
-      <SettingField label="字体许可">
+      <PreferenceRow label="字体许可">
         <p class="tiny muted">
           HarmonyOS Sans Fonts © 2021 Huawei Device Co., Ltd.，依据 HarmonyOS Sans Fonts License
           Agreement 随 Aurora 内置分发。
         </p>
-      </SettingField>
+      </PreferenceRow>
     </section>
   </section>
 </template>
@@ -273,19 +266,5 @@ watch(
 
 .about-notes :deep(.update-release-notes-md) {
   padding: 4px 16px 10px;
-}
-
-.about-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.about-switch:has(input:disabled) {
-  cursor: default;
-  color: var(--text-muted);
 }
 </style>

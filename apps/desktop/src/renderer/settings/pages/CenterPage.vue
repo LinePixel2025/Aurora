@@ -19,10 +19,7 @@ import CenterStatusSection from '../components/CenterStatusSection.vue'
 <template>
   <section class="page">
     <header>
-      <h1 class="page-title">Aurora Center</h1>
-      <p class="page-sub">
-        登录官方 Center 后自动连接，同一账号可在网页端远程控制本机；配置与凭据只存本机。
-      </p>
+      <p class="page-sub">登录后自动连接，同一账号可从网页远程控制本机。</p>
     </header>
 
     <CenterConnectionSection />

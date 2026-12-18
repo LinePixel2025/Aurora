@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PreferenceHelp from '../components/PreferenceHelp.vue'
+import PreferenceSwitch from '../components/PreferenceSwitch.vue'
 /**
  * 提醒设置页（v37，v38 / v40 / v42 扩展；2026-10-25 聚合定时提醒与勿扰时段；docs/07 §4、docs/08 §6/§6.1）。
  *
@@ -27,9 +29,10 @@
  */
 import { computed, ref } from 'vue'
 import type { BannerCardSize, NotificationTestResult, ReminderChannel } from '@aurora/shared'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from '../components/PreferenceRow.vue'
+import QuietRange from '../components/QuietRange.vue'
 import TimeDial from '../../shared/components/TimeDial.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 import { playBannerChime } from '../../shared/chime.js'
@@ -53,22 +56,22 @@ const CHANNELS: ReadonlyArray<{
   {
     value: 'system',
     label: '系统通知',
-    description: '走 Windows 通知中心，点击可打开对应的文件或文件夹。',
+    description: '在 Windows 通知中心显示，点击可打开相关文件或文件夹。',
   },
   {
     value: 'banner',
     label: '流光提醒',
-    description: '屏幕顶端流光加置顶卡片，支持语音朗读与提示音。',
+    description: '在屏幕顶部显示卡片，点击无法打开文件夹。',
   },
   {
     value: 'both',
     label: '两者都发',
-    description: '系统通知负责可点击的入口，流光提醒负责醒目。',
+    description: '同时显示两种提醒，点击系统通知可打开文件夹。',
   },
   {
     value: 'off',
     label: '不打扰',
-    description: '只写日志、不弹提醒；可能错过分类失败这类结果。',
+    description: '仅记入日志，可能错过分类失败等提醒。',
   },
 ]
 
@@ -206,21 +209,9 @@ async function saveClassroom(patch: {
 
 // ───────────────────────── 勿扰时段（advanced.quietHours） ─────────────────────────
 
-const quietStart = computed(() => settingsStore.settings?.advanced?.quietHours?.start ?? '')
-const quietEnd = computed(() => settingsStore.settings?.advanced?.quietHours?.end ?? '')
-
-/** 保存语义与「通用」页同一份：留空 = 不启用；只填开始时结束时间按默认「07:00」补全 */
-async function saveQuiet(which: 'start' | 'end', value: string): Promise<void> {
-  const current = settingsStore.settings?.advanced ?? null
-  if (current === null) return
-  let next: { start: string; end: string } | null
-  if (which === 'start') {
-    const start = value.trim()
-    next = start === '' ? null : { start, end: current.quietHours?.end ?? '07:00' }
-  } else {
-    const end = value.trim()
-    next = current.quietHours?.start ? { start: current.quietHours.start, end } : null
-  }
+async function saveQuiet(next: { start: string; end: string } | null): Promise<void> {
+  const current = settingsStore.settings?.advanced
+  if (!current) return
   const ok = await settingsStore.update({ advanced: { ...current, quietHours: next } })
   if (!ok) {
     error.value = settingsStore.error
@@ -318,25 +309,25 @@ function describeTest(result: NotificationTestResult): string {
 
 <template>
   <section class="page" data-field="notifications.page">
-    <header>
-      <h1 class="page-title">提醒</h1>
-      <p class="page-sub">
-        Aurora 全部提醒相关设置：默认方式、流光样式、智慧提醒、任务完成提醒、课前提醒与勿扰时段。
-      </p>
-    </header>
-
     <AppToast v-if="error" tone="error">{{ error }}</AppToast>
     <AppToast v-if="message" tone="ok">{{ message }}</AppToast>
 
     <section class="section-card">
-      <h2 class="section-title">默认提醒方式</h2>
-      <p class="section-desc">
-        分类完成、课前提醒、引导与 Agent 的通知都按它投递；显式要求流光的地方不受影响。
-      </p>
+      <div class="channel-heading">
+        <h2 class="section-title">默认提醒方式</h2>
+        <PreferenceButton
+          size="sm"
+          :disabled="testing"
+          data-field="notifications.test"
+          @click="testChannel"
+        >
+          {{ testing ? '发送中…' : '发送测试提醒' }}
+        </PreferenceButton>
+      </div>
 
       <div
-        class="channel-list"
-        role="radiogroup"
+        class="pref-segments channels"
+        role="group"
         aria-label="默认提醒方式"
         data-field="notifications.channel"
       >
@@ -344,22 +335,18 @@ function describeTest(result: NotificationTestResult): string {
           v-for="item in CHANNELS"
           :key="item.value"
           type="button"
-          class="channel-option"
+          :title="item.description"
           :class="{ active: channel === item.value }"
           :aria-pressed="channel === item.value"
           :data-field="`notifications.channel.${item.value}`"
           @click="save({ channel: item.value })"
         >
-          <span class="channel-mark" aria-hidden="true" />
-          <span class="channel-text">
-            <strong>{{ item.label }}</strong>
-            <span class="tiny muted">{{ item.description }}</span>
-          </span>
+          {{ item.label }}
         </button>
       </div>
 
-      <p class="tiny muted">
-        流光提醒不支持点击打开文件夹：需要那个入口时选「系统通知」或「两者都发」。
+      <p class="section-desc" aria-live="polite" data-field="notifications.channel-description">
+        {{ CHANNELS.find((item) => item.value === channel)?.description }}
       </p>
     </section>
 
@@ -368,28 +355,26 @@ function describeTest(result: NotificationTestResult): string {
       :class="{ dormant: !bannerActive }"
       data-field="notifications.style"
     >
-      <h2 class="section-title">流光提醒</h2>
-      <p class="section-desc">
-        仅对「流光提醒」与「两者都发」生效；关掉声音或朗读后，任何来源都不会再出声。
-      </p>
+      <h2 class="section-title">
+        流光提醒<PreferenceHelp
+          label="流光提醒"
+          text="单独指定的流光提醒仍会显示，声音设置对所有流光提醒生效。"
+        />
+      </h2>
 
-      <SettingField
-        data-field="notifications.sound"
-        label="提示音"
-        hint="弹出时播一段柔和提示音，与系统提示音互不影响"
-      >
-        <input
-          type="checkbox"
+      <PreferenceRow data-field="notifications.sound" label="提示音">
+        <PreferenceSwitch
           :checked="sound"
           :disabled="!bannerActive"
           @change="save({ sound: ($event.target as HTMLInputElement).checked })"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
+      <PreferenceRow
+        as="div"
         data-field="notifications.customSoundPath"
         label="自定义音效"
-        hint="支持 wav/mp3/ogg 等，不超过 2MB；空 = 默认提示音"
+        hint="支持 WAV、MP3、OGG 等格式，最大 2 MB"
       >
         <div class="custom-sound-row">
           <span
@@ -399,15 +384,15 @@ function describeTest(result: NotificationTestResult): string {
           >
             {{ customSoundLabel }}
           </span>
-          <AppButton
+          <PreferenceButton
             size="sm"
             data-field="notifications.pickSound"
             :disabled="!bannerActive || !sound"
             @click="pickCustomSound"
           >
             选择文件…
-          </AppButton>
-          <AppButton
+          </PreferenceButton>
+          <PreferenceButton
             v-if="customSoundPath !== ''"
             size="sm"
             data-field="notifications.resetSound"
@@ -415,15 +400,11 @@ function describeTest(result: NotificationTestResult): string {
             @click="resetCustomSound"
           >
             恢复默认
-          </AppButton>
+          </PreferenceButton>
         </div>
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
-        data-field="notifications.volume"
-        label="音量"
-        hint="提示音与语音播报共用；0 等于静音"
-      >
+      <PreferenceRow data-field="notifications.volume" label="音量" hint="同时调整提示音和朗读音量">
         <div class="volume-row">
           <input
             class="volume-range"
@@ -436,36 +417,31 @@ function describeTest(result: NotificationTestResult): string {
             @change="save({ volume: Number(($event.target as HTMLInputElement).value) })"
           />
           <span class="tiny muted mono volume-value">{{ volume }}%</span>
-          <AppButton
+          <PreferenceButton
             size="sm"
             data-field="notifications.testSound"
             :disabled="!bannerActive || !sound"
             @click="previewSound"
           >
             试听
-          </AppButton>
+          </PreferenceButton>
         </div>
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
+      <PreferenceRow
         data-field="notifications.speak"
         label="语音朗读"
         hint="朗读标题与正文；未配置 TTS 时自动跳过"
       >
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="speak"
           :disabled="!bannerActive"
           @change="save({ speak: ($event.target as HTMLInputElement).checked })"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
-        data-field="notifications.size"
-        label="弹窗大小"
-        hint="卡片与文字大小随屏幕宽度放大；投影建议选宽大"
-      >
-        <div class="seg-row" role="radiogroup" aria-label="弹窗大小">
+      <PreferenceRow as="div" data-field="notifications.size" label="弹窗大小">
+        <div class="pref-segments" role="group" aria-label="弹窗大小">
           <button
             v-for="item in SIZES"
             :key="item.value"
@@ -480,27 +456,30 @@ function describeTest(result: NotificationTestResult): string {
             {{ item.label }}
           </button>
         </div>
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
+      <PreferenceRow
+        as="div"
         data-field="notifications.durationMs"
         label="停留时长"
         hint="到点自动淡出；点卡片可随时关闭"
       >
         <div class="duration-row">
-          <button
-            v-for="item in DURATIONS"
-            :key="item.value"
-            type="button"
-            class="seg-option"
-            :class="{ active: durationMs === item.value }"
-            :aria-pressed="durationMs === item.value"
-            :data-field="`notifications.duration.${item.value}`"
-            :disabled="!bannerActive"
-            @click="save({ durationMs: item.value })"
-          >
-            {{ item.label }}
-          </button>
+          <div class="pref-segments">
+            <button
+              v-for="item in DURATIONS"
+              :key="item.value"
+              type="button"
+              class="seg-option"
+              :class="{ active: durationMs === item.value }"
+              :aria-pressed="durationMs === item.value"
+              :data-field="`notifications.duration.${item.value}`"
+              :disabled="!bannerActive"
+              @click="save({ durationMs: item.value })"
+            >
+              {{ item.label }}
+            </button>
+          </div>
           <input
             class="duration-range"
             type="range"
@@ -513,7 +492,7 @@ function describeTest(result: NotificationTestResult): string {
           />
           <span class="tiny muted mono duration-value">{{ Math.round(durationMs / 1000) }} 秒</span>
         </div>
-      </SettingField>
+      </PreferenceRow>
     </section>
 
     <section
@@ -521,22 +500,22 @@ function describeTest(result: NotificationTestResult): string {
       :class="{ dormant: !smartEnabled }"
       data-field="notifications.smart"
     >
-      <h2 class="section-title">智慧提醒</h2>
-      <p class="section-desc">免打扰期内的提醒先攒着，期结束后汇总成一条再投递。</p>
+      <h2 class="section-title">
+        智慧提醒<PreferenceHelp label="智慧提醒" text="免打扰结束后合并发送期间的提醒。" />
+      </h2>
 
-      <SettingField
+      <PreferenceRow
         data-field="notifications.smartEnabled"
         label="开启智慧提醒"
-        hint="关闭后一切照旧；总开关关闭时下方设置不生效"
+        hint="关闭后不再汇总提醒"
       >
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="smartEnabled"
           @change="save({ smartEnabled: ($event.target as HTMLInputElement).checked })"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
+      <PreferenceRow
         data-field="notifications.smartWindow.start"
         label="免打扰时段开始"
         hint="两端都填才生效，支持跨天"
@@ -548,9 +527,9 @@ function describeTest(result: NotificationTestResult): string {
           aria-label="免打扰时段开始"
           @update:model-value="(value) => saveSmartWindow('start', value ?? '')"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField data-field="notifications.smartWindow.end" label="免打扰时段结束">
+      <PreferenceRow data-field="notifications.smartWindow.end" label="免打扰时段结束">
         <TimeDial
           :model-value="smartEnd"
           placeholder="11:30"
@@ -558,48 +537,45 @@ function describeTest(result: NotificationTestResult): string {
           aria-label="免打扰时段结束"
           @update:model-value="(value) => saveSmartWindow('end', value ?? '')"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
+      <PreferenceRow
         data-field="notifications.smartWindow.daily"
         label="每天重复"
         hint="关闭时只在今天生效一次，期结束后自动清除"
       >
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="smartDaily"
           :disabled="!smartEnabled"
           @change="saveSmartDaily(($event.target as HTMLInputElement).checked)"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
+      <PreferenceRow
         data-field="notifications.smartDuringClass"
         label="上课期间不提醒"
         hint="仅 ClassRoom 模式生效，按课程表判定是否在上课"
       >
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="smartDuringClass"
           :disabled="!smartEnabled"
           @change="save({ smartDuringClass: ($event.target as HTMLInputElement).checked })"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
+      <PreferenceRow
         data-field="notifications.smartSummarize"
         label="结束后由 Agent 总结"
         hint="关闭或总结失败时，改为逐条列出原文"
       >
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="smartSummarize"
           :disabled="!smartEnabled"
           @change="save({ smartSummarize: ($event.target as HTMLInputElement).checked })"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
+      <PreferenceRow
         data-field="notifications.smartDelayMinutes"
         label="结束后延迟投递"
         hint="0 = 立即；改延迟按新值重算，再次免打扰重新计时"
@@ -619,7 +595,7 @@ function describeTest(result: NotificationTestResult): string {
             {{ smartDelayMinutes === 0 ? '立即' : smartDelayMinutes + ' 分钟' }}
           </span>
         </div>
-      </SettingField>
+      </PreferenceRow>
     </section>
 
     <section
@@ -627,70 +603,70 @@ function describeTest(result: NotificationTestResult): string {
       :class="{ dormant: !taskDoneEnabled }"
       data-field="notifications.taskDone"
     >
-      <h2 class="section-title">任务完成提醒</h2>
-      <p class="section-desc">Agent 完成一次任务后提醒「任务完成」，点击提醒可回到该会话。</p>
+      <h2 class="section-title">
+        任务完成提醒<PreferenceHelp label="任务完成提醒" text="点击提醒可返回对应会话。" />
+      </h2>
 
-      <SettingField
+      <PreferenceRow
         data-field="notifications.taskDoneEnabled"
-        label="开启任务完成提醒"
+        label="任务完成时提醒"
         hint="关闭后不再发送，也不会进入免打扰汇总"
       >
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="taskDoneEnabled"
           @change="save({ taskDoneEnabled: ($event.target as HTMLInputElement).checked })"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
+      <PreferenceRow
         data-field="notifications.taskDoneBackgroundOnly"
         label="仅主界面不在前台时提醒"
-        hint="正在看这次回复时不打扰；关掉则每次完成都提醒"
+        hint="关闭后每次完成都提醒"
       >
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="taskDoneBackgroundOnly"
           :disabled="!taskDoneEnabled"
           @change="save({ taskDoneBackgroundOnly: ($event.target as HTMLInputElement).checked })"
         />
-      </SettingField>
+      </PreferenceRow>
     </section>
 
     <section class="section-card" data-field="notifications.schedule">
-      <h2 class="section-title">定时提醒</h2>
-      <p class="section-desc">自动化总开关与课前提醒；课前提醒需 ClassRoom 模式并已配置课程表。</p>
+      <h2 class="section-title">
+        定时提醒<PreferenceHelp label="定时提醒" text="课前提醒需要课堂模式和课程表。" />
+      </h2>
 
-      <SettingField
+      <PreferenceRow
         data-field="automations.enabled"
         label="自动化总开关"
-        hint="关闭后所有自动化暂停评估，含课前提醒与自建任务"
+        inline-hint
+        hint="关闭后暂停课前提醒及所有自建任务"
       >
-        <input
-          type="checkbox"
+        <PreferenceSwitch
           :checked="automationsEnabled"
           @change="saveAutomations(($event.target as HTMLInputElement).checked)"
         />
-      </SettingField>
+      </PreferenceRow>
 
       <template v-if="preClassReady && classroom !== null">
-        <SettingField
+        <PreferenceRow
           data-field="modes.classroom.preClassReminder"
           label="课前提醒"
           hint="按上方默认提醒方式投递；勿扰时段内静默跳过"
         >
-          <input
-            type="checkbox"
+          <PreferenceSwitch
             :checked="classroom.preClassReminder"
             @change="
               saveClassroom({ preClassReminder: ($event.target as HTMLInputElement).checked })
             "
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="modes.classroom.preClassLeadMinutes"
-          label="提前分钟数"
-          hint="1～30 分钟，改完即时生效；设得太大时多节课会同时提醒"
+          label="提前时间"
+          unit="分钟"
+          hint="提前 1～30 分钟，间隔过长可能同时提醒多节课"
         >
           <input
             class="input"
@@ -708,21 +684,20 @@ function describeTest(result: NotificationTestResult): string {
               })
             "
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="modes.classroom.preClassOpenFolder"
           label="自动打开科目文件夹"
-          hint="课前提醒时同时打开对应科目文件夹；关闭后只发提醒"
+          hint="随课前提醒一起打开"
         >
-          <input
-            type="checkbox"
+          <PreferenceSwitch
             :checked="classroom.preClassOpenFolder"
             @change="
               saveClassroom({ preClassOpenFolder: ($event.target as HTMLInputElement).checked })
             "
           />
-        </SettingField>
+        </PreferenceRow>
       </template>
       <p v-else class="section-desc" data-empty="modes.classroom.preClassReminder">
         {{ preClassEmptyText }}
@@ -731,118 +706,35 @@ function describeTest(result: NotificationTestResult): string {
 
     <section class="section-card" data-field="notifications.quiet">
       <h2 class="section-title">勿扰时段</h2>
-      <p class="section-desc">
-        只拦主动打扰（课前提醒、敏感工具确认），两端都填才生效；与「通用」页是同一份设置。
-      </p>
-
-      <SettingField
-        data-field="advanced.quietHours.start"
-        label="勿扰时段开始"
-        hint="点弹层里的清除即不启用"
-      >
-        <TimeDial
-          :model-value="quietStart"
-          placeholder="22:30"
-          clearable
-          aria-label="勿扰时段开始"
-          @update:model-value="(value) => saveQuiet('start', value ?? '')"
-        />
-      </SettingField>
-
-      <SettingField data-field="advanced.quietHours.end" label="勿扰时段结束">
-        <TimeDial
-          :model-value="quietEnd"
-          placeholder="07:00"
-          clearable
-          aria-label="勿扰时段结束"
-          @update:model-value="(value) => saveQuiet('end', value ?? '')"
-        />
-      </SettingField>
-    </section>
-
-    <section class="section-card">
-      <h2 class="section-title">试一下</h2>
-      <p class="section-desc">按当前默认方式立刻发一条示例提醒，用来确认设置真的生效。</p>
-
-      <div class="row">
-        <AppButton
-          size="sm"
-          :disabled="testing"
-          data-field="notifications.test"
-          @click="testChannel"
-        >
-          {{ testing ? '发送中…' : '发送测试提醒' }}
-        </AppButton>
-      </div>
+      <QuietRange
+        field="advanced.quietHours"
+        label="勿扰时段"
+        hint="暂停课前提醒和敏感工具确认，清除任一时间即可停用"
+        :value="settingsStore.settings?.advanced.quietHours"
+        @change="saveQuiet"
+      />
     </section>
   </section>
 </template>
 
 <style scoped>
 /* 区组圆角 / 投影统一由 settings.css 提供。 */
-.channel-list {
+.channel-heading {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
 }
-
-/* 选项行：左侧圆点表示单选。**未选中不画框**（4 个选项都描边就是一摞盒子），
- * hover 用分层填充，选中态才浮出强调色描边 + 填充。 */
-.channel-option {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
+.channels {
   width: 100%;
-  padding: var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  text-align: left;
-  transition:
-    background var(--transition-fast),
-    border-color var(--transition-fast);
+  margin-bottom: 10px;
 }
-
-.channel-option:hover {
-  background: var(--fill-1);
+@container preferences (max-width:380px) {
+  .channels {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
 }
-
-.channel-option.active {
-  background: var(--fill-2);
-  border-color: color-mix(in srgb, var(--aurora-blue) 46%, transparent);
-}
-
-.channel-mark {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin-top: 3px;
-  border: 1px solid var(--border-strong);
-  border-radius: 50%;
-  background: transparent;
-  transition:
-    border-color var(--transition-fast),
-    box-shadow var(--transition-fast);
-}
-
-.channel-option.active .channel-mark {
-  border-color: var(--aurora-blue);
-  box-shadow: inset 0 0 0 3px var(--aurora-blue);
-}
-
-.channel-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.channel-text strong {
-  font-size: var(--text-base);
-  font-weight: var(--weight-semibold);
-  color: var(--text-primary);
-}
-
 /* 非流光通道时整块「样式 / 声音」置灰，但仍可读（告诉用户这些项存在） */
 .dormant :is(input, button) {
   opacity: 0.5;
@@ -883,36 +775,6 @@ function describeTest(result: NotificationTestResult): string {
   min-width: 48px;
   text-align: right;
   font-variant-numeric: var(--num-tabular);
-}
-
-.seg-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
-}
-
-/* 分段控件：与「通用 → 外观 → 主题」同一套形状与状态色 */
-.seg-option {
-  min-height: 28px;
-  padding: 0 var(--space-3);
-  border-radius: calc(var(--radius-sm) - 2px);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--text-sm);
-}
-
-.seg-option:hover:not(:disabled) {
-  background: var(--fill-2);
-  color: var(--text-primary);
-}
-
-.seg-option.active {
-  background: var(--bg-overlay);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-hairline);
 }
 
 .duration-row {

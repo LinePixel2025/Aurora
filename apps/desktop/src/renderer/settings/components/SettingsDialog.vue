@@ -208,8 +208,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 .dialog-body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
+  gap: var(--pref-space);
+  padding: var(--pref-pad);
   overflow-y: auto;
   min-height: 0;
 }

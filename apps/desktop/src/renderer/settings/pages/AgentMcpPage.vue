@@ -22,11 +22,6 @@ function onNotify(payload: NotifyPayload): void {
 
 <template>
   <section class="page page-agent-mcp">
-    <header>
-      <h1 class="page-title">MCP 服务器</h1>
-      <p class="page-sub">连接外部 MCP 服务器，把它们的工具接进 Agent。</p>
-    </header>
-
     <AppToast v-if="toast" :tone="toast.tone">{{ toast.text }}</AppToast>
 
     <McpSection @notify="onNotify" />

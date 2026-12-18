@@ -18,8 +18,8 @@ import {
   TTS_LANGUAGE_LABELS,
   type TtsFormat,
 } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceButton from './PreferenceButton.vue'
+import PreferenceRow from './PreferenceRow.vue'
 import SettingsDialog from './SettingsDialog.vue'
 
 export type ProviderCapability = 'llm' | 'tts' | 'stt' | 'imagegen'
@@ -200,7 +200,7 @@ function typeChanged(event: Event): void {
 <template>
   <SettingsDialog
     :title="props.title"
-    subtitle="填写连接信息；带 * 的为必填项。"
+    subtitle="带 * 的项目必填"
     anchor="settings.add-provider"
     :busy="props.busy"
     :width="720"
@@ -225,11 +225,11 @@ function typeChanged(event: Event): void {
 
     <p v-if="shownError !== ''" class="form-error" role="alert">{{ shownError }}</p>
 
-    <SettingField
+    <PreferenceRow
       data-field="settings.add-provider.id"
-      label="Provider ID"
+      label="服务标识"
       required
-      hint="用于凭据路径与列表展示，不能重复"
+      hint="服务标识必须唯一"
     >
       <input
         v-model="form.id"
@@ -239,34 +239,34 @@ function typeChanged(event: Event): void {
         placeholder="例如：deepseek"
         data-field="settings.add-provider.id-input"
       />
-    </SettingField>
+    </PreferenceRow>
 
-    <SettingField
+    <PreferenceRow
       v-if="withType"
       data-field="settings.add-provider.type"
       label="接口类型"
-      hint="决定按哪套协议发请求；保存后仍可在编辑卡里切换"
+      hint="保存后仍可切换协议"
     >
       <select :value="form.type" class="input" @change="typeChanged">
         <option v-for="item in props.typeOptions" :key="item.value" :value="item.value">
           {{ item.label }}
         </option>
       </select>
-    </SettingField>
+    </PreferenceRow>
 
-    <SettingField
+    <PreferenceRow
       data-field="settings.add-provider.baseUrl"
-      label="baseURL"
+      label="接口地址"
       required
       :hint="baseUrlHint()"
     >
       <input v-model="form.baseUrl" class="input" type="text" spellcheck="false" />
-    </SettingField>
+    </PreferenceRow>
 
-    <SettingField
+    <PreferenceRow
       data-field="settings.add-provider.apiKey"
       label="API Key"
-      hint="明文只写入系统安全存储，页面不回显"
+      hint="密钥加密保存在本机，保存后不再显示"
     >
       <input
         v-model="form.apiKey"
@@ -275,19 +275,19 @@ function typeChanged(event: Event): void {
         spellcheck="false"
         placeholder="sk-..."
       />
-    </SettingField>
+    </PreferenceRow>
 
-    <SettingField
+    <PreferenceRow
       data-field="settings.add-provider.model"
       label="模型名"
       required
       :hint="modelHint()"
     >
       <input v-model="form.model" class="input" type="text" spellcheck="false" />
-    </SettingField>
+    </PreferenceRow>
 
     <template v-if="isTts">
-      <SettingField
+      <PreferenceRow
         data-field="settings.add-provider.voice"
         label="音色"
         required
@@ -300,9 +300,9 @@ function typeChanged(event: Event): void {
           spellcheck="false"
           placeholder="alloy"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField
+      <PreferenceRow
         data-field="settings.add-provider.instructions"
         label="语气指令"
         hint="自然语言描述语气情感，仅支持指令控制的模型生效"
@@ -315,17 +315,21 @@ function typeChanged(event: Event): void {
           :maxlength="TTS_INSTRUCTIONS_MAX_CHARS"
           placeholder="例：用温柔平缓的语气朗读"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField data-field="settings.add-provider.language" label="语言" :hint="languageHint()">
+      <PreferenceRow
+        data-field="settings.add-provider.language"
+        label="语言"
+        :hint="languageHint()"
+      >
         <select v-model="form.language" class="input">
           <option v-for="code in TTS_LANGUAGES" :key="code" :value="code">
             {{ TTS_LANGUAGE_LABELS[code] }}
           </option>
         </select>
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField data-field="settings.add-provider.speed" label="语速" :hint="speedHint()">
+      <PreferenceRow data-field="settings.add-provider.speed" label="语速" :hint="speedHint()">
         <input
           v-model.number="form.speed"
           class="input input-num"
@@ -334,19 +338,23 @@ function typeChanged(event: Event): void {
           :max="form.type === 'dashscope-audio' ? 2 : 4"
           step="0.05"
         />
-      </SettingField>
+      </PreferenceRow>
 
-      <SettingField data-field="settings.add-provider.format" label="输出格式" :hint="formatHint()">
+      <PreferenceRow
+        data-field="settings.add-provider.format"
+        label="输出格式"
+        :hint="formatHint()"
+      >
         <select v-model="form.format" class="input">
           <option v-for="format in TTS_FORMATS" :key="format" :value="format">
             {{ format }}
           </option>
         </select>
-      </SettingField>
+      </PreferenceRow>
     </template>
 
     <template v-else-if="isStt">
-      <SettingField
+      <PreferenceRow
         data-field="settings.add-provider.language"
         label="识别语言"
         :hint="languageHint()"
@@ -358,11 +366,11 @@ function typeChanged(event: Event): void {
           spellcheck="false"
           placeholder="zh"
         />
-      </SettingField>
+      </PreferenceRow>
     </template>
 
     <template v-else-if="isImagegen">
-      <SettingField
+      <PreferenceRow
         data-field="settings.add-provider.size"
         label="生成尺寸"
         hint="请求体的 size 参数；auto = 服务端决定"
@@ -372,13 +380,12 @@ function typeChanged(event: Event): void {
             {{ size }}
           </option>
         </select>
-      </SettingField>
+      </PreferenceRow>
     </template>
 
     <template #footer>
-      <span class="tiny muted">保存后会打开编辑卡，可继续配置模型列表与高级参数</span>
       <span class="grow" />
-      <AppButton
+      <PreferenceButton
         size="sm"
         variant="ghost"
         :disabled="props.busy"
@@ -386,8 +393,8 @@ function typeChanged(event: Event): void {
         @click="close"
       >
         取消
-      </AppButton>
-      <AppButton
+      </PreferenceButton>
+      <PreferenceButton
         variant="primary"
         size="sm"
         :disabled="props.busy"
@@ -395,7 +402,7 @@ function typeChanged(event: Event): void {
         @click="submit"
       >
         {{ props.busy ? '保存中…' : '添加' }}
-      </AppButton>
+      </PreferenceButton>
     </template>
   </SettingsDialog>
 </template>

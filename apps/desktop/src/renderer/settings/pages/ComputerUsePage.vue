@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PreferenceHelp from '../components/PreferenceHelp.vue'
+import PreferenceSwitch from '../components/PreferenceSwitch.vue'
 /**
  * Computer Use 设置页（v39，docs/06 §28、docs/08 §1）。
  *
@@ -14,7 +16,7 @@ import {
   resolvePermissionMode,
 } from '@aurora/shared/browser'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from '../components/PreferenceRow.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 
 type ToastTone = 'info' | 'warn' | 'error' | 'ok'
@@ -75,44 +77,38 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
 
 <template>
   <section class="page page-computer-use">
-    <header>
-      <h1 class="page-title">Computer Use</h1>
-      <p class="page-sub">让 Agent 像人一样操作电脑（仅 Windows，需多模态模型）。</p>
-    </header>
-
     <AppToast v-if="toast" :tone="toast.tone">{{ toast.text }}</AppToast>
 
     <section class="group section-card">
       <div class="group-head static">
         <MousePointer2 :size="15" :stroke-width="1.6" aria-hidden="true" />
-        <span class="section-title">总开关与前提</span>
+        <span class="section-title"
+          >总开关与前提<PreferenceHelp
+            label="总开关与前提"
+            text="仅支持 Windows，需使用多模态模型。"
+        /></span>
         <span class="group-summary tiny muted grow">{{ readiness }}</span>
       </div>
       <div class="group-body">
-        <p class="section-desc">
-          Agent 会截取屏幕并合成鼠标、键盘、窗口操作。只有你在对话输入框输入 /computer
-          授权后才会执行。
-        </p>
+        <p class="section-desc">授权后，Agent 可截屏并操作鼠标、键盘和窗口。</p>
 
-        <SettingField
+        <PreferenceRow
           data-field="computer-use.enabled"
           label="启用 Computer Use"
-          hint="默认关闭；开启后仍需在对话输入框输入 /computer 逐会话授权"
+          inline-hint
+          hint="开启后需在每个会话输入 /computer 授权"
         >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="config.enabled"
-              @change="save({ enabled: ($event.target as HTMLInputElement).checked })"
-            />
-            <span>允许 Agent 使用桌面操控能力</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="config.enabled"
+            @change="save({ enabled: ($event.target as HTMLInputElement).checked })"
+          />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="computer-use.backend"
           label="驱动后端"
-          hint="会话开始时生效；切换会结束当前 Computer Use 会话"
+          inline-hint
+          hint="切换将结束当前操作会话"
         >
           <select
             class="input"
@@ -127,7 +123,7 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
             <option value="powershell">PowerShell（默认）</option>
             <option value="cua">Cua Driver SDK（实验）</option>
           </select>
-        </SettingField>
+        </PreferenceRow>
 
         <p v-if="!vision" class="hint warn">
           当前模型未开启图片输入。请到「AI
@@ -144,50 +140,34 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
         <span class="section-title">视觉与实时提示</span>
       </div>
       <div class="group-body">
-        <SettingField
+        <PreferenceRow
           data-field="computer-use.showVirtualCursor"
           label="虚拟光标"
-          hint="Agent 自己的光环与拖尾，不跟你的鼠标；原生指针仍保留"
+          hint="保留系统指针，单独显示 Agent 的移动轨迹"
         >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="config.showVirtualCursor"
-              @change="save({ showVirtualCursor: ($event.target as HTMLInputElement).checked })"
-            />
-            <span>显示虚拟光标</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="config.showVirtualCursor"
+            @change="save({ showVirtualCursor: ($event.target as HTMLInputElement).checked })"
+          />
+        </PreferenceRow>
 
-        <SettingField
-          data-field="computer-use.glow"
-          label="屏幕流光"
-          hint="操作期间屏幕顶端的光谱流光，表示 Agent 正在动手"
-        >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="config.glow"
-              @change="save({ glow: ($event.target as HTMLInputElement).checked })"
-            />
-            <span>显示屏幕流光</span>
-          </label>
-        </SettingField>
+        <PreferenceRow data-field="computer-use.glow" label="屏幕流光" hint="操作时在屏幕顶部显示">
+          <PreferenceSwitch
+            :checked="config.glow"
+            @change="save({ glow: ($event.target as HTMLInputElement).checked })"
+          />
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="computer-use.showHud"
           label="操作过程面板"
-          hint="屏幕顶部显示这一步在干什么与下一步计划；不显示坐标与输入内容"
+          hint="显示当前操作与下一步，隐藏坐标和输入内容"
         >
-          <label class="row tiny">
-            <input
-              type="checkbox"
-              :checked="config.showHud"
-              @change="save({ showHud: ($event.target as HTMLInputElement).checked })"
-            />
-            <span>显示顶部过程面板</span>
-          </label>
-        </SettingField>
+          <PreferenceSwitch
+            :checked="config.showHud"
+            @change="save({ showHud: ($event.target as HTMLInputElement).checked })"
+          />
+        </PreferenceRow>
       </div>
     </section>
 
@@ -196,10 +176,11 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
         <span class="section-title">操作节奏</span>
       </div>
       <div class="group-body">
-        <SettingField
+        <PreferenceRow
           data-field="computer-use.moveDurationMs"
           label="鼠标移动时长"
-          hint="毫秒，0 ～ 1000；0 = 瞬移；点击前光标也按此时长先滑到落点"
+          unit="毫秒"
+          hint="0～1000 毫秒，设为 0 时瞬移"
         >
           <input
             class="input input-num"
@@ -214,12 +195,13 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
               })
             "
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="computer-use.typingDelayMs"
           label="输入间隔"
-          hint="毫秒，0 ～ 200，默认 10；逐字符延迟"
+          unit="毫秒"
+          hint="每个字符间隔 0～200 毫秒"
         >
           <input
             class="input input-num"
@@ -234,12 +216,13 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
               })
             "
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="computer-use.screenshotMaxWidth"
           label="截图最长边"
-          hint="像素，640 ～ 2560，默认 1280；越小越省 token"
+          unit="像素"
+          hint="640～2560 像素，降低分辨率可减少用量"
         >
           <input
             class="input input-num"
@@ -254,7 +237,7 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
               })
             "
           />
-        </SettingField>
+        </PreferenceRow>
       </div>
     </section>
 
@@ -263,10 +246,11 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
         <span class="section-title">安全与限额</span>
       </div>
       <div class="group-body">
-        <SettingField
+        <PreferenceRow
           data-field="computer-use.maxActions"
           label="单会话动作上限"
-          hint="10 ～ 2000，默认 300；超出自动停止"
+          unit="步"
+          hint="10～2000 步，达到上限自动停止"
         >
           <input
             class="input input-num"
@@ -277,12 +261,13 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
             :value="config.maxActions"
             @change="save({ maxActions: numberValue($event, 10, 2000, config.maxActions) })"
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="computer-use.idleStopMinutes"
           label="闲置自动结束"
-          hint="分钟，1 ～ 60，默认 10；无 Computer Use 调用即计时"
+          unit="分钟"
+          hint="连续 1～60 分钟无操作时结束"
         >
           <input
             class="input input-num"
@@ -297,12 +282,13 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
               })
             "
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="computer-use.allowedApps"
           label="允许的应用"
-          hint="可执行文件名，一行一个，如 notepad.exe；留空 = 除禁止项外全部允许"
+          inline-hint
+          hint="每行一个程序名，留空允许所有未被禁止的程序"
         >
           <textarea
             class="input app-list"
@@ -312,11 +298,12 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
             :value="config.allowedApps.join('\n')"
             @change="onAppsChange('allowedApps', $event)"
           />
-        </SettingField>
+        </PreferenceRow>
 
-        <SettingField
+        <PreferenceRow
           data-field="computer-use.deniedApps"
           label="禁止的应用"
+          inline-hint
           hint="一行一个；优先于允许名单，受保护应用始终不可操作"
         >
           <textarea
@@ -327,7 +314,7 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
             :value="config.deniedApps.join('\n')"
             @change="onAppsChange('deniedApps', $event)"
           />
-        </SettingField>
+        </PreferenceRow>
 
         <p class="section-desc">
           终端、任务管理器、UAC / 锁屏与 Aurora

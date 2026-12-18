@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceHelp from './PreferenceHelp.vue'
 /**
  * 「新建子代理」弹窗（v0.8.1，docs/06 §19.6、docs/07 §2.5）。
  *
@@ -24,7 +25,7 @@ import {
   SUBAGENT_ACCESS_LEVELS,
 } from '@aurora/shared/browser'
 import { LoaderCircle, Sparkles, X } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from './PreferenceButton.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -160,7 +161,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           </span>
           <div class="dialog-titles">
             <h2 id="subagent-create-title" class="dialog-title">新建子代理</h2>
-            <p class="dialog-sub">给它一个明确的用途，主代理才知道什么时候派它。</p>
           </div>
           <button
             type="button"
@@ -212,7 +212,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
                   {{ example }}
                 </button>
               </div>
-              <AppButton
+              <PreferenceButton
                 variant="primary"
                 size="sm"
                 :disabled="!canDraft"
@@ -220,7 +220,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
                 @click="runDraft"
               >
                 {{ drafting ? '生成中…' : '生成草稿' }}
-              </AppButton>
+              </PreferenceButton>
             </div>
             <p v-if="draftError !== ''" class="draft-error" role="alert">{{ draftError }}</p>
           </section>
@@ -230,7 +230,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           <div class="fields">
             <label class="field">
               <span class="field-head">
-                <span class="field-label">名称</span>
+                <span class="field-label"
+                  >名称<PreferenceHelp label="名称" text="用于报告、工具卡和侧栏标题。"
+                /></span>
                 <span class="tiny muted">{{ form.name.length }} / 40</span>
               </span>
               <input
@@ -242,12 +244,15 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
                 placeholder="例如：代码审查员"
                 data-field="agent.subagents.create.name"
               />
-              <span class="field-hint">展示名，报告、工具卡徽章与侧栏标题都用它。</span>
             </label>
 
             <label class="field">
               <span class="field-head">
-                <span class="field-label">用途说明</span>
+                <span class="field-label"
+                  >用途说明<PreferenceHelp
+                    label="用途说明"
+                    text="主代理会根据这段描述判断何时分派任务。"
+                /></span>
                 <span class="tiny muted">{{ form.description.length }} / 200</span>
               </span>
               <textarea
@@ -258,7 +263,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
                 placeholder="什么时候派它？写清适用与不适用的场合。"
                 data-field="agent.subagents.create.description"
               />
-              <span class="field-hint">主代理据此判断什么时候派它，写清适用场合最有效。</span>
             </label>
 
             <div class="field">
@@ -286,7 +290,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 
             <label class="field">
               <span class="field-head">
-                <span class="field-label">指令（系统提示词）</span>
+                <span class="field-label"
+                  >指令（系统提示词）<PreferenceHelp
+                    label="指令"
+                    text="Aurora 会自动补充子代理无法查看父对话、无法向用户提问的限制。"
+                /></span>
                 <span class="tiny muted">{{ form.instructions.length }} / 4000</span>
               </span>
               <textarea
@@ -298,9 +306,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
                 placeholder="写清角色、工作方式与报告要求。"
                 data-field="agent.subagents.create.instructions"
               />
-              <span class="field-hint">
-                写清角色、工作方式与报告要求；「看不到父对话、不向用户提问」由 Aurora 统一追加。
-              </span>
             </label>
           </div>
 
@@ -311,9 +316,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
         </div>
 
         <footer class="dialog-foot">
-          <span class="tiny muted">新的子代理默认启用、跟随当前会话模型</span>
           <span class="grow" />
-          <AppButton
+          <PreferenceButton
             size="sm"
             variant="ghost"
             :disabled="props.busy"
@@ -321,8 +325,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             @click="close"
           >
             取消
-          </AppButton>
-          <AppButton
+          </PreferenceButton>
+          <PreferenceButton
             variant="primary"
             size="sm"
             :disabled="!canSubmit"
@@ -330,7 +334,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
             @click="submit"
           >
             {{ props.busy ? '保存中…' : '添加子代理' }}
-          </AppButton>
+          </PreferenceButton>
         </footer>
       </section>
     </div>

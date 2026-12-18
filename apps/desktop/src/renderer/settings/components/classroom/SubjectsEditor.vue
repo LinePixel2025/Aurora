@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import PreferenceHelp from '../PreferenceHelp.vue'
 /**
  * 科目与目标文件夹（docs/05 §3.2）：`modes.classroom.subjects[]` 增删改。
  * 拆分自 `ClassroomSection.vue`；改科目名会同步改写课程表引用（原逻辑原样搬运）。
  */
 import type { ClassroomModeConfig } from '@aurora/shared'
-import AppButton from '../../../shared/components/AppButton.vue'
+import PreferenceButton from '../PreferenceButton.vue'
 import type { ClassroomNotify, ClassroomPatch } from './types.js'
 
 const props = defineProps<{
@@ -102,12 +103,14 @@ async function openSubjectFolder(name: string): Promise<void> {
 
 <template>
   <div class="row">
-    <span class="section-desc grow">
-      目标文件夹相对感知文件夹，也可填绝对路径；关键词用逗号分隔。
-    </span>
-    <AppButton size="sm" data-field="modes.classroom.subjects" @click="addSubject">
+    <span class="grow"
+      >科目设置<PreferenceHelp
+        label="科目设置"
+        text="文件夹可填写绝对路径或相对感知文件夹的路径，关键词用逗号分隔。"
+    /></span>
+    <PreferenceButton size="sm" data-field="modes.classroom.subjects" @click="addSubject">
       添加科目
-    </AppButton>
+    </PreferenceButton>
   </div>
 
   <p
@@ -158,8 +161,12 @@ async function openSubjectFolder(name: string): Promise<void> {
         :value="subject.keywords.join('，')"
         @change="setSubjectKeywords(index, ($event.target as HTMLInputElement).value)"
       />
-      <AppButton size="sm" variant="ghost" @click="openSubjectFolder(subject.name)">打开</AppButton>
-      <AppButton size="sm" variant="danger" @click="removeSubject(index)">删除</AppButton>
+      <PreferenceButton size="sm" variant="ghost" @click="openSubjectFolder(subject.name)"
+        >打开</PreferenceButton
+      >
+      <PreferenceButton size="sm" variant="danger" @click="removeSubject(index)"
+        >删除</PreferenceButton
+      >
     </div>
   </div>
 </template>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PreferenceHelp from '../components/PreferenceHelp.vue'
+import PreferenceSwitch from '../components/PreferenceSwitch.vue'
 /**
  * Agent → 电脑操控页（docs/06 §11、docs/07 §2.5、docs/08 §6）。
  *
@@ -49,9 +51,9 @@ import {
   DEFAULT_TOOLCHAIN_CONFIG,
   resolvePermissionMode,
 } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from '../components/PreferenceRow.vue'
 import SnapshotList from '../../shared/components/SnapshotList.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 
@@ -349,11 +351,6 @@ async function openWorkspace(): Promise<void> {
 <template>
   <!-- page-agent-tools：本页保留原「Agent 设置」工具区组的单卡 + .sub 小节结构（不折叠） -->
   <section class="page page-agent-tools">
-    <header>
-      <h1 class="page-title">电脑操控</h1>
-      <p class="page-sub">执行命令、读写文件、检索路径与打开本地内容。</p>
-    </header>
-
     <!-- 页级唯一 Toast：本页保存回执统一渲染在这里 -->
     <AppToast v-if="toast" :tone="toast.tone">{{ toast.text }}</AppToast>
 
@@ -370,49 +367,29 @@ async function openWorkspace(): Promise<void> {
             直接影响真实系统 + 敏感工具越界确认 + 工作目录不是沙箱，都在这里说清。
           -->
         <p class="section-desc">
-          让模型执行命令、读写文件与打开路径。变更前确认项目根内直接执行、越界弹卡；完全权限不再弹卡；
-          档位在输入框权限钮或「系统」页切换。工作目录<strong>不是沙箱</strong>。
+          在「系统」中设置权限，完全权限下操作无需确认，工作目录<strong>不是沙箱</strong>。
         </p>
 
         <!-- 总开关 -->
         <div class="sub">
-          <h3 class="sub-title">总开关</h3>
-          <!--
-              本段刻意不复述工具数量与名字：区组下方的「当前生效工具」一栏有实时清单，
-              加工具时也不会留下「文案说 5 个、实际注册 8 个」这类偏差。
-            -->
-          <p class="section-desc">
-            关闭后模型<strong>完全看不到</strong>这些工具：系统提示词与工具表里都不再出现，保存后立即生效。
-          </p>
-
-          <SettingField
+          <PreferenceRow
             data-field="agent.tools.enabled"
             label="启用电脑操控"
-            hint="默认开启；关闭后工具完全不注册，模型无从请求"
+            hint="允许模型使用终端、读写文件和打开路径"
           >
-            <label class="row tiny">
-              <input
-                type="checkbox"
-                :checked="tools.enabled"
-                @change="save({ enabled: ($event.target as HTMLInputElement).checked })"
-              />
-              <span>允许模型使用终端、文件与打开路径工具</span>
-            </label>
-          </SettingField>
+            <PreferenceSwitch
+              :checked="tools.enabled"
+              @change="save({ enabled: ($event.target as HTMLInputElement).checked })"
+            />
+          </PreferenceRow>
         </div>
 
         <!-- 工作目录 -->
         <div class="sub">
-          <h3 class="sub-title">工作目录</h3>
-          <p class="section-desc">
-            <strong>命令</strong>不传路径时的缺省工作目录，有当前项目时以项目根优先；
-            文件类工具的相对路径不按它解析。
-          </p>
-
-          <SettingField
+          <PreferenceRow
             data-field="agent.tools.workspaceDir"
             label="默认工作目录"
-            hint="留空 = 用户主目录，有当前项目时以项目根优先；作用于命令缺省 cwd 与检索缺省根"
+            hint="命令优先使用项目目录，未指定时使用用户主目录，文件路径单独解析。"
           >
             <input
               class="input"
@@ -422,41 +399,37 @@ async function openWorkspace(): Promise<void> {
               :value="tools.workspaceDir"
               @change="save({ workspaceDir: ($event.target as HTMLInputElement).value })"
             />
-          </SettingField>
+          </PreferenceRow>
 
           <div class="row wrap">
-            <AppButton size="sm" @click="openWorkspace">打开工作目录</AppButton>
+            <PreferenceButton size="sm" @click="openWorkspace">打开工作目录</PreferenceButton>
             <span v-if="openedWorkspace" class="tiny muted mono">{{ openedWorkspace }}</span>
           </div>
         </div>
 
         <!-- 终端 -->
         <div class="sub">
-          <h3 class="sub-title">终端</h3>
-          <p class="section-desc">
-            执行命令（<code class="mono">run_command</code>）：敏感工具；超时即杀进程。
-          </p>
+          <h3 class="sub-title">
+            终端<PreferenceHelp label="终端" text="命令属于敏感操作，超时后自动终止。" />
+          </h3>
 
           <template v-if="tools.enabled">
-            <SettingField
+            <PreferenceRow
               data-field="agent.tools.terminal.enabled"
               label="启用终端工具"
-              hint="关闭后模型看不到 run_command，其余工具不受影响"
+              hint="关闭后仍可使用其他工具"
             >
-              <label class="row tiny">
-                <input
-                  type="checkbox"
-                  :checked="tools.terminal.enabled"
-                  @change="saveTerminal({ enabled: ($event.target as HTMLInputElement).checked })"
-                />
-                <span>允许模型执行命令（默认开启）</span>
-              </label>
-            </SettingField>
+              <PreferenceSwitch
+                :checked="tools.terminal.enabled"
+                @change="saveTerminal({ enabled: ($event.target as HTMLInputElement).checked })"
+              />
+            </PreferenceRow>
 
-            <SettingField
+            <PreferenceRow
               data-field="agent.tools.terminal.timeoutMs"
               label="命令超时"
-              hint="单位毫秒，1000 ～ 300000，默认 60000；超时强制结束进程并回传已捕获输出"
+              unit="毫秒"
+              hint="1000～300000 毫秒，超时结束进程并返回已有输出"
             >
               <input
                 class="input input-num"
@@ -471,12 +444,13 @@ async function openWorkspace(): Promise<void> {
                   })
                 "
               />
-            </SettingField>
+            </PreferenceRow>
 
-            <SettingField
+            <PreferenceRow
               data-field="agent.tools.terminal.maxOutputChars"
               label="输出上限"
-              hint="单位字符，500 ～ 100000，默认 8000；超出部分截断"
+              unit="字符"
+              hint="500～100000 字符，超出部分截断"
             >
               <input
                 class="input input-num"
@@ -491,7 +465,7 @@ async function openWorkspace(): Promise<void> {
                   })
                 "
               />
-            </SettingField>
+            </PreferenceRow>
           </template>
 
           <p v-else class="tiny muted" data-empty="agent.tools.terminal">
@@ -505,10 +479,7 @@ async function openWorkspace(): Promise<void> {
           -->
         <div class="sub">
           <h3 class="sub-title">免确认命令模式</h3>
-          <p class="section-desc">
-            <code class="mono">run_command</code> 的命令串按 glob
-            <strong>全串</strong>匹配，不区分大小写； 命中即跳过确认卡，未命中的按权限档位判定。
-          </p>
+          <p class="section-desc">按 glob 匹配整条命令，忽略大小写，命中后跳过确认。</p>
           <!--
               `*` 跨命令分隔符的披露（docs/06 §11.7）：模式是纯文本匹配，`*` 编译成 .*，
               所以 `;` / `&&` / `|` 对它没有特殊含义 —— 不写清楚，用户会以为 `git status*`
@@ -545,14 +516,14 @@ async function openWorkspace(): Promise<void> {
                   class="row tiny"
                 >
                   <code class="mono grow">{{ pattern }}</code>
-                  <AppButton
+                  <PreferenceButton
                     size="sm"
                     variant="ghost"
                     :data-action="`agent.tools.terminal.allowPatterns.remove.${index}`"
                     @click="removeAllowPattern(index)"
                   >
                     删除
-                  </AppButton>
+                  </PreferenceButton>
                 </li>
               </ul>
 
@@ -566,7 +537,7 @@ async function openWorkspace(): Promise<void> {
                   @input="allowPatternHint = ''"
                   @keydown.enter="addAllowPattern"
                 />
-                <AppButton size="sm" @click="addAllowPattern">添加</AppButton>
+                <PreferenceButton size="sm" @click="addAllowPattern">添加</PreferenceButton>
               </div>
               <!-- 即时校验只报「非空」；其余非法形态由保存时的 Schema 校验经 Toast 回显 -->
               <p v-if="allowPatternHint" class="tiny muted">{{ allowPatternHint }}</p>
@@ -580,29 +551,30 @@ async function openWorkspace(): Promise<void> {
 
         <!-- 文件 -->
         <div class="sub">
-          <h3 class="sub-title">文件</h3>
-          <p class="section-desc">读取、写入、精确替换与列目录：写入与替换是敏感工具。</p>
+          <h3 class="sub-title">
+            文件<PreferenceHelp
+              label="文件"
+              text="读取、写入、精确替换与列目录：写入与替换是敏感工具。"
+            />
+          </h3>
 
           <template v-if="tools.enabled">
-            <SettingField
+            <PreferenceRow
               data-field="agent.tools.files.enabled"
               label="启用文件工具"
-              hint="关闭后模型看不到这 4 个文件工具，其余工具不受影响"
+              hint="允许读写、替换和列出文件"
             >
-              <label class="row tiny">
-                <input
-                  type="checkbox"
-                  :checked="tools.files.enabled"
-                  @change="saveFiles({ enabled: ($event.target as HTMLInputElement).checked })"
-                />
-                <span>允许模型读写文件与列目录（默认开启）</span>
-              </label>
-            </SettingField>
+              <PreferenceSwitch
+                :checked="tools.files.enabled"
+                @change="saveFiles({ enabled: ($event.target as HTMLInputElement).checked })"
+              />
+            </PreferenceRow>
 
-            <SettingField
+            <PreferenceRow
               data-field="agent.tools.files.maxReadBytes"
               label="单次读取上限"
-              hint="单位字节，1024 ～ 4194304，默认 262144；超出即拒绝并提示分段读取"
+              unit="字节"
+              hint="1024～4194304 字节，超出后需分段读取"
             >
               <input
                 class="input input-num"
@@ -617,7 +589,7 @@ async function openWorkspace(): Promise<void> {
                   })
                 "
               />
-            </SettingField>
+            </PreferenceRow>
           </template>
 
           <p v-else class="tiny muted" data-empty="agent.tools.files">
@@ -634,32 +606,31 @@ async function openWorkspace(): Promise<void> {
             回滚属于「排查 / 补救」动作，主界面右栏只留上下文卡片。
           -->
         <div class="sub">
-          <h3 class="sub-title">文件备份</h3>
-          <p class="section-desc">
-            写文件 / 改文件落盘前，先把磁盘上的<strong>原内容</strong>存一份到本机，改错可回滚；
-            回滚也会先留一份快照，备份只存本机、不上传。
-          </p>
+          <h3 class="sub-title">
+            文件备份<PreferenceHelp
+              label="文件备份"
+              text="写入和回滚前都会保存原文件，备份仅保存在本机。"
+            />
+          </h3>
 
-          <SettingField
+          <PreferenceRow
             data-field="agent.snapshots.enabled"
             label="启用文件备份"
-            hint="默认开启；关闭后写文件不再留底，改动将不可回滚"
+            inline-hint
+            hint="关闭后新改动无法回滚"
           >
-            <label class="row tiny">
-              <input
-                type="checkbox"
-                :checked="snapshots.enabled"
-                @change="setSnapshotsEnabled(($event.target as HTMLInputElement).checked)"
-              />
-              <span>写文件 / 改文件前自动留底（默认开启）</span>
-            </label>
-          </SettingField>
+            <PreferenceSwitch
+              :checked="snapshots.enabled"
+              @change="setSnapshotsEnabled(($event.target as HTMLInputElement).checked)"
+            />
+          </PreferenceRow>
 
           <template v-if="snapshots.enabled">
-            <SettingField
+            <PreferenceRow
               data-field="agent.snapshots.keepPerFile"
               label="每文件保留份数"
-              hint="1 ～ 200，默认 20；每个文件最多留几份，超出删最旧的"
+              unit="份"
+              hint="1～200 份，超出后删除最旧的备份"
             >
               <input
                 class="input input-num"
@@ -674,12 +645,13 @@ async function openWorkspace(): Promise<void> {
                   })
                 "
               />
-            </SettingField>
+            </PreferenceRow>
 
-            <SettingField
+            <PreferenceRow
               data-field="agent.snapshots.maxSnapshotBytes"
               label="单份快照上限"
-              hint="单位字节，1024 ～ 67108864，默认 524288；超过此大小的文件不留底"
+              unit="字节"
+              hint="1024～67108864 字节，超出的文件不备份"
             >
               <input
                 class="input input-num"
@@ -699,12 +671,13 @@ async function openWorkspace(): Promise<void> {
                   })
                 "
               />
-            </SettingField>
+            </PreferenceRow>
 
-            <SettingField
+            <PreferenceRow
               data-field="agent.snapshots.totalBudgetBytes"
               label="备份总容量上限"
-              hint="单位字节，≥ 1048576，默认 209715200；超出总容量上限时从最旧的开始删"
+              unit="字节"
+              hint="至少 1048576 字节，超出后删除最旧的备份"
             >
               <input
                 class="input input-num"
@@ -724,7 +697,7 @@ async function openWorkspace(): Promise<void> {
                   })
                 "
               />
-            </SettingField>
+            </PreferenceRow>
           </template>
 
           <!-- 关闭态的说明：整块替换三个数字字段（照本页既有门控口径，控件不在 DOM） -->
@@ -745,33 +718,27 @@ async function openWorkspace(): Promise<void> {
 
         <!-- 文件检索 -->
         <div class="sub">
-          <h3 class="sub-title">文件检索</h3>
-          <p class="section-desc">
-            按文件名模式或正则内容检索（<code class="mono">grep</code>、<code class="mono"
-              >glob</code
-            >）： 只读工具，但会递归扫描整个搜索目录。
-          </p>
+          <h3 class="sub-title">
+            文件检索<PreferenceHelp label="文件检索" text="按文件名或内容递归检索整个目录。" />
+          </h3>
 
           <template v-if="tools.enabled">
-            <SettingField
+            <PreferenceRow
               data-field="agent.tools.search.enabled"
               label="启用文件检索工具"
-              hint="关闭后模型看不到 grep / glob，其余工具不受影响"
+              hint="按文件名或内容检索"
             >
-              <label class="row tiny">
-                <input
-                  type="checkbox"
-                  :checked="tools.search.enabled"
-                  @change="saveSearch({ enabled: ($event.target as HTMLInputElement).checked })"
-                />
-                <span>允许模型按文件名模式或正则内容检索（默认开启）</span>
-              </label>
-            </SettingField>
+              <PreferenceSwitch
+                :checked="tools.search.enabled"
+                @change="saveSearch({ enabled: ($event.target as HTMLInputElement).checked })"
+              />
+            </PreferenceRow>
 
-            <SettingField
+            <PreferenceRow
               data-field="agent.tools.search.maxResults"
               label="结果条数上限"
-              hint="1 ～ 1000，默认 200；grep 按命中行、glob 按文件计，超出即截断"
+              unit="条"
+              hint="1～1000 条，按匹配行或文件计数，超出截断"
             >
               <input
                 class="input input-num"
@@ -786,7 +753,7 @@ async function openWorkspace(): Promise<void> {
                   })
                 "
               />
-            </SettingField>
+            </PreferenceRow>
           </template>
 
           <p v-else class="tiny muted">关闭总开关后检索工具不会注册：模型看不到 grep / glob。</p>
@@ -794,33 +761,29 @@ async function openWorkspace(): Promise<void> {
 
         <!-- 打开 -->
         <div class="sub">
-          <h3 class="sub-title">打开</h3>
-          <p class="section-desc">
-            模型打开文件、目录或链接（<code class="mono">open_path</code>）：敏感工具。
-          </p>
+          <h3 class="sub-title">
+            打开<PreferenceHelp label="打开" text="打开文件、目录或链接属于敏感操作。" />
+          </h3>
 
           <template v-if="tools.enabled">
-            <SettingField
+            <PreferenceRow
               data-field="agent.tools.open.enabled"
               label="启用打开工具"
-              hint="关闭后模型看不到 open_path，其余工具不受影响"
+              hint="允许打开文件、目录和链接"
             >
-              <label class="row tiny">
-                <input
-                  type="checkbox"
-                  :checked="tools.open.enabled"
-                  @change="saveOpen({ enabled: ($event.target as HTMLInputElement).checked })"
-                />
-                <span>允许模型打开文件、目录或链接（默认开启）</span>
-              </label>
-            </SettingField>
+              <PreferenceSwitch
+                :checked="tools.open.enabled"
+                @change="saveOpen({ enabled: ($event.target as HTMLInputElement).checked })"
+              />
+            </PreferenceRow>
 
-            <SettingField
+            <PreferenceRow
               data-field="agent.tools.open.urlMode"
+              as="div"
               label="网页打开方式"
               hint="只影响模型打开 http(s) 网址；本地文件始终进入右栏"
             >
-              <div class="segmented" role="group" aria-label="网页打开方式">
+              <div class="pref-segments" role="group" aria-label="网页打开方式">
                 <button
                   v-for="option in OPEN_URL_MODES"
                   :key="option.value"
@@ -832,7 +795,7 @@ async function openWorkspace(): Promise<void> {
                   {{ option.label }}
                 </button>
               </div>
-            </SettingField>
+            </PreferenceRow>
           </template>
 
           <p v-else class="tiny muted" data-empty="agent.tools.open">
@@ -889,15 +852,18 @@ async function openWorkspace(): Promise<void> {
             放在本组最后：前面都是具体工具的能力开关，这里是循环本身的刹车与油门。
           -->
         <div class="sub">
-          <h3 class="sub-title">Agent 循环</h3>
-          <p class="section-desc">
-            一次请求里「思考 → 调用工具 → 再思考」的循环，会一直跑到模型给出结论。
-          </p>
+          <h3 class="sub-title">
+            Agent 循环<PreferenceHelp
+              label="Agent 循环"
+              text="模型会反复调用工具，直到得出结论。"
+            />
+          </h3>
 
-          <SettingField
+          <PreferenceRow
             data-field="agent.loop.maxParallelCalls"
             label="同轮并行上限"
-            hint="1 ～ 32，默认 8；一轮里最多同时执行几个只读查询，超出的排队等位"
+            unit="个"
+            hint="同时执行 1～32 个只读查询，其余排队"
           >
             <input
               class="input input-num"
@@ -912,7 +878,7 @@ async function openWorkspace(): Promise<void> {
                 })
               "
             />
-          </SettingField>
+          </PreferenceRow>
         </div>
       </div>
     </section>
@@ -924,7 +890,7 @@ async function openWorkspace(): Promise<void> {
 .sub {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--pref-space);
 }
 
 .sub + .sub {
@@ -940,35 +906,6 @@ async function openWorkspace(): Promise<void> {
 
 .wrap {
   flex-wrap: wrap;
-}
-
-.segmented {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--fill-1);
-}
-
-.segmented button {
-  min-height: 28px;
-  padding: 0 var(--space-3);
-  border-radius: calc(var(--radius-sm) - 2px);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--text-sm);
-}
-
-.segmented button:hover {
-  background: var(--fill-2);
-  color: var(--text-primary);
-}
-
-.segmented button.active {
-  background: var(--bg-overlay);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-hairline);
 }
 
 /* 「免确认命令模式」：列表 + 输入行竖排；容器本身挂 data-field，探针按数量断言（见 capture.ts） */

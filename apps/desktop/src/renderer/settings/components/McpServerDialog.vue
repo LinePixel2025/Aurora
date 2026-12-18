@@ -7,8 +7,8 @@
  */
 import { computed, reactive, ref } from 'vue'
 import { Puzzle, RESOURCE_NAME_PATTERN, RESOURCE_NAME_RULE } from '@aurora/shared/browser'
-import AppButton from '../../shared/components/AppButton.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceButton from './PreferenceButton.vue'
+import PreferenceRow from './PreferenceRow.vue'
 import SettingsDialog from './SettingsDialog.vue'
 
 export interface McpServerAddPayload {
@@ -97,7 +97,7 @@ function close(): void {
     </template>
     <p v-if="shownError !== ''" class="form-error" role="alert">{{ shownError }}</p>
 
-    <SettingField
+    <PreferenceRow
       data-field="settings.add-mcp.name"
       label="名称"
       required
@@ -110,17 +110,17 @@ function close(): void {
         spellcheck="false"
         placeholder="filesystem"
       />
-    </SettingField>
+    </PreferenceRow>
 
-    <SettingField data-field="settings.add-mcp.transport" label="传输方式">
+    <PreferenceRow data-field="settings.add-mcp.transport" label="传输方式">
       <select v-model="form.transport" class="input">
         <option value="stdio">stdio（本地进程）</option>
         <option value="http">streamable-http（远程）</option>
       </select>
-    </SettingField>
+    </PreferenceRow>
 
     <template v-if="form.transport === 'stdio'">
-      <SettingField data-field="settings.add-mcp.command" label="命令" required>
+      <PreferenceRow data-field="settings.add-mcp.command" label="命令" required>
         <input
           v-model="form.command"
           class="input"
@@ -128,12 +128,12 @@ function close(): void {
           spellcheck="false"
           placeholder="npx"
         />
-      </SettingField>
-      <SettingField data-field="settings.add-mcp.args" label="参数" hint="空格分隔">
+      </PreferenceRow>
+      <PreferenceRow data-field="settings.add-mcp.args" label="参数" hint="空格分隔">
         <input v-model="form.args" class="input" type="text" spellcheck="false" />
-      </SettingField>
+      </PreferenceRow>
     </template>
-    <SettingField v-else data-field="settings.add-mcp.url" label="URL" required>
+    <PreferenceRow v-else data-field="settings.add-mcp.url" label="URL" required>
       <input
         v-model="form.url"
         class="input"
@@ -141,17 +141,17 @@ function close(): void {
         spellcheck="false"
         placeholder="https://example.com/mcp"
       />
-    </SettingField>
+    </PreferenceRow>
 
-    <SettingField
+    <PreferenceRow
       data-field="settings.add-mcp.env"
       label="环境变量"
       hint="每行 KEY=VALUE；值会加密存储，不回显"
     >
       <textarea v-model="form.envText" class="input" spellcheck="false" placeholder="TOKEN=xxxx" />
-    </SettingField>
+    </PreferenceRow>
 
-    <SettingField
+    <PreferenceRow
       v-if="form.transport === 'http'"
       data-field="settings.add-mcp.headers"
       label="自定义请求头"
@@ -163,12 +163,12 @@ function close(): void {
         spellcheck="false"
         placeholder="Authorization: Bearer xxx"
       />
-    </SettingField>
+    </PreferenceRow>
 
     <template #footer>
       <span class="tiny muted">服务器以你填写的 argv 数组启动，不经过 shell</span>
       <span class="grow" />
-      <AppButton
+      <PreferenceButton
         size="sm"
         variant="ghost"
         :disabled="props.busy"
@@ -176,8 +176,8 @@ function close(): void {
         @click="close"
       >
         取消
-      </AppButton>
-      <AppButton
+      </PreferenceButton>
+      <PreferenceButton
         variant="primary"
         size="sm"
         :disabled="props.busy"
@@ -185,7 +185,7 @@ function close(): void {
         @click="submit"
       >
         {{ props.busy ? '保存中…' : '添加' }}
-      </AppButton>
+      </PreferenceButton>
     </template>
   </SettingsDialog>
 </template>

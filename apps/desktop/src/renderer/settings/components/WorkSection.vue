@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PreferenceHelp from './PreferenceHelp.vue'
 /**
  * Work 模式设置区（docs/05 §4、docs/08 §1，BetaV2 新增）：办公工作目录。
  *
@@ -11,7 +12,7 @@
  */
 import { ref } from 'vue'
 import AppToast from '../../shared/components/AppToast.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceRow from './PreferenceRow.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 
 const settingsStore = useSettingsStore()
@@ -41,20 +42,22 @@ async function setWorkspaceDir(value: string): Promise<void> {
 <template>
   <section class="work anim-rise">
     <header>
-      <h2 class="section-title">Work 工作目录</h2>
-      <p class="section-desc">
-        办公产出（文档 / 表格 / 演示文稿）默认保存在这里，命令类工具的相对路径也按它解析。
-      </p>
+      <h2 class="section-title">
+        Work 工作目录<PreferenceHelp
+          label="Work 工作目录"
+          text="办公文件默认保存在这里，命令中的相对路径也以此为准。"
+        />
+      </h2>
     </header>
 
     <AppToast v-if="error" tone="error">{{ error }}</AppToast>
     <AppToast v-else-if="message" tone="ok">{{ message }}</AppToast>
 
     <section class="section-card">
-      <SettingField
+      <PreferenceRow
         data-field="modes.work.workspaceDir"
         label="工作目录"
-        hint="绝对路径；留空 = 未配置（AI 引导时会再次收集）"
+        hint="填写绝对路径，目录不存在时会在下次启用工作模式时创建。"
       >
         <input
           class="input"
@@ -64,9 +67,7 @@ async function setWorkspaceDir(value: string): Promise<void> {
           :value="workspaceDir()"
           @change="setWorkspaceDir(($event.target as HTMLInputElement).value)"
         />
-      </SettingField>
-
-      <p class="tiny muted">目录不存在时，下次激活 Work 模式会自动创建。</p>
+      </PreferenceRow>
     </section>
   </section>
 </template>

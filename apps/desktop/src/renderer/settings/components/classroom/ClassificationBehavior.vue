@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PreferenceHelp from '../PreferenceHelp.vue'
+import PreferenceSwitch from '../PreferenceSwitch.vue'
 /**
  * 分类行为 + 分类流水（docs/05 §3.2/§3.3）。
  * 拆分自 `ClassroomSection.vue`；门控（step-06 B）：
@@ -8,7 +10,7 @@
 import { computed, ref } from 'vue'
 import type { ClassroomModeConfig } from '@aurora/shared'
 import ClassificationLedger from '../../../shared/components/ClassificationLedger.vue'
-import SettingField from '../../../shared/components/SettingField.vue'
+import PreferenceRow from '../PreferenceRow.vue'
 import type { ClassroomNotify, ClassroomPatch } from './types.js'
 
 const props = defineProps<{
@@ -53,23 +55,22 @@ async function setFallbackFolder(value: string): Promise<void> {
 </script>
 
 <template>
-  <SettingField
+  <PreferenceRow
     data-field="modes.classroom.classification.autoMove"
     label="自动移动文件"
     hint="关闭后只记录流水、不移动文件"
   >
     <label class="row tiny">
-      <input
-        type="checkbox"
+      <PreferenceSwitch
         :checked="classroom.classification.autoMove"
         @change="patchClassification({ autoMove: ($event.target as HTMLInputElement).checked })"
       />
       <span>判定成功后自动归类</span>
     </label>
-  </SettingField>
+  </PreferenceRow>
 
   <template v-if="classroom.subjects.length > 0">
-    <SettingField
+    <PreferenceRow
       data-field="modes.classroom.classification.confidenceThreshold"
       label="置信阈值"
       hint="低于该置信度的判定不猜，直接进兜底文件夹（0 ～ 1）"
@@ -85,14 +86,14 @@ async function setFallbackFolder(value: string): Promise<void> {
         @change="commitThreshold"
       />
       <span class="badge">{{ threshold.toFixed(2) }}</span>
-    </SettingField>
+    </PreferenceRow>
   </template>
   <p v-else class="section-desc" data-empty="modes.classroom.classification.confidenceThreshold">
     先添加科目：没有科目可判定时，置信阈值不产生作用。
   </p>
 
   <template v-if="classroom.classification.autoMove">
-    <SettingField
+    <PreferenceRow
       data-field="modes.classroom.classification.fallbackFolder"
       label="兜底文件夹"
       hint="未判定出科目时的去处，相对感知文件夹或绝对路径"
@@ -105,14 +106,16 @@ async function setFallbackFolder(value: string): Promise<void> {
         :value="classroom.classification.fallbackFolder"
         @change="setFallbackFolder(($event.target as HTMLInputElement).value)"
       />
-    </SettingField>
+    </PreferenceRow>
   </template>
   <p v-else class="section-desc" data-empty="modes.classroom.classification.fallbackFolder">
     已关闭自动移动：文件原地保留，不需要兜底文件夹。
   </p>
 
   <div class="divider" />
-  <p class="section-desc">最近 50 条记录；可直接改到其他科目，修正会沉淀为分类规则。</p>
+  <span
+    >最近分类<PreferenceHelp label="最近分类" text="显示最近 50 条，手动更改科目后会记为分类规则。"
+  /></span>
   <ClassificationLedger :limit="50" start-open />
 </template>
 

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PreferenceHelp from './PreferenceHelp.vue'
+import PreferenceSwitch from './PreferenceSwitch.vue'
 /**
  * 技能区组（docs/06 §11、docs/08 §6）。
  *
@@ -12,8 +14,8 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import type { SkillSummary, SkillsStatus } from '@aurora/shared'
-import AppButton from '../../shared/components/AppButton.vue'
-import SettingField from '../../shared/components/SettingField.vue'
+import PreferenceButton from './PreferenceButton.vue'
+import PreferenceRow from './PreferenceRow.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 
 type NotifyPayload = { tone: 'info' | 'warn' | 'error' | 'ok'; text: string }
@@ -129,20 +131,18 @@ onMounted(() => {
   <!-- data-group：capture 探针的组锚点（按页面分页后仍保留，避免选择器改名） -->
   <section class="group section-card" data-group="skills">
     <div class="group-head static">
-      <span class="section-title">技能（Skill）</span>
+      <span class="section-title"
+        >技能（Skill）<PreferenceHelp
+          label="技能（Skill）"
+          text="模型会按描述匹配技能，也可以输入 /技能名 或 @技能名 调用。"
+      /></span>
       <span class="group-summary tiny muted grow">
         {{ skills.length === 0 ? '未发现' : `已启用 ${enabledCount} / 共 ${skills.length}` }}
       </span>
     </div>
 
     <div class="group-body">
-      <p class="section-desc">
-        以 <code class="mono">SKILL.md</code> 描述的能力包，存于内置
-        <code class="mono">skills/</code> 与用户技能目录；模型按描述自动匹配，也可
-        <code class="mono">/技能名</code> 或 <code class="mono">@技能名</code> 显式调用。
-      </p>
-
-      <SettingField
+      <PreferenceRow
         data-field="skills.userDir"
         label="用户技能目录"
         :hint="
@@ -159,15 +159,17 @@ onMounted(() => {
             spellcheck="false"
             placeholder="留空使用默认目录"
           />
-          <AppButton size="sm" @click="saveUserDir">保存</AppButton>
+          <PreferenceButton size="sm" @click="saveUserDir">保存</PreferenceButton>
         </div>
-      </SettingField>
+      </PreferenceRow>
 
       <div class="row">
-        <AppButton size="sm" :disabled="rescanning" @click="rescan">
+        <PreferenceButton size="sm" :disabled="rescanning" @click="rescan">
           {{ rescanning ? '扫描中…' : '重新扫描' }}
-        </AppButton>
-        <AppButton size="sm" variant="ghost" @click="openDir">打开用户技能目录</AppButton>
+        </PreferenceButton>
+        <PreferenceButton size="sm" variant="ghost" @click="openDir"
+          >打开用户技能目录</PreferenceButton
+        >
         <span v-if="status?.scannedAt" class="tiny muted scan-at">
           上次扫描：{{ new Date(status.scannedAt).toLocaleString() }}
         </span>
@@ -213,7 +215,7 @@ onMounted(() => {
               <td class="tiny muted">{{ skill.hasScripts ? 'scripts/' : '—' }}</td>
               <td>
                 <label class="row tiny enable-cell" :data-field="`skills.disabled.${skill.name}`">
-                  <input type="checkbox" :checked="skill.enabled" @change="toggle(skill)" />
+                  <PreferenceSwitch :checked="skill.enabled" @change="toggle(skill)" />
                   {{ skill.enabled ? '已启用' : '已停用' }}
                 </label>
               </td>

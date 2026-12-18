@@ -7393,7 +7393,7 @@ export const SETTINGS_AWARENESS_USAGE_CHECK = `(() => {
 /**
  * 「提醒」设置页（v37，docs/07 §4、docs/08 §6.1）。
  *
- * 只量矩形与状态：四个选项都在、默认选中「系统通知」、每行都带一句说明、
+ * 只量矩形与状态：四个选项都在、默认选中「系统通知」、当前项说明可见、
  * 「发送测试提醒」按钮点击区足够大。判据只写一份（pass 取 conditions 的乘积）。
  */
 export const SETTINGS_NOTIFICATIONS_CHECK = `(async () => {
@@ -7407,28 +7407,30 @@ export const SETTINGS_NOTIFICATIONS_CHECK = `(async () => {
     const optionInfo = options.map((element) => {
       if (element === null) return null
       const rect = element.getBoundingClientRect()
-      // 说明文字用 .tiny 子元素量：整行 textContent 会把标题也算进去（长度判据就没意义了）
-      const hint = element.querySelector('.tiny')
+      const hint = element.getAttribute('title')
       return {
         active: element.classList.contains('active'),
         width: Math.round(rect.width),
         height: Math.round(rect.height),
-        description: hint === null ? 0 : (hint.textContent || '').trim().length,
+        description: (hint || '').trim().length,
+        fits: element.scrollWidth <= element.clientWidth + 1,
       }
     })
     const testButton = document.querySelector('[data-field="notifications.test"]')
     const testRect = testButton === null ? null : testButton.getBoundingClientRect()
     const groupRect = group === null ? null : group.getBoundingClientRect()
+    const summary = document.querySelector('[data-field="notifications.channel-description"]')
     const activeCount = optionInfo.filter((item) => item !== null && item.active).length
     const conditions = {
       headingIsReminders: heading !== null && (heading.textContent || '').trim() === '提醒',
-      groupPresent: group !== null && group.getAttribute('role') === 'radiogroup',
+      groupPresent: group !== null && group.getAttribute('role') === 'group',
       allFourOptions: optionInfo.every((item) => item !== null),
       defaultIsSystem: options[0] !== null && options[0].classList.contains('active'),
       singleSelection: activeCount === 1,
-      // 每行都要有说明文字（只剩标题的选择项等于没有任何解释）
+      summaryVisible: summary !== null && summary.getBoundingClientRect().height > 0 &&
+        summary.textContent.trim() === options[0]?.getAttribute('title'),
       optionsReadable: optionInfo.every(
-        (item) => item !== null && item.width > 200 && item.height >= 44 && item.description >= 8,
+        (item) => item !== null && item.width >= 72 && item.fits && item.height >= 30 && item.description >= 8,
       ),
       optionsInsideGroup:
         groupRect !== null &&
@@ -14041,7 +14043,7 @@ export const WINDOW_DRAG_SCRIPT = `(() => {
 /**
  * 统一缩放探针（2026-11-14，docs/07 §1 / §5.3，settings-zoom / settings-zoom-reset 共用）：
  * 渲染层只断言「自洽」—— 徽标显隐与百分比文本跟 WindowState.zoomFactor 一致、
- * 标题栏品牌结构在（.aurora-mark + Line Production，侧栏旧 .brand 已移除）、
+ * 标题栏品牌结构在（.aurora-mark + 当前页标题与搜索框，侧栏旧 .brand 已移除）、
  * 顶缘全宽拖动区 ≥32px。期望倍率 / 三窗统一 / 提示条宽 ×z / 几何在工作区内
  * 由同一条记录的 mainAct 在主进程侧断言（渲染层读不到别的窗口的 zoomFactor）。
  */
@@ -14062,7 +14064,9 @@ export const SETTINGS_ZOOM_CHECK = `(async () => {
     const brandOk =
       brand !== null &&
       brand.querySelector('.aurora-mark') !== null &&
-      (brand.textContent || '').includes('Line Production') &&
+      (brand.textContent || '').includes('Aurora') &&
+      (document.querySelector('.titlebar-drag .page-title')?.getBoundingClientRect().width ?? 0) > 0 &&
+      (document.querySelector('.sidebar input[type="search"]')?.getBoundingClientRect().width ?? 0) > 0 &&
       document.querySelector('.sidebar .brand') === null
     const drag = document.querySelector('.titlebar-drag')
     const dragRect = drag ? drag.getBoundingClientRect() : null
@@ -15369,9 +15373,19 @@ export const SETTINGS_STT_CARD_CHECK = `(async () => {
     }
     const pick = (suffix) =>
       Array.from(document.querySelectorAll('[data-field="settings.add-provider.' + suffix + '"]')).filter(visible)[0]
-    const hintOf = (root) => {
-      const hint = root === undefined ? null : root.querySelector('.hint')
-      return hint === null ? '' : (hint.textContent || '').trim()
+    const hintOf = async (root) => {
+      const icon = root?.querySelector('.pref-help')
+      if (!icon || !visible(icon)) return ''
+      icon.dispatchEvent(new MouseEvent('mouseenter'))
+      await wait(40)
+      const tip = document.getElementById(icon.getAttribute('aria-describedby'))
+      if (!tip || !visible(tip)) return ''
+      const rect = tip.getBoundingClientRect()
+      const text = tip.textContent.trim()
+      icon.dispatchEvent(new MouseEvent('mouseleave'))
+      await wait(160)
+      return !visible(tip) && rect.left >= 0 && rect.right <= innerWidth &&
+        rect.top >= 0 && rect.bottom <= innerHeight ? text : ''
     }
 
     const fields = ['type', 'baseUrl', 'apiKey', 'model', 'language']
@@ -15389,18 +15403,18 @@ export const SETTINGS_STT_CARD_CHECK = `(async () => {
         ? []
         : Array.from(select.options).map((item) => item.value + '|' + (item.textContent || '').trim())
 
-    const hintBefore = hintOf(pick('baseUrl'))
+    const hintBefore = await hintOf(pick('baseUrl'))
     let hintAfter = ''
     let hintRestored = ''
     if (select !== null) {
       select.value = 'dashscope-native'
       select.dispatchEvent(new Event('change', { bubbles: true }))
       await wait(300)
-      hintAfter = hintOf(pick('baseUrl'))
+      hintAfter = await hintOf(pick('baseUrl'))
       select.value = 'openai-compat'
       select.dispatchEvent(new Event('change', { bubbles: true }))
       await wait(300)
-      hintRestored = hintOf(pick('baseUrl'))
+      hintRestored = await hintOf(pick('baseUrl'))
     }
 
     let closed = false
@@ -15423,6 +15437,7 @@ export const SETTINGS_STT_CARD_CHECK = `(async () => {
           (item) => item.indexOf('dashscope-native') !== -1 && item.indexOf('阿里云') !== -1,
         ) &&
         options.some((item) => item.indexOf('openai-compat') !== -1) &&
+        hintBefore !== '' &&
         hintAfter !== '' &&
         hintAfter !== hintBefore &&
         hintAfter.indexOf('阿里云') !== -1 &&
@@ -18308,7 +18323,68 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
     act: SETTINGS_ABOUT_LOWER_ACT,
     check: SETTINGS_ABOUT_LOWER_CHECK,
   })
-  // 设置页"安全区"横向溢出巡检（docs/07 §5.4）：一次点击走完 7 个页面，
+  plan.push({
+    name: 'settings',
+    file: 'settings-help.png',
+    query: { page: 'agent-browser' },
+    act: `(async () => {
+      const icon = document.querySelector('[data-field="agent.browser.maxSessions"] .pref-help')
+      if (!icon) return
+      icon.focus()
+      await new Promise(resolve => setTimeout(resolve, 60))
+      const tip = document.getElementById(icon.getAttribute('aria-describedby'))
+      if (!tip?.matches(':popover-open')) return
+      icon.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      if (tip.matches(':popover-open')) return
+      icon.blur()
+      icon.dispatchEvent(new MouseEvent('mouseenter'))
+    })()`,
+    check: `(() => {
+      const icon = document.querySelector('[data-field="agent.browser.maxSessions"] .pref-help')
+      const tip = icon && document.getElementById(icon.getAttribute('aria-describedby'))
+      const box = tip?.getBoundingClientRect()
+      const pass = !!box && box.width > 0 && box.height > 0 &&
+        box.left >= icon.getBoundingClientRect().right && box.top >= 0 && box.bottom <= innerHeight &&
+        box.left >= 0 && box.right <= innerWidth && tip.textContent.includes('会话')
+      return { pass }
+    })()`,
+  })
+  plan.push({
+    name: 'settings',
+    file: 'settings-scroll-fade.png',
+    query: { page: 'general' },
+    act: `(async () => {
+      const wait = () => new Promise(resolve => setTimeout(resolve, 250))
+      const main = document.querySelector('main.content')
+      const search = document.querySelector('.search-box input')
+      main.scrollTop = 160
+      await wait()
+      search.value = '代理 日志'
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+      await wait()
+      const matches = document.querySelectorAll('nav .nav-item')
+      if (matches.length !== 1 || matches[0].textContent.trim() !== '系统') return
+      matches[0].click()
+      await wait()
+      if (main.scrollTop !== 0 || search.value || document.querySelector('.content-fade.visible')) return
+      document.querySelector('nav .nav-item').click()
+      await wait()
+      main.scrollTop = 232
+      await wait()
+    })()`,
+    check: `(() => {
+      const fade = document.querySelector('.content-fade')
+      const style = getComputedStyle(fade)
+      const main = document.querySelector('main.content')
+      const bounds = fade.getBoundingClientRect()
+      const pass = main.scrollTop > 200 && document.querySelector('.page-title').textContent === '通用' &&
+        Math.abs(bounds.top - main.getBoundingClientRect().top) < 1 && bounds.height >= 24 &&
+        style.pointerEvents === 'none' && Number(style.opacity) > 0.9 &&
+        style.maskImage.includes('gradient') && style.backdropFilter.includes('blur')
+      return { pass, scrollTop: main.scrollTop, height: bounds.height }
+    })()`,
+  })
+  // 设置页"安全区"横向溢出巡检（docs/07 §5.4）：一次点击走完所有页面，
   // 断言内容区里没有元素探出左右边界。排在所有会改配置的设置页场景**之后**：
   // 它只量几何，读哪一版配置都一样，放最后不用担心影响别人。
   plan.push({

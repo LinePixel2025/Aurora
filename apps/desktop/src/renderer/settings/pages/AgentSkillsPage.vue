@@ -22,11 +22,6 @@ function onNotify(payload: NotifyPayload): void {
 
 <template>
   <section class="page page-agent-skills">
-    <header>
-      <h1 class="page-title">技能</h1>
-      <p class="page-sub">以 SKILL.md 描述的能力包，按描述匹配或显式调用。</p>
-    </header>
-
     <AppToast v-if="toast" :tone="toast.tone">{{ toast.text }}</AppToast>
 
     <SkillsSection @notify="onNotify" />

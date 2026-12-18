@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 文件自感知运行记录列表：设置页摘要与“查看更多”弹窗共用同一份渲染。 */
 import type { FileAwarenessRecord } from '@aurora/shared'
-import AppButton from '../../shared/components/AppButton.vue'
+import PreferenceButton from './PreferenceButton.vue'
 
 defineProps<{
   records: FileAwarenessRecord[]
@@ -28,14 +28,14 @@ function formatTime(value: string): string {
       <p v-if="record.summary" class="tiny">{{ record.summary }}</p>
       <p v-if="record.error" class="warn tiny">{{ record.error }}</p>
     </div>
-    <AppButton
+    <PreferenceButton
       v-if="record.ext === 'docx' || record.ext === 'pptx'"
       size="sm"
       variant="ghost"
       @click="emit('analyze', record)"
     >
       分析
-    </AppButton>
+    </PreferenceButton>
   </div>
 </template>
 
