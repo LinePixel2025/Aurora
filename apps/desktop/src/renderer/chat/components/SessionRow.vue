@@ -220,7 +220,7 @@ function onPrimaryClick(): void {
 }
 
 .nav-item.active {
-  background: var(--fill-2);
+  background: transparent;
   color: var(--text-primary);
 }
 

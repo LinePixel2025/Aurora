@@ -416,13 +416,13 @@ const noSessionsAtAll = computed(
     <div class="new-session">
       <!-- capture 探针锚点（契约）：data-action="chat.new-session"；固定创建 Agent 会话 -->
       <AppButton
-        variant="primary"
+        variant="ghost"
         size="sm"
         block
         data-action="chat.new-session"
         @click="emit('newSession')"
       >
-        <SquarePen class="icon" :size="13" :stroke-width="1.8" aria-hidden="true" />
+        <SquarePen class="icon" :size="15" :stroke-width="1.8" aria-hidden="true" />
         新对话
       </AppButton>
     </div>
@@ -1026,6 +1026,15 @@ const noSessionsAtAll = computed(
 }
 
 /* 按钮里的图标：lucide 自带 width/height 属性，这里只保证不被 flex 压缩 */
+.new-session :deep(.aurora-button) {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+  font-size: var(--text-base);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+}
+
 .new-session :deep(svg.icon) {
   flex: none;
 }
@@ -1134,11 +1143,11 @@ const noSessionsAtAll = computed(
   left: 0;
   top: 50%;
   transform: translateY(-50%);
-  width: 3px;
-  height: 13px;
+  width: 2px;
+  height: 10px;
   border-radius: var(--radius-pill);
   background: var(--aurora-blue);
-  opacity: 0.85;
+  opacity: 0.55;
 }
 
 /* ── 项目分组：可折叠的标题行 + 会话列表 ── */

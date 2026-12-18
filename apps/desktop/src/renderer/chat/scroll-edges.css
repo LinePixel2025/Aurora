@@ -1,0 +1,146 @@
+/* Keep both sticky overlays out of the measured scroll extent, including flex gaps. */
+@supports (animation-timeline: scroll()) {
+  :is(
+    .attachments,
+    .plan-selector,
+    .fp-crumbs,
+    .thread,
+    .nav-scroll,
+    .ctx-inner,
+    .job-list,
+    .lesson-list,
+    .tool-shortcuts,
+    .fp-list,
+    .fp-recent,
+    .preview-body,
+    .auto-page,
+    .modal-body,
+    .page-body,
+    .subagent-panel .panel-body,
+    .transfer-list,
+    .transfer-page,
+    .detail,
+    .ledger .list,
+    .trace-scroll,
+    .slash-list,
+    .composer-flyout:not(.slash)
+  ) {
+    --edge-gap: 0px;
+    --edge-size: 16px;
+    --edge-top: 0px;
+    --edge-bottom: var(--edge-top);
+
+    /* Sticky offsets start inside the scroll container's padding. */
+    &:is(.composer-flyout, .slash-list, .trace-scroll) {
+      --edge-top: var(--space-1);
+    }
+    &:is(.transfer-list, .page-body, .preview-body) {
+      --edge-top: var(--space-2);
+    }
+    &:is(.thread, .ctx-inner, .ctx-card) {
+      --edge-top: var(--space-3);
+    }
+    &:is(.auto-page, .modal-body, .tool-shortcuts, .transfer-page, .detail) {
+      --edge-top: var(--space-4);
+    }
+    &:is(.page-body, .preview-body) {
+      --edge-bottom: var(--space-4);
+    }
+    &.job-list {
+      --edge-bottom: var(--space-3);
+    }
+    &.trace-scroll {
+      --edge-bottom: var(--space-2);
+    }
+    @media (max-width: 1120px) {
+      &.detail::before,
+      &.detail::after {
+        display: none;
+      }
+    }
+
+    &:is(.nav-scroll, .lesson-list, .fp-list, .fp-recent) {
+      --edge-gap: 2px;
+    }
+    &:is(.thread, .job-list, .page-body, .ledger .list) {
+      --edge-gap: var(--space-2);
+    }
+    &:is(.auto-page, .modal-body, .ctx-inner, .transfer-page) {
+      --edge-gap: var(--space-3);
+    }
+    &.thread {
+      --edge-size: 24px;
+    }
+
+    &.attachments {
+      --edge-gap: var(--space-2);
+    }
+    &.plan-selector {
+      --edge-gap: 6px;
+    }
+    &.fp-crumbs {
+      --edge-gap: 2px;
+    }
+
+    &::before,
+    &::after {
+      content: '';
+      display: block;
+      position: sticky;
+      z-index: 2;
+      flex: none;
+      height: var(--edge-size);
+      pointer-events: none;
+      background: color-mix(in srgb, var(--bg-base) 54%, transparent);
+      backdrop-filter: blur(4px);
+      opacity: 0;
+      animation: reveal-scroll-edge linear both;
+      animation-timeline: scroll(nearest block);
+    }
+    &::before {
+      top: 0;
+      transform: translateY(calc(-1 * var(--edge-top)));
+      margin-bottom: calc(-1 * (var(--edge-size) + var(--edge-gap)));
+      mask-image: linear-gradient(black, transparent);
+      animation-range: 0px 16px;
+    }
+    &::after {
+      bottom: 0;
+      transform: translateY(var(--edge-bottom));
+      margin-top: calc(-1 * (var(--edge-size) + var(--edge-gap)));
+      mask-image: linear-gradient(transparent, black);
+      animation-direction: reverse;
+      animation-range: calc(100% - 16px) 100%;
+    }
+    &:is(.attachments, .plan-selector, .fp-crumbs) {
+      &::before,
+      &::after {
+        align-self: stretch;
+        width: var(--edge-size);
+        height: auto;
+        margin-block: 0;
+        inset-block: auto;
+        animation-timeline: scroll(nearest inline);
+      }
+      &::before {
+        left: 0;
+        margin-right: calc(-1 * (var(--edge-size) + var(--edge-gap)));
+        mask-image: linear-gradient(to right, black, transparent);
+      }
+      &::after {
+        right: 0;
+        margin-left: calc(-1 * (var(--edge-size) + var(--edge-gap)));
+        mask-image: linear-gradient(to left, black, transparent);
+      }
+    }
+  }
+}
+
+@keyframes reveal-scroll-edge {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

@@ -2506,7 +2506,7 @@ const placeholder = computed(() =>
     ? '正在回复中，可继续输入…'
     : planState.value.active
       ? '描述要规划的任务…'
-      : '输入消息…',
+      : '描述任务，或输入 / 查看命令',
 )
 
 /** 输入框悬浮提示：占位串里放不下的那部分能力说明（键位说明现在只在这里） */
@@ -2877,6 +2877,7 @@ async function markGuideDone(): Promise<void> {
                 @change="setPermission"
                 @update:open="openFlyout = $event ? 'permission' : null"
               />
+              <span class="grow" />
               <!-- 模型 / 思考等级（2026-09 移入 composer 工具行）：data-field 锚点不变，2026-10-18 起自绘浮层 -->
               <ModelPickerSelect
                 class="composer-picker"
@@ -2899,7 +2900,15 @@ async function markGuideDone(): Promise<void> {
                 @update:model-value="setEffort"
                 @update:open="openFlyout = $event ? 'effort' : null"
               />
-              <span class="grow" />
+              <ComposerContextBar
+                :latest="usage.latest"
+                :totals="usage.totals"
+                :context-window="currentContextWindow"
+                :open="openFlyout === 'context'"
+                :model="effectiveModelLabel"
+                :streaming="streaming"
+                @update:open="openFlyout = $event ? 'context' : null"
+              />
               <!--
                 麦克风（STT）：门控口径同 TTS——未配置可用的 provider 时**不渲染**（不是 disabled）。
                 录音态套 `.pulse-ring` 扩散环（theme.css 动效基线）。与发送键同侧，
@@ -2956,17 +2965,6 @@ async function markGuideDone(): Promise<void> {
                 </AppButton>
               </span>
             </div>
-
-            <!-- 输入框最底部：上下文详解（占用比例 + token 用量，点开看明细） -->
-            <ComposerContextBar
-              :latest="usage.latest"
-              :totals="usage.totals"
-              :context-window="currentContextWindow"
-              :open="openFlyout === 'context'"
-              :model="effectiveModelLabel"
-              :streaming="streaming"
-              @update:open="openFlyout = $event ? 'context' : null"
-            />
           </div>
         </div>
 
@@ -3491,7 +3489,7 @@ body.col-resizing .nav {
   /* 右侧不留内边距：窗口按钮固定贴在窗口右缘（Windows 习惯），由 `.head--corner` 让位 */
   padding: var(--space-2) 0 var(--space-2) var(--space-4);
   min-height: var(--head-h, 48px);
-  border-bottom: 1px solid var(--border-subtle);
+  border-bottom: none;
 }
 
 /*
@@ -3635,6 +3633,21 @@ body.col-resizing .nav {
 
 /* 内容列居中（2026-09 重构）：消息与提示不铺满整宽，对齐主流 Agent Desktop 的阅读动线。
    .messages 的 min-height: 100% 不受影响——高度仍由 .thread 决定，只是宽度收进列宽。 */
+.thread :deep(.message:is(.r-user, .r-assistant) > .avatar) {
+  display: none;
+}
+.thread :deep(.message.r-assistant > .bubble) {
+  max-width: 100%;
+}
+.thread :deep(.message.r-user:not(.error) > .bubble) {
+  background: var(--fill-2);
+  padding: 10px 15px;
+  border-radius: 18px;
+}
+.thread :deep(.messages) {
+  gap: 22px;
+}
+
 .thread > * {
   width: 100%;
   max-width: 860px;
@@ -3693,7 +3706,6 @@ body.col-resizing .nav {
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-4) var(--space-4);
-  border-top: 1px solid var(--glass-border-soft);
 }
 
 /* 输入卡与消息列同轴心：同一根 860px 中轴线上下贯通 */
@@ -3720,9 +3732,10 @@ body.col-resizing .nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: var(--space-2) var(--space-3) var(--space-1);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--glass-border-soft);
+  padding: 6px 9px 9px;
+  border-radius: 20px;
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 5%);
   background-color: var(--glass-input);
   transition:
     border-color var(--transition-base),
@@ -3731,8 +3744,8 @@ body.col-resizing .nav {
 
 /* 聚焦时以语义令牌提供紧凑的 1px 边界。 */
 .composer-box:focus-within {
-  border-color: var(--aurora-blue);
-  box-shadow: 0 0 0 1px var(--accent-ring);
+  border-color: color-mix(in srgb, var(--text-primary) 38%, transparent);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 8%);
 }
 
 /**
@@ -3753,7 +3766,7 @@ body.col-resizing .nav {
   height: auto;
   min-height: calc(var(--text-base) * var(--leading-normal) + 2 * var(--space-2));
   max-height: 200px;
-  padding: var(--space-2) 0;
+  padding: var(--space-2) 7px;
   border: 0;
   background: transparent;
   color: var(--text-primary);
@@ -3782,6 +3795,7 @@ body.col-resizing .nav {
    容器的 inline-size 由父级决定，不影响本行的 flex 行布局。 */
 .composer-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
@@ -3836,7 +3850,9 @@ body.col-resizing .nav {
 }
 
 /* 发送按钮为圆形图标钮，与 mic 同高 */
-.send-slot :deep(.aurora-button) {
+.send-slot :deep(.aurora-button.v-primary) {
+  color: var(--bg-base);
+  background: var(--text-primary);
   width: 32px;
   height: 32px;
   padding: 0;
