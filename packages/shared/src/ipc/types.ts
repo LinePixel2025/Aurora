@@ -741,10 +741,14 @@ export interface UpdateState {
   total?: number
   /** 人话错误说明（status = error） */
   error?: string
-  /** 更新源（公开 releases 仓库），便于用户在设置页确认 */
+  /** 更新源展示名（Aurora Center）；调试覆盖时为本地地址 */
   feed?: string
   /** 最近一次检查时间（ISO） */
   checkedAt?: string
+  /** 前往 Aurora Center 查看版本的网页地址（由 Center 源推导） */
+  releaseUrl?: string
+  /** 自动更新开关：只控制启动后的静默检查，不影响手动检查 / 下载 / 安装 */
+  autoCheckEnabled: boolean
   /**
    * 新版本的更新说明（Markdown，2026-12）：electron-updater `updateInfo.releaseNotes`
    * 归一后的文本。**只随 `update:getState` 全量返回**，`update:stateChanged` 广播会剥离它
@@ -3510,6 +3514,8 @@ export interface AuroraApi {
     onStateChanged(listener: (state: UpdateState) => void): () => void
     /** 更新说明窗口回执（稍后 / 忽略此版本）：主进程按自身 availableVersion 校验 */
     ackNotice(request: UpdateNoticeAckRequest): Promise<Result<boolean>>
+    /** 设置自动更新开关（只控制启动自动检查；先落盘再生效） */
+    setAutoCheck(enabled: boolean): Promise<Result<UpdateState>>
   }
   /** Aurora Center 连接（docs/12）：设置页展示连接机与诊断信息 + 账号 / 设备授权登录 */
   center: {

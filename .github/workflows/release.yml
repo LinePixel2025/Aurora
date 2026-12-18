@@ -96,4 +96,5 @@ jobs:
           node packages/center/bin/aurora-center.js releases publish `
             --server $env:AURORA_CENTER_URL `
             --user admin `
-            --dir apps/desktop/release
+            --dir apps/desktop/release `
+            --notes-file "docs/release-notes/$tag.md"

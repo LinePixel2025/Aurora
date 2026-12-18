@@ -72,7 +72,7 @@
 |---|---|---|
 | **提示条** | 默认常驻在屏幕右缘；托盘菜单可显隐 | 8px 竖条（唯一常驻入口）；**悬停**展开面板看状态 / 模式 / 最近消息，**点击**呼出主界面 |
 | **主界面** | 点提示条；或托盘菜单 / 全局快捷键 | 完整对话：Markdown、流式回复、工具卡片、会话列表、分类流水 |
-| **设置窗** | 托盘菜单「设置」 | 通用 / 会话管理 / 模式 / 提醒 / AI 模型 / 语音 / Computer Use / 文件自感知 / 电脑操控 / 内置浏览器 / 子代理 / 技能 / MCP 服务器 / Aurora Center / 插件 / 系统（16 页） |
+| **设置窗** | 托盘菜单「设置」 | 通用 / 会话管理 / 模式 / 提醒 / AI 模型 / 语音 / Computer Use / 文件自感知 / 电脑操控 / 内置浏览器 / 子代理 / 技能 / MCP 服务器 / Aurora Center / 插件 / 系统 / 关于 Aurora（17 页） |
 
 > 首次启动还会出现**引导窗**（欢迎 → AI 模型 → 模式选择 → 模式设置 → 完成），配好之后不再自动出现；
 > 想重跑走「设置 → 模式 → 重新引导」。窗口完整规格见 [UI 规格](./07-ui-spec.md) §2。
@@ -741,6 +741,8 @@ Windows 可能把它收进了隐藏图标区（点任务栏的 `^`）。Aurora �
 
 ## 17. 从 Center 更新客户端
 
-已配置并登录 Center 的安装版优先从当前 Center 检查更新；Center 不可用或还没有
-`latest.yml` 时才回落到 GitHub Releases。管理员可在 Center 管理页上传安装包、latest.yml
-和 blockmap，也可以用仓库发布脚本或 `aurora-center releases publish` 发布。
+安装版只从 Aurora Center 检查更新（默认官方 Center，不需要登录）；Center 不可用或还没有
+`latest.yml` 时会在「设置 → 系统 → 关于 Aurora」给出失败原因，不再回退 GitHub Releases。
+该页的「自动更新」开关只控制启动后是否自动检查新版本；下载更新与安装重启仍需手动确认。
+管理员可在 Center 管理页填写更新说明，并上传安装包、latest.yml 和 blockmap；也可以用仓库
+发布脚本或 `aurora-center releases publish --notes-file <文件>` 把同一份发布说明发布到 Center。

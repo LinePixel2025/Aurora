@@ -138,6 +138,26 @@ function capture(command, commandArgs) {
   }).trim()
 }
 
+/**
+ * 解析 `git ls-remote --tags origin 'refs/tags/<tag>*'` 的输出。
+ *
+ * annotated tag 给两行：`<tag 对象 sha>\trefs/tags/<tag>` 与 `<提交 sha>\trefs/tags/<tag>^{}`；
+ * 轻量 tag 只有前一行。两行都没有 = 远端没有这个 tag。
+ */
+function readRemoteTag(refsText, tagName) {
+  let objectSha
+  let peeledSha
+  for (const line of refsText.split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/)
+    const sha = parts[0]
+    const ref = parts[1]
+    if (sha === undefined || ref === undefined) continue
+    if (ref === `refs/tags/${tagName}`) objectSha = sha
+    else if (ref === `refs/tags/${tagName}^{}`) peeledSha = sha
+  }
+  return { objectSha, peeledSha }
+}
+
 async function exists(path) {
   try {
     await fs.access(path)
@@ -209,7 +229,48 @@ if (shouldPublish) {
     process.exit(2)
   }
 
-  // 先确保 release 存在（已存在则忽略错误）
+  // ── 先推 main 与 annotated tag，再建 Release ──
+  //
+  // `gh release create <tag>` 在远端 tag 不存在时会**按默认分支 HEAD 自建一个轻量 tag**。
+  // 远端 main 还没推上去时（v0.9.1 实测），tag 就落在「版本号提升之前」的提交上，
+  // 之后 `git push origin <tag>` 还会被拒（already exists）——annotated tag 的发布说明跟着丢了。
+  if (shouldPush) {
+    run('git', ['push', 'origin', 'HEAD'])
+    run('git', ['push', 'origin', tag])
+  }
+
+  // 远端 tag 必须**存在、是 annotated、且与本地 tag 指向同一个提交**；不满足就停手，
+  // 绝不带着一个错的 tag 去建 Release（建错了只能靠 force push 补救）。
+  const localCommit = capture('git', ['rev-list', '-n', '1', tag])
+  const remoteTag = readRemoteTag(
+    capture('git', ['ls-remote', '--tags', 'origin', `refs/tags/${tag}*`]),
+    tag,
+  )
+  if (remoteTag.objectSha === undefined) {
+    console.error(
+      `远端没有 tag ${tag}。\n` +
+        '此时 gh release create 会按默认分支 HEAD 自建一个**轻量 tag**：\n' +
+        'tag 会指向版本号提升之前的提交，且之后再 push annotated tag 会被拒。\n' +
+        '请加 --push（先推 main 与 annotated tag），或手工推送后再运行。',
+    )
+    process.exit(2)
+  }
+  if (remoteTag.peeledSha === undefined) {
+    console.error(
+      `远端 tag ${tag} 是轻量 tag（没有 tag message，发布说明不在 tag 上）。\n` +
+        `确认远端 tag 应被替换后手工执行：git push --force origin ${tag}`,
+    )
+    process.exit(2)
+  }
+  if (remoteTag.peeledSha !== localCommit) {
+    console.error(
+      `远端 tag ${tag} 指向 ${remoteTag.peeledSha.slice(0, 7)}，与本地 ${localCommit.slice(0, 7)} 不一致。\n` +
+        `确认远端 tag 应被替换后手工执行：git push --force origin ${tag}`,
+    )
+    process.exit(2)
+  }
+
+  // 再确保 release 存在（已存在则忽略错误）
   try {
     run('gh', ['release', 'view', tag, '--repo', RELEASES_REPO])
     console.log(`release ${tag} 已存在，将上传/覆盖产物`)
@@ -234,11 +295,6 @@ if (shouldPublish) {
   run('gh', ['release', 'upload', tag, '--repo', RELEASES_REPO, '--clobber', ...artifacts], {
     cwd: releaseDir,
   })
-
-  if (shouldPush) {
-    run('git', ['push', 'origin', 'HEAD'])
-    run('git', ['push', 'origin', tag])
-  }
 }
 
 if (shouldPublishCenter) {
@@ -281,7 +337,11 @@ if (shouldPublishCenter) {
   }
   const publish = await fetch(`${centerUrl}/api/admin/releases/publish`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${loginBody.token}` },
+    headers: {
+      Authorization: `Bearer ${loginBody.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ releaseNotes: notesText }),
   })
   const publishBody = await publish.json().catch(() => ({}))
   if (!publish.ok) {

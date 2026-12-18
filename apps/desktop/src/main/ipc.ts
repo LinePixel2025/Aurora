@@ -211,6 +211,7 @@ import type {
   CenterConnectionLike,
   FileAwarenessControllerLike,
   PlanServiceLike,
+  SetUpdateAutoCheck,
 } from './contracts.js'
 import { resolveSubjectFolder } from './paths.js'
 import { buildInitCommandContext, isInitCommand } from './agent-commands.js'
@@ -428,6 +429,8 @@ export interface DesktopDeps {
    * 校验后落盘 seen / ignored 并关闭窗口；返回 false = 当前没有可用更新（如实拒绝）。
    */
   updateNoticeAck?: (request: UpdateNoticeAckRequest) => boolean | Promise<boolean>
+  /** 自动更新开关（update:setAutoCheck）：先原子写偏好，再切换 UpdateService 状态 */
+  setUpdateAutoCheck?: SetUpdateAutoCheck
   /** Aurora Center 连接（center:status，docs/12）。未装配时（理论上不会）按未启用回答 */
   center?: CenterConnectionLike
   /** 局域网入站放行（Windows 防火墙，docs/12 §7）；申请 / 撤销会弹 UAC */
@@ -2445,6 +2448,19 @@ export function registerIpc(deps: DesktopDeps): () => void {
       ),
   )
   handle<boolean>(IPC.update.install, () => ok(deps.updater.install()))
+  handle<UpdateState>(IPC.update.setAutoCheck, async (enabled: unknown) => {
+    if (typeof enabled !== 'boolean') {
+      return err('E_INVALID_ARGUMENT', '自动更新开关必须是布尔值')
+    }
+    if (deps.setUpdateAutoCheck === undefined) {
+      return err('E_UNSUPPORTED', '自动更新开关当前不可用')
+    }
+    try {
+      return ok(await deps.setUpdateAutoCheck(enabled))
+    } catch (error) {
+      return err('E_UNKNOWN', error instanceof Error ? error.message : String(error))
+    }
+  })
   /**
    * 更新说明窗口回执（稍后 / 忽略此版本，07 §2.2.4）。
    * 版本号只做等值比较：是否「当前有可用更新」以主进程状态机为准，渲染层不能自选版本。

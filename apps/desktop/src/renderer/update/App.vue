@@ -12,8 +12,9 @@
  */
 import { computed, onMounted, onUnmounted, watch } from 'vue'
 import type { UpdateState } from '@aurora/shared'
-import { Sparkles, X, renderMarkdown } from '@aurora/shared/browser'
+import { Sparkles, X } from '@aurora/shared/browser'
 import AppButton from '../shared/components/AppButton.vue'
+import UpdateNotes from '../shared/components/UpdateNotes.vue'
 import { useUpdateStore } from '../shared/stores.js'
 
 const params = new URLSearchParams(window.location.search)
@@ -61,18 +62,15 @@ const PREVIEW_STATE: UpdateState = {
   checkedAt: '2026-12-06T10:00:00.000Z',
   releaseDate: '2026-12-06T08:00:00.000Z',
   releaseNotes: PREVIEW_NOTES,
+  releaseUrl: 'http://center.example/',
+  autoCheckEnabled: true,
 }
 
 const update = useUpdateStore()
 const state = computed<UpdateState | null>(() => (preview ? PREVIEW_STATE : update.state))
 
 const availableVersion = computed(() => state.value?.availableVersion ?? '')
-const notesHtml = computed(() => renderMarkdown(state.value?.releaseNotes ?? ''))
-const releaseUrl = computed(() =>
-  availableVersion.value === ''
-    ? 'https://github.com/LinePixel2025/Aurora/releases'
-    : `https://github.com/LinePixel2025/Aurora/releases/tag/v${encodeURIComponent(availableVersion.value)}`,
-)
+const releaseUrl = computed(() => state.value?.releaseUrl ?? '')
 const progressPercent = computed(() =>
   Math.min(100, Math.max(0, Math.round(state.value?.progressPercent ?? 0))),
 )
@@ -221,28 +219,22 @@ watch(
       </section>
 
       <section class="update-notes" data-field="update.notes">
-        <!-- 安全说明：先 renderMarkdown 转义再套白名单结构，禁止裸 HTML -->
-        <!-- eslint-disable-next-line vue/no-v-html -- renderMarkdown 输出（html:false） -->
-        <div v-if="notesHtml !== ''" class="md update-notes-md" v-html="notesHtml"></div>
-        <div v-else class="update-notes-empty" data-field="update.notes-empty">
-          <p>本次更新未提供更新说明。</p>
-          <a :href="releaseUrl" target="_blank" rel="noopener noreferrer nofollow">
-            在浏览器查看发布页
-          </a>
-        </div>
+        <UpdateNotes :notes="state?.releaseNotes" :release-url="releaseUrl" />
       </section>
     </main>
 
     <footer class="update-foot">
       <a
+        v-if="releaseUrl !== ''"
         class="update-link"
         :href="releaseUrl"
         target="_blank"
         rel="noopener noreferrer nofollow"
         data-field="update.release-link"
       >
-        查看发布页
+        在 Aurora Center 查看
       </a>
+      <span v-else class="update-link" aria-hidden="true" />
       <div class="update-actions">
         <AppButton variant="ghost" data-field="update.ignore" @click="ignore">
           忽略此版本
@@ -399,29 +391,11 @@ watch(
   background: var(--bg-raised);
 }
 
-.update-notes-md {
-  padding: 6px 20px 14px;
-}
-
-.update-notes-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  height: 100%;
-  padding: 24px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.update-notes-empty a,
 .update-link {
   color: var(--accent-text);
   text-decoration: none;
 }
 
-.update-notes-empty a:hover,
 .update-link:hover {
   text-decoration: underline;
 }

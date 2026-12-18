@@ -223,8 +223,9 @@ REST：`POST /api/auth/login`、`POST /api/auth/register`（§3）、`POST /api/
 `DELETE /api/files/:fileId`（属主或管理员删除）、管理员 `POST /api/users`、`GET /api/admin/clients`、
 `DELETE /api/users/:id`、`DELETE /api/admin/clients/:id`（吊销客户端）。
 另有公开只读 `GET /api/updates/current`：返回当前 `CenterReleaseInfo`（未发布时
-`{ current: null }`），供官网下载区直接拿到版本、安装包 URL、size 与 sha512；它与
-`latest.yml` / 已登记资产的公开下载同属更新源，不走登录鉴权。
+`{ current: null }`），供官网下载区与桌面客户端直接拿到版本、安装包 URL、size、sha512
+与可选 Markdown 更新说明 `releaseNotes`；它与 `latest.yml` / 已登记资产的公开下载同属更新源，
+不走登录鉴权。
 另有一条**客户端令牌**鉴权的下载路由 `GET /api/client/files/:fileId`（**本轮**，`Bearer <clientToken>`
 + `X-Client-Id`）：`file.send` 命令里客户端据此把文件拉回本机 —— 原有的 `/api/files/:id` 只认网页会话，
 客户端令牌拿不到，两条路由的鉴权口径不可互换。
@@ -794,8 +795,9 @@ aurora-center version
   `#/plugin?client=&plugin=&panel=`（插件侧栏面板镜像，§6.5）。
 - **未登录官网**：`#/` 与 `#/login` 共用公开壳。首屏直接给出产品定位、主下载按钮、
   “进入控制台”入口与真实控制台预览；后续依次是三个能力区、更新与安全区、下载区和页脚。
-  官网只读公开 `/api/updates/current`，不连接 WebSocket、不读取客户端列表；未发布或接口失败时
-  仍保持完整页面并提供通用下载入口。
+  官网只读公开 `/api/updates/current`，不连接 WebSocket、不读取客户端列表；展示当前版本号与
+  更新说明（安全 Markdown 渲染）；未发布或接口失败时保持完整页面，下载按钮明确显示不可用，
+  不再跳转 GitHub Releases。
 - **登录后工作台**：左侧 224px 固定导航（品牌 / 期号 / 功能索引 / 设备在线数 / 控制台 /
   用量 / 自动化 / 市场 / 文件 / 管理 / 账号 / 退出），右侧是页面工作区。顶栏保留当前页标题、
   功能索引入口（`Ctrl/⌘+K`）、设备在线数与 WebSocket 状态；移动端收为菜单。主导航下方是
@@ -1095,7 +1097,8 @@ Center 短期签名代理地址，客户端不直接访问上游。网关不持�
 ## 13. Center 自托管客户端更新
 
 见 [09 §10](./09-packaging-release.md)。管理网页新增 Release 卡：当前版本、文件状态、
-上传、校验与发布；公开路由只提供 `latest.yml` 与已登记资产。上传接口仅管理员可用。
+更新说明、上传、校验与发布；公开路由提供 `latest.yml`、`/current` 与已登记资产。
+上传与发布接口仅管理员可用。
 **每次桌面安装包发布都必须把同一份 installer / blockmap / `latest.yml` 同时上传 GitHub
 Releases 与本 Center**；Center 未更新的版本即使 GitHub 已发布，也不得视为发布完成。
 

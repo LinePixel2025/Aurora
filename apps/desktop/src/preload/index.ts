@@ -285,6 +285,7 @@ const api: AuroraApi = {
     install: () => invoke(IPC.update.install),
     onStateChanged: (listener) => subscribe(IPC.update.stateChanged, listener),
     ackNotice: (request) => invoke(IPC.update.noticeAck, request),
+    setAutoCheck: (enabled) => invoke(IPC.update.setAutoCheck, enabled),
   },
   center: {
     status: () => invoke(IPC.center.status),

@@ -1475,7 +1475,15 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
     }
     if (path === '/api/admin/releases/publish' && req.method === 'POST') {
       try {
-        sendJson(res, 200, { current: await releases.publish() })
+        const body = await readJsonBody(req)
+        const rawNotes = body['releaseNotes']
+        if (rawNotes !== undefined && typeof rawNotes !== 'string') {
+          throw new Error('releaseNotes 必须是字符串')
+        }
+        const current = await releases.publish(
+          rawNotes === undefined ? {} : { releaseNotes: rawNotes },
+        )
+        sendJson(res, 200, { current })
       } catch (error) {
         sendJson(res, 400, {
           error: error instanceof Error ? error.message : 'E_RELEASE_INVALID',

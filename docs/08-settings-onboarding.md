@@ -1132,12 +1132,17 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
 - **页面骨架**：所有页面统一「标题 + 一句话说明 + 分组卡片」（`theme.css` 的
   `.page` / `.page-title` / `.page-sub` + `settings/settings.css` 的 `.section-card` /
   `.section-title` / `.section-desc` / `.empty-state`）；侧栏按「本机 / 智能 / Agent / 系统」四组排列。
-- **页面结构（2026-11 起 16 页、四组）**：`SETTINGS_PAGE_IDS = ['general', 'sessions', 'modes',
+- **页面结构（2026-12 起 17 页、四组）**：`SETTINGS_PAGE_IDS = ['general', 'sessions', 'modes',
   'notifications', 'llm', 'voice', 'agent-tools', 'agent-browser', 'agent-subagents', 'agent-skills',
-  'agent-mcp', 'awareness', 'center', 'plugins', 'advanced']`（数组顺序即截图出图顺序，共 15 项；
+  'agent-mcp', 'awareness', 'center', 'plugins', 'advanced', 'about']`（数组顺序即截图出图顺序，共 16 项；
   Computer Use 不进循环，由 `settings-computer-use.png` 单列场景拍），
-  侧栏 16 项在默认窗高下放不下：导航区独立滚动，切换页面时内容区回到顶部，深链打开时当前项自动滚入视口。
-  - **本机**：`general` 通用（启动与快捷键 / 外观 / 提示条 / 勿扰时段 / 关于与更新）、
+  侧栏 17 项在默认窗高下放不下：导航区独立滚动，切换页面时内容区回到顶部，深链打开时当前项自动滚入视口。
+  - **系统**：`center` Aurora Center、`plugins` 插件、`advanced` 系统，以及
+    **`about` 关于 Aurora（2026-12 新增）**：版本信息（Aurora / Electron / 更新来源）、版本更新
+    （状态、进度、检查 / 下载 / 安装与说明）、自动更新开关（只控制启动自动检查，下载与安装仍需确认）
+    与许可信息；从「通用」页迁出。偏好落 `<userData>/update-preferences.json`（默认开启），
+    不改 Schema、不升 `CONFIG_VERSION`；AI 无对应设置工具。
+  - **本机**：`general` 通用（启动与快捷键 / 外观 / 提示条 / 勿扰时段），
     **`sessions` 会话管理（2026-09-30 新增）**：
     **项目管理区组整体自「通用」页迁入**（`projects.*` 锚点与逻辑原样搬，见 §1 的 `projects`；
     项目根可用性警示也从右栏卡改到这里的 AppToast 文案「项目目录不可用」）+

@@ -7,8 +7,17 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { basename, join } from 'node:path'
+import { CENTER_RELEASE_NOTES_MAX } from '@aurora/shared'
 import type { CenterReleaseFileInfo, CenterReleaseInfo, Logger } from '@aurora/shared'
 import { JsonStore } from './store.js'
+
+export interface ReleasePublishOptions {
+  /**
+   * Markdown 更新说明。字段缺省时：同版本重传保留已有说明，新版本不继承旧说明；
+   * 显式空串表示清空；超过上限或非字符串拒绝发布。
+   */
+  releaseNotes?: string
+}
 
 interface ReleaseIndex {
   version: 1
@@ -60,7 +69,7 @@ export class ReleaseStore {
     await fs.writeFile(join(this.stagingRoot, name), body)
   }
 
-  async publish(): Promise<CenterReleaseInfo> {
+  async publish(options: ReleasePublishOptions = {}): Promise<CenterReleaseInfo> {
     const names = await fs.readdir(this.stagingRoot).catch(() => [])
     const manifestName = names.find((name) => name === 'latest.yml')
     const installerName = names.find((name) => /^Aurora-Setup-\d+\.\d+\.\d+\.exe$/.test(name))
@@ -102,11 +111,21 @@ export class ReleaseStore {
       fileInfo(blockmapName, blockmap, 'blockmap'),
       fileInfo(manifestName, Buffer.from(manifest, 'utf8'), 'manifest'),
     ]
+    let releaseNotes: string | undefined
+    if (
+      Object.prototype.hasOwnProperty.call(options, 'releaseNotes') &&
+      options.releaseNotes !== undefined
+    ) {
+      releaseNotes = normalizeReleaseNotes(options.releaseNotes)
+    } else if (this.index.current?.version === version) {
+      releaseNotes = this.index.current.releaseNotes
+    }
     const info: CenterReleaseInfo = {
       version,
       publishedAt: new Date().toISOString(),
       channel: 'latest',
       files,
+      ...(releaseNotes === undefined ? {} : { releaseNotes }),
     }
     this.index = { version: 1, current: info }
     await this.indexStore.save(this.index)
@@ -123,6 +142,15 @@ export class ReleaseStore {
     if (!current.files.some((file) => file.name === name)) return undefined
     return join(this.filesRoot, current.version, name)
   }
+}
+
+function normalizeReleaseNotes(value: unknown): string | undefined {
+  if (typeof value !== 'string') throw new Error('releaseNotes 必须是字符串')
+  const normalized = value.replace(/\r\n?/g, '\n').trim()
+  if (normalized.length > CENTER_RELEASE_NOTES_MAX) {
+    throw new Error(`更新说明超过 ${CENTER_RELEASE_NOTES_MAX} 字符上限`)
+  }
+  return normalized === '' ? undefined : normalized
 }
 
 function isAllowedReleaseFile(name: string): boolean {

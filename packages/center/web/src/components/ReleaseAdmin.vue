@@ -7,6 +7,7 @@ import { formatTime } from '../lib/format'
 
 const current = ref<CenterReleaseInfo | null>(null)
 const files = ref<File[]>([])
+const releaseNotes = ref('')
 const loading = ref(true)
 const uploading = ref(false)
 const publishing = ref(false)
@@ -17,6 +18,7 @@ async function load(): Promise<void> {
   loading.value = true
   try {
     current.value = (await api.admin.release()).current
+    releaseNotes.value = current.value?.releaseNotes ?? ''
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '加载失败'
   } finally {
@@ -36,7 +38,8 @@ async function uploadAndPublish(): Promise<void> {
   try {
     for (const file of files.value) await api.admin.uploadRelease(file)
     publishing.value = true
-    current.value = (await api.admin.publishRelease()).current
+    current.value = (await api.admin.publishRelease(releaseNotes.value)).current
+    releaseNotes.value = current.value.releaseNotes ?? ''
     files.value = []
     message.value = `已发布 v${current.value.version}`
   } catch (cause) {
@@ -95,6 +98,21 @@ onMounted(() => void load())
         </button>
       </div>
       <p class="release-hint">必须是同一版本的安装包、对应 blockmap 和 latest.yml。</p>
+    </div>
+
+    <div class="release-block">
+      <label class="release-block-label" for="release-notes"
+        >更新说明（Markdown，随本次发布保存）</label
+      >
+      <textarea
+        id="release-notes"
+        v-model="releaseNotes"
+        class="release-notes"
+        data-field="release-notes"
+        rows="6"
+        placeholder="发布时一并保存；留空发布同版本会清空已有说明"
+      />
+      <p class="release-hint">客户端更新弹窗与官网下载区从这里读取说明；同版本重传留空会清空。</p>
     </div>
 
     <div class="release-block">
@@ -243,6 +261,25 @@ onMounted(() => void load())
   flex: none;
   color: var(--text-muted);
   font-variant-numeric: var(--num-tabular);
+}
+
+.release-notes {
+  width: 100%;
+  min-height: 132px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 2px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 1.65;
+}
+
+.release-notes:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .release-upload {

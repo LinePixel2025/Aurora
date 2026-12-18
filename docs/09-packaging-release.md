@@ -20,6 +20,7 @@
 > **v0.5.9 起安装包内的 `app-update.yml` 已指向 `LinePixel2025/Aurora`，GitHub 回退源恢复可用**；
 > v0.5.8 安装包内的回退源仍指向已删除的旧仓库——配置了 Aurora Center 的用户不受影响
 > （Center 更新源优先），未配置 Center 的 v0.5.8 用户请手动下载 v0.5.9 安装包覆盖安装一次。
+> 以上是旧客户端的升级历史；新客户端只走 Aurora Center（包内默认 generic Center 源），不再使用 GitHub 回退。
 
 ### 仓库设置基线（对齐大型开源项目）
 
@@ -48,6 +49,13 @@ pnpm release -- --publish --push   # 顺便把 tag 推到 origin
 
 `scripts/release.mjs` 的预检：**必须在 `main` 分支**（非 `main` 直接以退出码 2 拒绝）、工作区必须干净
 （否则用 `--force` 显式承担"把未提交改动打进包"的风险）；产物校验通过才会打 tag。
+
+> **发布顺序（v0.9.1 起）**：`--publish` 走「**先推 main 与 annotated tag → 校验远端 tag → 建 Release → 上传产物**」。
+> `gh release create <tag>` 在远端 tag 不存在时会**按默认分支 HEAD 自建一个轻量 tag**：远端 main 还没推上去时，
+> tag 会落在版本号提升之前的提交上，之后 `git push origin <tag>` 还会被拒（already exists），
+> annotated tag 的发布说明跟着丢（v0.9.1 实测踩过，靠 `git push --force origin <tag>` 补救）。
+> 脚本因此在建 Release 前校验**远端 tag 存在、是 annotated、且与本地 tag 指向同一个提交**，
+> 任一不满足就以退出码 2 拒绝，不会带着错的 tag 去建 Release。
 
 > 默认输出目录被占用（例如 IDE 索引锁住 `win-unpacked/resources/app.asar`）时，可把
 > electron-builder 输出改到子目录（`--config.directories.output=release/alt-xxx`），把三个资产
@@ -199,25 +207,29 @@ electron-builder 首次打包会下载两样东西：Electron 发行包与打包
   **electron-updater 按需加载**（2026-10-04 性能轮）：静态 require 约 16MB RSS / 190ms，
   未打包的 dev 进程与「还没到 20s 自动检查」的窗口期都不加载它；进度监听先记在适配层，
   等模块真正加载时再挂一条原生监听统一转发。
-- 启动后延迟 20s 静默检查一次（失败只记 warn，不打断启动）；
+- 启动后延迟 20s 静默检查一次（失败只记 warn，不打断启动），受「关于 Aurora」页的
+  自动更新开关控制（默认开启；关闭只取消待触发的启动检查，手动检查、下载与安装不受影响）。
   设置页与托盘菜单提供手动检查/下载/安装入口。
-- **更新说明与弹窗（2026-12）**：`updateInfo.releaseNotes`（GitHub 源的 Release 正文即
-  `docs/release-notes/vX.Y.Z.md`；generic 源可读 `latest.yml` 的可选 `releaseNotes` 字段）
-  归一后写入 `UpdateState.releaseNotes`，**只随 `update:getState` 返回**，`update:stateChanged`
+- **更新说明与弹窗（2026-12）**：发现新版本后以 Aurora Center 当前发布记录
+  （`GET <Center>/api/updates/current`）的 `releaseNotes` 为权威说明，版本号与
+  electron-updater 得到的可更新版本一致时才采用，`publishedAt` 作为发布时间；元数据接口失败
+  不阻塞“发现新版本”，缺失时窗口显示说明缺失并提供前往 Center 的链接。说明归一后写入
+  `UpdateState.releaseNotes`，**只随 `update:getState` 返回**，`update:stateChanged`
   广播剥离文本。发现新版本时经内部窗口 `update-notice` 自动弹一次（每版本一次，
   `<userData>/update-notice.json` 记录 seen / ignored，不进配置 Schema），
-  托盘「发现新版本：查看更新内容」可重开；无说明时窗口回落「在浏览器查看发布页」链接。
-  关闭 / 稍后 / 忽略经 `update:noticeAck` 回执（07 §2.2.4）。
+  托盘「发现新版本：查看更新内容」可重开。关闭 / 稍后 / 忽略经 `update:noticeAck` 回执（07 §2.2.4）。
 
 ### 渲染层
 
-设置 → 常规 → **更新**：当前版本、更新源、状态、进度条、`检查更新` / `下载更新` / `安装并重启`；
-托盘菜单也有对应项（仅在安装版出现）。
+设置 → 系统 → **关于 Aurora**：版本信息、更新说明、更新源、状态、进度条、`检查更新` /
+`下载更新` / `安装并重启`，以及「自动更新」开关；托盘菜单也有对应更新项（仅在安装版出现）。
 
 ### 更新源
 
-打包后由包内 `app-update.yml` 指定（`provider: github`，`owner/repo = LinePixel2025/Aurora`）。
-自测可用 `AURORA_UPDATE_FEED` 覆盖为本地 HTTP 服务（仅调试开关，默认不生效）。
+客户端更新源**只有 Aurora Center**（默认官方 Center 的 `/api/updates`，按 `center.serverUrl`
+推导；不要求登录 Center，也不在失败时回退 GitHub）。包内 `app-update.yml` 的默认 publish 配置
+同为 generic Center 地址；自测可用 `AURORA_UPDATE_FEED` 覆盖为本地 HTTP 服务（仅调试开关，
+默认不生效）。`releaseUrl` 由 Center 网页源地址给出，更新弹窗与关于页不再硬编码 GitHub。
 
 ## 6. 验证方式
 
@@ -274,6 +286,9 @@ electron-builder 首次打包会下载两样东西：Electron 发行包与打包
 - 差量更新依赖 `*.blockmap`（已随产物上传）；如果上传时漏了它，更新仍可完成，
   但会退化为全量下载。
 - `latest.yml` 与安装包的 sha512 必须同时更新（`verify:release` 会拦住这类错误）。
+- **官方 Aurora Center 更新入口当前为明文 HTTP，安装包未签名**：客户端已独占 Center 更新源，
+  sha512 只能防传输损坏，不能防同时替换清单与安装包的中间人。当前按用户确认暂时接受该风险；
+  上线前应给 Center 配 HTTPS 入口或增加发布清单签名校验。
 - **安装版启动可能弹一次 UAC**（见 §9）：`general.requireAdmin` 为 `true`（出厂默认）
   且当前进程未提权时，应用会用 UAC 以管理员身份重新拉起自己；**开机自启同样会弹一次**
   （没有用计划任务做最高权限自启）。提权被拒**不阻断启动**（以普通权限继续 + 记 warn）。
@@ -325,18 +340,18 @@ electron-builder 首次打包会下载两样东西：Electron 发行包与打包
 
 ## 10. Center 自托管更新源（v31）
 
-客户端仍保留 GitHub Releases 作为过渡回落，但正常更新优先走当前配置的 Aurora Center：
+客户端更新**只走 Aurora Center**，不再回退 GitHub Releases：
 
-- 更新地址由 `center.serverUrl` 推导为 `<http(s)-base>/api/updates`；
-- Center 未配置、`latest.yml` 缺失或检查失败时回落到包内 `app-update.yml` 的 GitHub 源；
-- Center 明确返回“已是最新”时不回落 GitHub，避免同一版本被两个源反复比较；
+- 更新地址由 `center.serverUrl` 推导为 `<http(s)-base>/api/updates`（空值/非法时回落
+  `CENTER_SERVER_URL`）；不要求登录 Center，`center.enabled` 关闭时也可检查公开更新源；
+- Center 不可达、`latest.yml` 缺失或校验失败时如实报错，不尝试 GitHub；
 - `AURORA_UPDATE_FEED` 仍是最高优先级，仅用于离线验收。
 
 Center 数据目录新增 `releases/`：
 
 | 文件 | 内容 |
 |---|---|
-| `releases/index.json` | 当前 latest 版本、文件清单、size、sha512 与发布时间 |
+| `releases/index.json` | 当前 latest 版本、文件清单、size、sha512、发布时间与可选 Markdown 更新说明 |
 | `releases/files/` | `Aurora-Setup-<version>.exe`、blockmap 与 `latest.yml` |
 
 公开下载路由为 `GET /api/updates/latest.yml`、`GET /api/updates/current` 与
@@ -347,7 +362,9 @@ Content-Length、Range / 206。`latest.yml` 与 `/current` 不缓存，安装包
 `latest.yml` 的 version / size / sha512 与 blockmap 后原子切换；校验失败不得替换当前 latest。
 
 发布入口有三条：`scripts/release.mjs --publish-center`、`aurora-center releases publish`
-与管理网页。CLI 与发布脚本通过管理员账号登录 Center 后调用上传接口，不新增长期发布密钥。
+与管理网页。CLI 与发布脚本通过管理员账号登录 Center 后调用上传接口，不新增长期发布密钥；
+更新说明随发布记录保存（CLI 支持 `--notes-file`，发布脚本复用 `--notes-file` 正文，
+管理网页提供多行输入；同版本重传不带说明字段时保留已有说明，显式空串清空）。
 无论使用哪个入口，都必须与同一个版本的 GitHub Release 同步双投；`latest.yml` 的 version、
 size 与 sha512 在两端必须一致。Center 发布完成后至少验证
 `GET <Center>/api/updates/latest.yml` 返回 200，并确认安装包 Range 请求返回 206。

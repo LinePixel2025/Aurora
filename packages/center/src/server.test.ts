@@ -1594,16 +1594,29 @@ describe('Aurora Center · 公开更新目录', () => {
     expect((await upload('latest.yml', Buffer.from(manifest))).status).toBe(200)
     const published = await fetch(`${base}/api/admin/releases/publish`, {
       method: 'POST',
-      headers: authed(adminToken),
+      headers: { ...authed(adminToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ releaseNotes: '## v9.9.9\n- 来自 Center 的说明' }),
     })
     expect(published.status).toBe(200)
 
     const current = await fetch(`${base}/api/updates/current`)
     const body = (await current.json()) as {
-      current: { version: string; files: Array<{ name: string; kind: string }> }
+      current: {
+        version: string
+        releaseNotes?: string
+        files: Array<{ name: string; kind: string }>
+      }
     }
     expect(body.current.version).toBe('9.9.9')
+    expect(body.current.releaseNotes).toBe('## v9.9.9\n- 来自 Center 的说明')
     expect(body.current.files.some((file) => file.kind === 'installer')).toBe(true)
+
+    const invalid = await fetch(`${base}/api/admin/releases/publish`, {
+      method: 'POST',
+      headers: { ...authed(adminToken), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ releaseNotes: 123 }),
+    })
+    expect(invalid.status).toBe(400)
   })
 })
 

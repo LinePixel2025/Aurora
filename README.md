@@ -314,7 +314,7 @@ flowchart LR
 | `LinePixel2025/Aurora` Releases | `Aurora-Setup-<版本>.exe`、`*.blockmap`、`latest.yml` |
 | Aurora Center 更新源 | 同一批产物（可选自托管） |
 
-客户端更新顺序：**Aurora Center 更新源 → 本仓库 GitHub Releases（包内 `app-update.yml`）**。更新资产三件套必须版本、size 与 sha512 一致。
+客户端更新源：**仅 Aurora Center**（默认官方 Center，不要求登录，不回退 GitHub Releases）。更新资产三件套必须版本、size 与 sha512 一致，发布说明随 Center 发布记录一起提供给客户端。
 
 ```powershell
 pnpm release -- --notes-file docs/release-notes/v<版本>.md
@@ -325,7 +325,7 @@ pnpm release -- --publish --publish-center --center-url <Center 地址> --center
 发布硬规则：每个版本的 `docs/release-notes/vX.Y.Z.md` 必须相对上一版本 tag 汇总全部更新点；annotated tag 正文与 Release 正文同源；桌面安装包必须同时上传 GitHub Releases 与 Aurora Center（双投）。
 
 > 2026-10-25 及以前，安装包放在独立的 `Aurora-releases` 仓库；2026-10-31 开源后已统一到本仓库。
-> 已安装的旧版本若未配置 Center，其内置 GitHub 回退源仍指向旧仓库，请手动下载新安装包覆盖安装。
+> 仍在使用从 GitHub 检查更新的旧版客户端，请手动下载新安装包覆盖安装一次，之后更新只走 Aurora Center。
 
 ---
 

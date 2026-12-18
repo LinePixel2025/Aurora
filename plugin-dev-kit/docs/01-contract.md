@@ -320,6 +320,8 @@ const offer = await ctx.transfer.prepare({ name: "报告.pdf", size: 102400 })
   完整 Node 权限，这不是提权 —— 但安装弹窗必须如实展示该权限说明。
 - `clear` / `cancel` 是破坏性操作：宿主不再二次确认，确认权在安装弹窗。
 - 在途传输上限 16 条、终态条目保留 60 秒。
+- **版本门控**：用到 `ctx.transfer` 的插件必须把 `minAuroraVersion` 设为 `0.9.1` 或更高——
+  旧宿主没有这个对象，直接调用会抛错。
 
 ---
 ## 5. 面板与页面

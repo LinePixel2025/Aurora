@@ -408,8 +408,12 @@ export const api = {
       }
       return (await response.json()) as { ok: true; name: string; size: number }
     },
-    publishRelease(): Promise<{ current: CenterReleaseInfo }> {
-      return request('/api/admin/releases/publish', 'POST')
+    publishRelease(releaseNotes?: string): Promise<{ current: CenterReleaseInfo }> {
+      return request(
+        '/api/admin/releases/publish',
+        'POST',
+        releaseNotes === undefined ? undefined : { releaseNotes },
+      )
     },
   },
 }

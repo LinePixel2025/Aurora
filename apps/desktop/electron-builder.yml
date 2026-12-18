@@ -107,14 +107,12 @@ nsis:
   # 卸载时保留用户配置与会话（%APPDATA%/Aurora），避免"卸载即丢数据"
   # 需要彻底清除时用户可手动删除该目录（docs/09 §5）
 
-# 发布目标：上传安装包与更新元数据到开源仓库自身的 GitHub Releases。
-# 本地打包（pnpm package）时 electron-builder 不会发布，只有带 --publish always
-# 或 CI 上设置 CSC/ GH_TOKEN 才会真正上传（见 docs/09 §2）。
+# 客户端默认更新源：Aurora Center 公开更新接口（与 CENTER_SERVER_URL 对应）。
+# 运行时主进程会按 center.serverUrl 覆盖为当前 Center；GitHub Releases 只作发布归档。
+# 本配置不用于上传：发布由 scripts/release.mjs / CI 显式完成（--publish never）。
 publish:
-  provider: github
-  owner: LinePixel2025
-  repo: Aurora
-  releaseType: release
+  provider: generic
+  url: http://120.24.223.65:8787/api/updates
   # 显式钉住更新通道：electron-builder 默认会从预发布版本号（`1.0.0-beta.1` → `beta`）
   # 推导出 `beta.yml`，而本仓库的发布脚本与客户端更新链路都按 `latest.yml` 组织。
   # 置为 latest 的语义是：**这次 beta 会推送给所有已装正式版的用户**（用户决策）。

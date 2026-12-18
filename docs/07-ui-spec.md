@@ -346,11 +346,11 @@
   **关闭即销毁**（重开重建并重新 `update:getState`，避免版本变化后展示旧说明）；
   不进 `WINDOW_NAMES`、不写几何、不参与全局缩放与窗口状态广播。
 - **内容**：版本对比头（当前 → 新版本）+ 共享 Markdown 渲染器（`renderMarkdown`，
-  html: false 安全管线）渲染 `releaseNotes`（electron-updater `updateInfo.releaseNotes`
-  归一：string 直取、`{version,note}[]` 取匹配项、20k 字符截断）；无说明时（如 Center
-  generic 源的 `latest.yml` 未带 notes）显示说明缺失 + 「在浏览器查看发布页」链接
-  （`https://github.com/LinePixel2025/Aurora/releases/tag/v<version>`，经窗口外链 handler
-  交给系统浏览器，仅放行 http(s)）。
+  html: false 安全管线）渲染 `releaseNotes`（权威来源为 Aurora Center
+  当前发布记录 `/api/updates/current`：发现新版本后按版本号匹配取说明与发布时间，
+  20k 字符截断）；无说明时显示说明缺失 + 「在 Aurora Center 查看」链接。链接地址取
+  `UpdateState.releaseUrl`（由 Center 更新源推导，不再硬编码 GitHub Releases；没有地址时隐藏入口），
+  经窗口外链 handler 交给系统浏览器，仅放行 http(s)。
 - **操作**：`下载更新`（带进度）/ `安装并重启` / `稍后` / `忽略此版本`；
   `稍后` 与直接关窗记 `seenVersion`，`忽略此版本` 记 `ignoredVersion`（新版本到达自动失效），
   均经 `update:noticeAck` 回主进程，版本以主进程 `availableVersion` 为准（渲染层传值只做等值比较）。
@@ -1755,18 +1755,24 @@ input / resize / kill` + `terminal:data / exit` 推送（on/off 成对）。
   说明一句：**局域网直传走随机端口，需要一条防火墙入站放行规则，否则网页端可能连不上。**
   该区组不是配置项：撤销标记落在 `<userData>/lan-network-access.json`，不进 settings。
   截图锚点：`settings-center-network`（独立场景：先把区组滚进视口，再断言矩形与两个按钮）。
-- 单窗口分栏（**2026-11 Agent 栏目拆分后 16 页**；此前为 BetaV2 合并的 6 页、2026-10-31 起的 11 页；
-  2026-09 重构起条目为图标 + 单行文字）：
+- 单窗口分栏（**2026-12 新增「关于 Aurora」后 17 页**；2026-11 Agent 栏目拆分后为 16 页；
+  此前为 BetaV2 合并的 6 页、2026-10-31 起的 11 页；2026-09 重构起条目为图标 + 单行文字）：
   侧栏按**四组**排列 —— **本机**（通用 `general` / 会话管理 `sessions` / 模式 `modes` /
   提醒 `notifications`）／**智能**（AI 模型 `llm` / 语音 `voice` / Computer Use `computer-use` /
   文件自感知 `awareness`）／**Agent**（电脑操控 `agent-tools` / 内置浏览器 `agent-browser` /
   子代理 `agent-subagents` / 技能 `agent-skills` / MCP 服务器 `agent-mcp`）／**系统**
-  （Aurora Center `center` / 插件 `plugins` / 系统 `advanced`）。
+  （Aurora Center `center` / 插件 `plugins` / 系统 `advanced` / 关于 Aurora `about`）。
   原「Agent 设置」单页的五个区组各拆成一页，条目顺序与标签即截图探针读取的 DOM 顺序。
-  `SETTINGS_PAGE_IDS = ['general','sessions','modes','notifications','llm','voice','agent-tools','agent-browser','agent-subagents','agent-skills','agent-mcp','awareness','center','plugins','advanced']`
-  （数组顺序即截图出图顺序，共 15 项；Computer Use 页不入循环，由 `settings-computer-use.png` 单列场景拍）。
-  侧栏 16 项在默认窗高下放不下：导航区是独立滚动区，切换页面时内容区回到顶部，
+  `SETTINGS_PAGE_IDS = ['general','sessions','modes','notifications','llm','voice','agent-tools','agent-browser','agent-subagents','agent-skills','agent-mcp','awareness','center','plugins','advanced','about']`
+  （数组顺序即截图出图顺序，共 16 项；Computer Use 页不入循环，由 `settings-computer-use.png` 单列场景拍）。
+  侧栏 17 项在默认窗高下放不下：导航区是独立滚动区，切换页面时内容区回到顶部，
   深链打开时当前项自动滚入视口。当前项用分层填充 + 左侧**强调色**指示条（不再用品牌渐变）。
+- **「关于 Aurora」页（`about`，2026-12）**：从「通用」页迁出版本信息、字体许可与版本更新入口。
+  页内依次为版本信息（Aurora 当前版本、Electron 版本、更新来源 Aurora Center）、版本更新
+  （状态、进度条、检查 / 下载 / 安装、与弹窗共用的更新说明、前往 Center 的链接）、
+  「自动更新」开关（只控制启动后自动检查新版本，下载与安装仍需确认；关闭只取消待触发的启动检查，
+  不影响手动检查与已发现的更新）与许可信息。开关与更新操作即时生效，不依赖「通用」页保存按钮；
+  偏好单独存 `<userData>/update-preferences.json`，不进配置 Schema。
   合并口径：STT 并入 `voice` 页、生图模型并入 `llm` 页、勿扰时段并入 `general` 页（全局 + 提示条两组同区）；
   技能 / MCP 区组不再是默认收起的折叠卡，改为页面内常显的静态区组（组头摘要仍在）。
   旧深链兼容映射（渲染层 `LEGACY_PAGE_ALIASES`）：`?page=tts→voice`、`?page=agent→agent-tools`、

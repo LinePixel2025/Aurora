@@ -234,6 +234,7 @@ const CHANNELS = {
     install: 'update:install',
     stateChanged: 'update:stateChanged',
     noticeAck: 'update:noticeAck',
+    setAutoCheck: 'update:setAutoCheck',
   },
   center: {
     status: 'center:status',

@@ -344,11 +344,16 @@ export interface CenterReleaseFileInfo {
   kind: 'installer' | 'blockmap' | 'manifest'
 }
 
+/** 单条 Center 发布说明的字符上限（与桌面端 `RELEASE_NOTES_MAX` 同口径）。 */
+export const CENTER_RELEASE_NOTES_MAX = 20_000
+
 export interface CenterReleaseInfo {
   version: string
   publishedAt: string
   channel: 'latest'
   files: CenterReleaseFileInfo[]
+  /** 随发布记录保存的 Markdown 更新说明（旧记录没有该字段）。 */
+  releaseNotes?: string
 }
 
 /** 敏感工具确认请求（客户端 → 服务器 → 网页端转发，docs/12 §5.1） */

@@ -51,7 +51,7 @@ Aurora 是一款**常驻 Windows 系统托盘的系统级 AI Agent 工具**，�
 - Code Mode 已于 v45 删除（占位实现无独有能力）；Work Mode 已 BetaV2 初步实装；Plan Mode 见 06 §29
 - 与 **ClassIsland** 的联动 —— **已完成**（桥接 v3，见 05 §3.4）；v1 时仅预留 `IScheduleProvider` 集成点
 - 跨平台（macOS / Linux）：架构上不锁死（agent-core 不依赖 Electron），但不承诺 v1 支持
-- 云同步 / 多设备仍非目标；**自动更新已完成**（GitHub Releases + Aurora Center 双更新源，见 09）
+- 云同步 / 多设备仍非目标；**自动更新已完成**（客户端以 Aurora Center 为唯一更新源，GitHub Releases 仅作发布归档，见 09）
 
 ## 5. 成功标准（v1 验收）
 

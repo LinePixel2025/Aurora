@@ -54,6 +54,7 @@ import {
   COMPUTER_TOOL_NAMES,
   CENTER_INPUT_IMAGE_MAX_BYTES,
   CENTER_OFFICIAL_PROVIDER_IDS,
+  CENTER_SERVER_URL,
   CENTER_SESSION_PREFIX,
   CENTER_TRANSFER_RELAY_ADMIN_MAX_BYTES,
   IPC,
@@ -185,6 +186,7 @@ import {
 import { createNodeOfficePort } from './tools/office-port.js'
 import { UpdateService } from './updater.js'
 import { createUpdaterPort } from './updater-port.js'
+import { UpdatePreferencesStore } from './update-preferences.js'
 import { UpdateNoticeStore } from './update-notice.js'
 import { createTray, type TrayController } from './tray.js'
 import { SMOKE_FLAG, SMOKE_RESULT_PREFIX, smokeScript } from './smoke.js'
@@ -501,6 +503,8 @@ let mcp: McpController | undefined
 let updater: UpdateService | undefined
 /** 更新说明弹窗策略（07 §2.2.4）：`<userData>/update-notice.json` 记录 seen / ignored */
 let updateNoticeStore: UpdateNoticeStore | undefined
+/** 自动更新开关（`<userData>/update-preferences.json`，不进配置 Schema） */
+let updatePreferences: UpdatePreferencesStore | undefined
 /** 分类管线（docs/05 §3）：监听 → 队列 → 提取 → 判定 → 落盘 → 通知 */
 let classification: ClassificationService | undefined
 let fileWatcher: AuroraFileWatcher | undefined
@@ -3676,22 +3680,44 @@ async function bootstrap(): Promise<void> {
   fileWatcher = new AuroraFileWatcher({ logger: logger.child('watcher') })
   fileWatcher.onAdd((file) => classification?.handleFile(file))
 
-  // 7.3 自动更新（docs/09）：electron-updater 适配层 + 状态机
+  // 7.3 自动更新（docs/09）：electron-updater 适配层 + 状态机。
+  // 客户端只使用 Aurora Center 公开更新源，不要求登录 Center，也不回退 GitHub。
+  const updateCenterBase = (): string => {
+    const configured = (settings?.get().center.serverUrl ?? '').trim()
+    const raw = configured === '' ? CENTER_SERVER_URL : configured
+    const base = httpBaseUrlOf(raw)
+    if (base === undefined) throw new Error(`无法解析 Aurora Center 地址：${raw}`)
+    return base.replace(/\/+$/, '')
+  }
   updater = new UpdateService({
     port: createUpdaterPort(logger.child('updater'), {
-      centerFeed: () => {
-        const center = settings?.get().center
-        if (center === undefined || !center.enabled || center.serverUrl.trim() === '') {
-          return undefined
+      centerFeed: () => `${updateCenterBase()}/api/updates`,
+      centerReleaseUrl: () => `${updateCenterBase()}/`,
+      fetchCenterMetadata: async (feed) => {
+        const fetchImpl = netFetch ?? globalThis.fetch
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 8_000)
+        timer.unref?.()
+        try {
+          const response = await fetchImpl(`${feed}/current`, {
+            headers: { Accept: 'application/json' },
+            signal: controller.signal,
+          })
+          if (!response.ok) throw new Error(`Center 更新说明接口返回 HTTP ${response.status}`)
+          return (await response.json()) as unknown
+        } finally {
+          clearTimeout(timer)
         }
-        const base = httpBaseUrlOf(center.serverUrl)
-        return base === undefined ? undefined : `${base.replace(/\/+$/, '')}/api/updates`
       },
     }),
     currentVersion: app.getVersion(),
     logger: logger.child('updater'),
     // 自测/发布验证用：允许把"启动后延迟自动检查"调短（默认 20s）
     ...(readAutoCheckDelay() === undefined ? {} : { autoCheckDelayMs: readAutoCheckDelay() }),
+  })
+  updatePreferences = new UpdatePreferencesStore({
+    userData,
+    logger: logger.child('updater'),
   })
 
   // 7.3b 更新说明弹窗（docs/07 §2.2.4、docs/09 §5）：发现新版本自动弹一次（每版本），
@@ -3939,6 +3965,13 @@ async function bootstrap(): Promise<void> {
       }
     },
     updater,
+    setUpdateAutoCheck: async (enabled) => {
+      const preferences = updatePreferences
+      if (preferences === undefined) throw new Error('更新偏好尚未初始化')
+      const saved = await preferences.setAutoCheck(enabled)
+      // 写盘成功后才切换内存状态；广播由 UpdateService 负责
+      return updater!.setAutoCheckEnabled(saved.autoCheck)
+    },
     updateNoticeAck: async (request) => {
       const state = updater?.getState()
       // 版本以状态机为准：渲染层传来的版本只做等值比较（07 §2.2.4）
@@ -4252,7 +4285,8 @@ async function bootstrap(): Promise<void> {
   })
   gameMode.start()
 
-  // 8.3 自动更新：延迟静默检查（不阻塞启动），并在有更新时通知托盘
+  // 8.3 自动更新：先加载用户偏好，再决定是否安排启动后的静默检查
+  updater.setAutoCheckEnabled((await updatePreferences.load()).autoCheck)
   updater.scheduleAutoCheck()
 
   // 9. 首次引导 / 正常启动

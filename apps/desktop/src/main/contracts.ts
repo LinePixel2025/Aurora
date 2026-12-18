@@ -430,6 +430,9 @@ export interface UpdateControllerLike {
   dispose(): void
 }
 
+/** 自动更新开关的持久化 + 状态切换（主进程装配层提供；IPC 不直接碰偏好文件） */
+export type SetUpdateAutoCheck = (enabled: boolean) => Promise<UpdateState>
+
 export interface TrayLike {
   refresh(): void
 }

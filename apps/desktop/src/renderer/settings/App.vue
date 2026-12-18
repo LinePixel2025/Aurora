@@ -4,14 +4,14 @@
  *
  * 2026-11 信息架构（Agent 独立栏目）：左栏四组 —— 本机（通用 / 会话管理 / 模式 / 提醒）/
  * 智能（AI 模型 / 语音 / Computer Use / 文件自感知）/ **Agent**（电脑操控 / 内置浏览器 /
- * 子代理 / 技能 / MCP 服务器）/ 系统（Aurora Center / 插件 / 系统）。共 16 页。
+ * 子代理 / 技能 / MCP 服务器）/ 系统（Aurora Center / 插件 / 系统 / 关于 Aurora）。共 17 页。
  * 原「Agent 设置」单页的五个可折叠区组各拆成一页，字段锚点与保存语义不变。
  *
  * 合并去向：TtsPage → voice（与 STT 同页）；AdvancedPage 的勿扰时段 → general。
  * 旧深链经 `LEGACY_PAGE_ALIASES` 单向映射：`?page=tts → voice`、
  * `?page=agent → agent-tools`、`?page=skills → agent-skills`、`?page=mcp → agent-mcp`。
  *
- * 侧栏 16 项在默认窗口高度下放不下，因此 `nav` 是独立滚动区；切页时内容区回到顶部，
+ * 侧栏 17 项在默认窗口高度下放不下，因此 `nav` 是独立滚动区；切页时内容区回到顶部，
  * 深链或导航定位后把当前条目滚入可视范围（不改变窗口几何）。
  *
  * 本窗无系统标题栏（`frame: false`），拖动能力由 `useWindowDrag('settings')` 统一提供
@@ -39,6 +39,7 @@ import AdvancedPage from './pages/AdvancedPage.vue'
 import FileAwarenessPage from './pages/FileAwarenessPage.vue'
 import PluginsPage from './pages/PluginsPage.vue'
 import ComputerUsePage from './pages/ComputerUsePage.vue'
+import AboutPage from './pages/AboutPage.vue'
 import WindowCaption from '../shared/components/WindowCaption.vue'
 import ZoomBadge from '../shared/components/ZoomBadge.vue'
 import { useWindowDrag } from '../shared/composables/useWindowDrag.js'
@@ -52,6 +53,7 @@ import {
   Cpu,
   Globe,
   House,
+  Info,
   LayoutGrid,
   FolderSearch,
   MousePointer2,
@@ -79,6 +81,7 @@ type PageId =
   | 'center'
   | 'plugins'
   | 'advanced'
+  | 'about'
 
 interface NavItem {
   id: PageId
@@ -106,6 +109,7 @@ const nav: NavItem[] = [
   { id: 'center', label: 'Aurora Center', icon: MonitorSmartphone },
   { id: 'plugins', label: '插件', icon: Blocks },
   { id: 'advanced', label: '系统', icon: SettingsGear },
+  { id: 'about', label: '关于 Aurora', icon: Info },
 ]
 
 /**
@@ -122,7 +126,7 @@ const navGroups: Array<{ title: string; ids: PageId[] }> = [
     title: 'Agent',
     ids: ['agent-tools', 'agent-browser', 'agent-subagents', 'agent-skills', 'agent-mcp'],
   },
-  { title: '系统', ids: ['center', 'plugins', 'advanced'] },
+  { title: '系统', ids: ['center', 'plugins', 'advanced', 'about'] },
 ]
 
 /** 分组渲染用：分组标题 + 该组条目（条目与 `nav` 是同一批对象，避免两处维护文案） */
@@ -153,6 +157,7 @@ const pages: Record<PageId, Component> = {
   center: CenterPage,
   plugins: PluginsPage,
   advanced: AdvancedPage,
+  about: AboutPage,
 }
 
 /**

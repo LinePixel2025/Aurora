@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* global process, Buffer */
 /**
- * 独立插件校验器（Aurora 插件 API v1，工具包 v0.9.0）。
+ * 独立插件校验器（Aurora 插件 API v1，工具包 v0.9.1）。
  *
  * 只用 Node 内置模块，零依赖：
  *   node tools/check-plugin.mjs <插件目录> [--json]
@@ -31,6 +31,7 @@ const PERMISSIONS = new Set([
   'storage',
   'config',
   'usage',
+  'transfer',
   'net',
   'net.private',
   'notifications',
@@ -65,6 +66,8 @@ const HOST_EVENTS = new Set([
   'session.created',
   'session.deleted',
   'theme.changed',
+  'transfer.progress',
+  'transfer.completed',
 ])
 
 // 与 shared/src/plugin/icons.ts 的 PLUGIN_PANEL_ICONS 同口径。

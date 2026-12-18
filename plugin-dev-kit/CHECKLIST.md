@@ -41,6 +41,9 @@
 - [ ] `invokePanel` / `invokeWidget` 处理 `method === 'event'` 并返回新 schema
 - [ ] 进度卡：`ctx.progress.start` 后持续 `update`，完成 / 失败 / 取消都调 `finish`；用户关闭后停止更新；
       用到它时 `minAuroraVersion` ≥ `0.8.9`
+- [ ] 文件传输：用到 `ctx.transfer` 时声明 `transfer` 权限，`minAuroraVersion` ≥ `0.9.1`；
+      `cancel` / `clear` 是破坏性操作（宿主不再二次确认）；`path` 是本机绝对路径；
+      订阅 `transfer.progress` / `transfer.completed` 同样需要 `transfer` 权限
 - [ ] 临时对话框：`ctx.ui.openDialog` 只有声明过的 `dialogId`；页面型在 `invokeDialog` 里返回 `{ close: true }`
       才会关闭；`submitted: false` 的取消路径不保存数据
 - [ ] 页面只有 `window.auroraPlugin`，无内联脚本 / 外部 CDN / `fetch`

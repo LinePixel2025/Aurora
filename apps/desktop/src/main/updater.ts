@@ -5,8 +5,8 @@
  * `UpdateService` 只做状态机与错误降级，因此可以在 Node 里完整单测
  * （真实 autoUpdater 依赖已打包环境，无法在单测里驱动）。
  *
- * 更新源：开源仓库自身的 GitHub Releases，
- * 客户端不需要携带任何 GitHub 凭证。
+ * 更新源：Aurora Center 公开更新接口（`/api/updates`）；客户端不再回退 GitHub。
+ * 自动更新开关只控制启动后的静默检查，下载与安装始终由用户逐次确认。
  */
 import type { Logger, UpdateState, UpdateStatus } from '@aurora/shared'
 import { createNoopLogger } from '@aurora/shared'
@@ -34,6 +34,8 @@ export interface UpdaterPort {
   isSupported(): boolean
   /** 更新源描述，用于设置页展示 */
   describeFeed(): string | undefined
+  /** 前往 Aurora Center 的网页地址（可选） */
+  describeReleaseUrl?(): string | undefined
   onDownloadProgress(
     listener: (progress: { percent: number; transferred: number; total: number }) => void,
   ): () => void
@@ -41,11 +43,43 @@ export interface UpdaterPort {
 
 export const AUTO_CHECK_DELAY_MS = 20_000
 
-/** 更新源顺序：调试覆盖 > Center > GitHub。空串表示使用包内 GitHub source。 */
-export function resolveUpdateFeeds(overrideFeed: string, centerFeed: string | undefined): string[] {
-  if (overrideFeed.trim() !== '') return [overrideFeed.trim()]
-  if (centerFeed === undefined || centerFeed.trim() === '') return ['']
-  return [centerFeed.trim(), '']
+/**
+ * 更新源只有一种：调试环境覆盖优先，否则用当前 Aurora Center 的公开更新地址。
+ * 不再返回 GitHub 回退源；空串由调用方按配置错误处理。
+ */
+export function resolveUpdateFeed(overrideFeed: string, centerFeed: string): string {
+  const override = overrideFeed.trim()
+  return override !== '' ? override : centerFeed.trim()
+}
+
+/** `/api/updates/current` 返回的当前发布记录（只取客户端需要的字段）。 */
+export interface CenterReleaseMetadata {
+  version: string
+  releaseNotes?: string
+  publishedAt?: string
+}
+
+/** 解析并归一 Center 当前发布记录；形状非法时返回 undefined。 */
+export function parseCenterReleaseMetadata(raw: unknown): CenterReleaseMetadata | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const current = (raw as { current?: unknown }).current
+  if (typeof current !== 'object' || current === null) return undefined
+  const record = current as Record<string, unknown>
+  const version = typeof record['version'] === 'string' ? record['version'].trim() : ''
+  if (version === '') return undefined
+  const notesRaw = record['releaseNotes']
+  const releaseNotes =
+    typeof notesRaw === 'string'
+      ? normalizeReleaseNotes(notesRaw.replace(/\r\n?/g, '\n'), version)
+      : undefined
+  const publishedRaw = record['publishedAt']
+  const publishedAt =
+    typeof publishedRaw === 'string' && publishedRaw.trim() !== '' ? publishedRaw.trim() : undefined
+  return {
+    version,
+    ...(releaseNotes === undefined ? {} : { releaseNotes }),
+    ...(publishedAt === undefined ? {} : { publishedAt }),
+  }
 }
 
 export interface UpdateServiceOptions {
@@ -55,6 +89,8 @@ export interface UpdateServiceOptions {
   logger?: Logger
   /** 启动后延迟多久自动检查一次；<= 0 表示不自动检查 */
   autoCheckDelayMs?: number
+  /** 自动更新开关初始值（默认开启，保持旧行为） */
+  autoCheckEnabled?: boolean
   /** 定时器注入（测试用） */
   setTimeoutImpl?: typeof setTimeout
   clearTimeoutImpl?: typeof clearTimeout
@@ -71,6 +107,8 @@ export class UpdateService {
   private state: UpdateState
   private timer: ReturnType<typeof setTimeout> | undefined
   private busy = false
+  /** 本次启动是否已经触发过自动检查（失败也算，避免开关反复切换时重试风暴） */
+  private autoCheckAttempted = false
 
   constructor(options: UpdateServiceOptions) {
     this.port = options.port
@@ -84,6 +122,7 @@ export class UpdateService {
       status: enabled ? 'idle' : 'disabled',
       currentVersion: options.currentVersion,
       enabled,
+      autoCheckEnabled: options.autoCheckEnabled ?? true,
       ...(this.port.describeFeed() === undefined ? {} : { feed: this.port.describeFeed() }),
     }
 
@@ -99,9 +138,11 @@ export class UpdateService {
 
   getState(): UpdateState {
     const feed = this.port.describeFeed()
+    const releaseUrl = this.port.describeReleaseUrl?.()
     return {
       ...this.state,
       ...(feed === undefined ? {} : { feed }),
+      ...(releaseUrl === undefined ? {} : { releaseUrl }),
     }
   }
 
@@ -112,21 +153,47 @@ export class UpdateService {
     }
   }
 
-  /** 启动后延迟自动检查（不阻塞启动；已是最新则静默） */
+  /** 启动后延迟自动检查（不阻塞启动；已是最新则静默）。受自动更新开关控制。 */
   scheduleAutoCheck(): void {
-    if (!this.state.enabled || this.autoCheckDelayMs <= 0) {
+    if (!this.state.enabled || this.autoCheckDelayMs <= 0 || !this.state.autoCheckEnabled) {
       this.logger.info('自动检查更新未启用', {
         enabled: this.state.enabled,
+        autoCheckEnabled: this.state.autoCheckEnabled,
         delayMs: this.autoCheckDelayMs,
       })
       return
     }
+    if (this.timer !== undefined || this.autoCheckAttempted) return
     this.timer = this.setTimeoutImpl(() => {
       this.timer = undefined
+      // 回调触发前再确认一次开关，关闭后不再发请求
+      if (!this.state.autoCheckEnabled) return
+      this.autoCheckAttempted = true
       void this.check({ silent: true })
     }, this.autoCheckDelayMs)
     this.timer.unref?.()
     this.logger.info('已安排自动检查更新', { delayMs: this.autoCheckDelayMs })
+  }
+
+  /**
+   * 运行期切换自动更新开关（内存状态；持久化与广播由装配层负责/触发）。
+   * 关闭只取消尚未触发的启动检查，不中止在途检查与下载；开启时仅当本次启动还没
+   * 触发过自动检查才重新安排。
+   */
+  setAutoCheckEnabled(enabled: boolean): UpdateState {
+    if (this.state.autoCheckEnabled === enabled) return this.getState()
+    this.patch({ autoCheckEnabled: enabled })
+    if (!enabled) {
+      if (this.timer !== undefined) {
+        this.clearTimeoutImpl(this.timer)
+        this.timer = undefined
+      }
+      this.logger.info('自动检查更新已关闭')
+    } else {
+      this.scheduleAutoCheck()
+      this.logger.info('自动检查更新已开启')
+    }
+    return this.getState()
   }
 
   dispose(): void {
@@ -267,10 +334,10 @@ export function normalizeReleaseNotes(notes: unknown, version: string): string |
 export function describeUpdateError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error)
   if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|ENETUNREACH/i.test(raw)) {
-    return '检查更新失败：网络不可达，请检查网络或代理后重试'
+    return '检查更新失败：无法连接 Aurora Center，请检查网络或代理后重试'
   }
   if (/404|Cannot find|no such file|latest\.yml/i.test(raw)) {
-    return '检查更新失败：更新源上还没有可用的发行版（latest.yml 缺失）'
+    return '检查更新失败：Aurora Center 尚无可用发行版（latest.yml 缺失）'
   }
   if (/sha512|checksum/i.test(raw)) {
     return '更新包校验失败：下载内容与清单不一致，请重试或手动下载安装包'

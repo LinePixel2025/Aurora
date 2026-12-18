@@ -275,6 +275,7 @@ export const usePerceptionStore = defineStore('perception', () => {
 export const useUpdateStore = defineStore('update', () => {
   const state = ref<UpdateState | null>(null)
   const busy = ref(false)
+  const savingAutoCheck = ref(false)
   const error = ref<string | null>(null)
 
   async function load(): Promise<void> {
@@ -297,6 +298,25 @@ export const useUpdateStore = defineStore('update', () => {
   const check = (): Promise<void> => run(() => window.aurora.update.check())
   const download = (): Promise<void> => run(() => window.aurora.update.download())
 
+  /**
+   * 自动更新开关：不做前端乐观更新，以主进程「写盘成功 → 状态切换」后的快照为准。
+   * 失败时只暴露 error，开关保持旧值。
+   */
+  async function setAutoCheck(enabled: boolean): Promise<void> {
+    if (savingAutoCheck.value) return
+    savingAutoCheck.value = true
+    error.value = null
+    try {
+      const result = await window.aurora.update.setAutoCheck(enabled)
+      if (result.ok) state.value = result.value
+      else error.value = result.message
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : String(cause)
+    } finally {
+      savingAutoCheck.value = false
+    }
+  }
+
   async function install(): Promise<void> {
     // 安装会结束当前进程，失败时（未下载完成）返回 false
     const result = await window.aurora.update.install()
@@ -305,7 +325,15 @@ export const useUpdateStore = defineStore('update', () => {
 
   function bind(): () => void {
     return window.aurora.update.onStateChanged((next) => {
-      state.value = next
+      const previous = state.value
+      // 广播剥离了 releaseNotes / releaseDate：同一状态下的进度 tick 保留已加载的说明；
+      // 状态或版本变化时换新快照，由窗口按状态变化重新 getState 拉全量。
+      state.value =
+        previous !== null &&
+        next.status === previous.status &&
+        next.availableVersion === previous.availableVersion
+          ? { ...previous, ...next }
+          : next
       if (next.status === 'error' && next.error !== undefined) error.value = next.error
     })
   }
@@ -327,5 +355,17 @@ export const useUpdateStore = defineStore('update', () => {
     return false
   }
 
-  return { state, busy, error, load, check, download, install, bind, ackNotice }
+  return {
+    state,
+    busy,
+    savingAutoCheck,
+    error,
+    load,
+    check,
+    download,
+    setAutoCheck,
+    install,
+    bind,
+    ackNotice,
+  }
 })

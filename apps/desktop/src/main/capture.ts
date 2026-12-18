@@ -74,6 +74,7 @@ export const SETTINGS_PAGE_IDS = [
   'center',
   'plugins',
   'advanced',
+  'about',
 ] as const
 
 export type SettingsPageId = (typeof SETTINGS_PAGE_IDS)[number]
@@ -7111,6 +7112,68 @@ export const BANNER_CARD_PAGES_CAPTURE_CHECK = `(async () => {
  * 判据只量结构与矩形：根节点铺满视口、版本行存在、Markdown 真的渲染成 md-* 块、
  * 长说明在独立滚动区里可滚动、四个动作 + 关闭按钮都存在且可点、无横向溢出。
  */
+/** 设置「关于 Aurora」页：版本信息、更新操作与自动更新开关必须齐全，且页面不链接 GitHub。 */
+export const SETTINGS_ABOUT_CHECK = `(() => {
+  try {
+    const page = document.querySelector('[data-field="about.page"]')
+    const version = document.querySelector('[data-field="about.version"]')
+    const electron = document.querySelector('[data-field="about.electron"]')
+    const status = document.querySelector('[data-field="about.update-status"]')
+    const check = document.querySelector('[data-field="about.check"]')
+    const auto = document.querySelector('[data-field="about.auto-check"]')
+    const githubLinks = Array.from(page === null ? [] : page.querySelectorAll('a[href]')).filter(
+      (item) => (item.getAttribute('href') || '').indexOf('github.com') !== -1,
+    ).length
+    const conditions = {
+      pagePresent: page !== null,
+      versionPresent: version !== null && (version.textContent || '').indexOf('v') !== -1,
+      electronPresent: electron !== null,
+      statusPresent: status !== null,
+      checkPresent: check !== null,
+      autoCheckPresent: auto !== null && auto.tagName === 'INPUT',
+      noGithubLink: githubLinks === 0,
+    }
+    return { conditions, githubLinks, pass: Object.keys(conditions).every((key) => conditions[key] === true) }
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
+
+/** 关于页下半屏：滚到自动更新开关与许可区，确认开关在视口内且许可区可见。 */
+export const SETTINGS_ABOUT_LOWER_ACT = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    const target = document.querySelector('[data-field="about.auto-check"]')
+    if (target === null) return { ok: false, reason: 'no about.auto-check' }
+    target.scrollIntoView({ block: 'center' })
+    await wait(320)
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, reason: String(error) }
+  }
+})()`
+
+export const SETTINGS_ABOUT_LOWER_CHECK = `(() => {
+  try {
+    const checkbox = document.querySelector('[data-field="about.auto-check"]')
+    const notes = document.querySelector('[data-field="about.notes"]')
+    const license = Array.from(document.querySelectorAll('[data-field="about.page"] p')).some(
+      (item) => (item.textContent || '').indexOf('HarmonyOS Sans') !== -1,
+    )
+    const rect = checkbox === null ? null : checkbox.getBoundingClientRect()
+    const viewport = window.innerHeight
+    const visible = rect !== null && rect.top >= 0 && rect.bottom <= viewport && rect.width >= 10
+    const conditions = {
+      autoCheckVisible: visible,
+      licensePresent: license,
+      notesAbsentWhenNoUpdate: notes === null,
+    }
+    return { conditions, pass: Object.keys(conditions).every((key) => conditions[key] === true) }
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
+
 export const UPDATE_NOTICE_CAPTURE_CHECK = `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   try {
@@ -7153,6 +7216,10 @@ export const UPDATE_NOTICE_CAPTURE_CHECK = `(async () => {
       buttonsClickable: clickable,
       noHorizontalOverflow:
         document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+      releaseLinkIsCenter:
+        releaseLink !== null &&
+        (releaseLink.getAttribute('href') || '').indexOf('github.com') === -1 &&
+        (releaseLink.getAttribute('href') || '').indexOf('center.example') !== -1,
     }
     const pass = Object.keys(conditions).every((key) => conditions[key] === true)
     return { viewportWidth, viewportHeight, notesScrollable, markdownBlocks, conditions, pass }
@@ -17786,6 +17853,7 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
     'agent-skills': SETTINGS_AGENT_SKILLS_FIELDS_SCRIPT,
     'agent-mcp': SETTINGS_AGENT_MCP_FIELDS_SCRIPT,
     awareness: SETTINGS_AWARENESS_USAGE_CHECK,
+    about: SETTINGS_ABOUT_CHECK,
   }
   for (const page of SETTINGS_PAGE_IDS) {
     plan.push({
@@ -18231,6 +18299,14 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
     query: { page: 'modes' },
     act: SETTINGS_SWITCH_TO_WORK_SCRIPT,
     check: SETTINGS_WORK_GATING_SCRIPT,
+  })
+  // 关于 Aurora 下半屏：自动更新开关与许可区在滚动后可见（上半屏图见 SETTINGS_PAGE_IDS 循环）
+  plan.push({
+    name: 'settings',
+    file: 'settings-about-update.png',
+    query: { page: 'about' },
+    act: SETTINGS_ABOUT_LOWER_ACT,
+    check: SETTINGS_ABOUT_LOWER_CHECK,
   })
   // 设置页"安全区"横向溢出巡检（docs/07 §5.4）：一次点击走完 7 个页面，
   // 断言内容区里没有元素探出左右边界。排在所有会改配置的设置页场景**之后**：

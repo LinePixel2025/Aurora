@@ -1858,6 +1858,29 @@ export function smokeScript(
       await window.aurora.update.ackNotice({ version: '0.0.0' }),
     )
     record('update.ackNotice 开发态如实拒绝', updateAck === false, String(updateAck))
+    record(
+      'update.getState 含自动更新开关（默认开启）',
+      updateState?.autoCheckEnabled === true,
+      String(updateState?.autoCheckEnabled),
+    )
+    const autoCheckOff = expectOk(
+      'update.setAutoCheck(false)',
+      await window.aurora.update.setAutoCheck(false),
+    )
+    record(
+      'update.setAutoCheck 可持久化关闭（开发态只改偏好）',
+      autoCheckOff?.autoCheckEnabled === false && autoCheckOff?.status === 'disabled',
+      JSON.stringify({ autoCheckEnabled: autoCheckOff?.autoCheckEnabled, status: autoCheckOff?.status }),
+    )
+    const autoCheckOn = expectOk(
+      'update.setAutoCheck(true)',
+      await window.aurora.update.setAutoCheck(true),
+    )
+    record(
+      'update.setAutoCheck 可恢复开启',
+      autoCheckOn?.autoCheckEnabled === true,
+      String(autoCheckOn?.autoCheckEnabled),
+    )
 
     // 10. 设置页窗口可打开（验证多窗口入口）
     expectOk('window.show(settings)', await win.show('settings'))

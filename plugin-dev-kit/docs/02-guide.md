@@ -107,6 +107,7 @@ aurora-center plugins publish --server http://127.0.0.1:8787 --user admin --dir 
 | `storage` | `ctx.storage`（5 MB / 单值 256 KB） |
 | `config` | 读取 `ctx.config`（写入由用户在设置页完成） |
 | `usage` | `ctx.usage.summary`（本机 Token / 缓存命中 / 生图 / 语音用量，只读聚合） |
+| `transfer` | `ctx.transfer.*`（本机文件传输：进度 / 记录 / 取消 / 清空 / 发起局域网接收） |
 | `net` | `ctx.net.fetch`（http/https，≤ 5 MB 响应） |
 | `net.private` | 访问 loopback / 私网（必须同时有 `net`） |
 | `notifications` | `ctx.notify` / `ctx.banner` / `ctx.progress`（系统通知 / 流光提醒 / 持续进度卡） |
@@ -155,6 +156,13 @@ interface PluginContext {
   usage: {
     /** 本机最近 N 天的 Token / 生图 / 语音用量（N 缺省 30，夹取到 1–90） */
     summary(query?: { days?: number }): Promise<PluginUsageSummary>
+  }
+  transfer: {
+    list(input?: { limit?: number }): Promise<PluginTransferRecord[]>
+    active(): Promise<PluginTransferProgress[]>
+    cancel(input: { id: string }): Promise<boolean>
+    clear(): Promise<{ cleared: number }>
+    prepare(input: { name: string; size: number }): Promise<PluginTransferPrepared>
   }
   net: {
     fetch(input: {
@@ -293,6 +301,30 @@ interface PluginUsageSummary {
 - 按本地日期分桶，账本保留 90 天；`daily` 里没有数据的日期也会出现（值为 0），适合直接画折线；
 - 生图 / 语音只计**成功**调用；provider 没回传 Token usage 的轮次不计入，也不会伪造 0。
 
+#### 4.1.3 `ctx.transfer`：读写本机文件传输（v0.9.1 起）
+
+需要 `transfer` 权限。局域网直传 / Center 中转接收 / 上传到 Center 三条路径共用同一份登记表，
+插件看到的与用户看到的同一口径。
+
+```js
+async invokeTool(name, input, ctx) {
+  const active = await ctx.transfer.active()
+  const records = await ctx.transfer.list({ limit: 50 })
+  const offer = await ctx.transfer.prepare({ name: '报告.pdf', size: 102400 })
+  return { content: JSON.stringify({ active, records, offer }) }
+}
+```
+
+- `list` 时间倒序，`limit` 缺省 50、上限 200；`active` 是进行中快照。
+- `cancel` 对未知 / 已终态的 id 返回 `false`（幂等）；**取消 ≠ 失败**：终态是 `cancelled`，
+  且被取消的传输**不写入账本**（只有成功才记账）。
+- `clear` 只清元数据，不删文件本体；`prepare` 返回一次性票据（5 分钟内有效、只允许一次写入），
+  票据**强制绑定配置里的 Center 服务器 origin**，Center 未配置时直接拒绝。
+- 记录里的 `path` 是**本机绝对路径**；`clear` / `cancel` 是破坏性操作，宿主不再二次确认。
+- **用到它要把 `minAuroraVersion` 设为 `0.9.1` 或更高**——旧宿主没有 `ctx.transfer`，直接调用会抛错。
+
+宿主事件 `transfer.progress` / `transfer.completed` 除清单 `events` 外**额外**要求 `transfer` 权限：
+只声明 `events` 的插件收不到传输元数据。
 
 ### 4.2 返回值与超时
 

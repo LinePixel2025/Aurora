@@ -2,13 +2,19 @@
 /**
  * 未登录官网首页。
  *
- * 下载信息只读公开 `/api/updates/current`；没有发布记录或 Center 暂时不可用时降级到通用入口，
- * 页面本身不依赖登录态或客户端连接。
+ * 下载信息只读公开 `/api/updates/current`（含可选更新说明）；没有发布记录或 Center 暂时
+ * 不可用时保持页面完整并显示不可下载，不回退 GitHub；页面本身不依赖登录态或客户端连接。
  */
 import { computed, onMounted, ref } from 'vue'
 import { motion } from 'motion-v'
 import type { CenterReleaseInfo } from '@aurora/shared'
-import { ArrowRight, Bot, FileDown, MonitorSmartphone } from '@aurora/shared/browser'
+import {
+  ArrowRight,
+  Bot,
+  FileDown,
+  MonitorSmartphone,
+  renderMarkdown,
+} from '@aurora/shared/browser'
 import { api } from '../lib/api'
 import { navigate } from '../router'
 
@@ -28,20 +34,24 @@ onMounted(async () => {
 const installer = computed(() => release.value?.files.find((file) => file.kind === 'installer'))
 const downloadHref = computed(() =>
   installer.value === undefined
-    ? 'https://github.com/LinePixel2025/Aurora/releases/latest'
+    ? undefined
     : `/api/updates/${encodeURIComponent(installer.value.name)}`,
 )
-const versionLabel = computed(() => release.value?.version ?? 'Windows x64')
+const notesHtml = computed(() => renderMarkdown(release.value?.releaseNotes ?? ''))
+const versionLabel = computed(() =>
+  release.value === null ? '尚未发布' : `v${release.value.version}`,
+)
 const sizeLabel = computed(() => {
   const size = installer.value?.size
-  if (size === undefined) return '安装包'
+  if (size === undefined) return '暂无安装包'
   if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`
   return `${(size / 1024 / 1024).toFixed(1)} MB`
 })
 
 const downloadState = computed(() => {
   if (!releaseLoaded.value) return '正在读取当前版本…'
-  if (release.value === null) return '从最新发布页获取安装包'
+  if (release.value === null) return 'Center 尚无可用发布，请稍后再试'
+  if (installer.value === undefined) return '当前发布记录缺少安装包'
   return `Aurora v${release.value.version} · ${sizeLabel.value}`
 })
 
@@ -314,6 +324,12 @@ function scrollTo(id: string): void {
         <p class="section-lede">
           下载桌面端后，用 Center 账号连接设备，即可在浏览器查看和控制远程会话。
         </p>
+        <div v-if="notesHtml !== ''" class="download-notes" data-field="landing.release-notes">
+          <p class="ticket-kicker ed-eyebrow">当前版本更新</p>
+          <!-- 安全说明：renderMarkdown 已先转义再套白名单结构（html:false），禁止裸原文 -->
+          <!-- eslint-disable-next-line vue/no-v-html -->
+          <div class="md download-notes-body" v-html="notesHtml"></div>
+        </div>
       </div>
 
       <div class="download-ticket">
@@ -332,10 +348,19 @@ function scrollTo(id: string): void {
             <dd>{{ sizeLabel }}</dd>
           </div>
         </dl>
-        <a :href="downloadHref" class="download-button" data-action="landing.download-footer">
+        <a
+          v-if="downloadHref !== undefined"
+          :href="downloadHref"
+          class="download-button"
+          data-action="landing.download-footer"
+        >
           <FileDown :size="18" :stroke-width="1.9" aria-hidden="true" />
           下载 Windows 安装包
         </a>
+        <span v-else class="download-button download-button--disabled" aria-disabled="true">
+          <FileDown :size="18" :stroke-width="1.9" aria-hidden="true" />
+          暂无可用安装包
+        </span>
         <small>{{ downloadState }}</small>
       </div>
     </motion.section>
@@ -820,6 +845,29 @@ function scrollTo(id: string): void {
 
 .download-copy h2 {
   margin-top: 18px;
+}
+
+/* 当前版本更新说明：Markdown 内容，限制高度避免压过下载主操作 */
+.download-notes {
+  max-width: 620px;
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--ed-rule);
+}
+
+.download-notes-body {
+  max-height: 260px;
+  overflow-y: auto;
+  margin-top: 10px;
+  padding-right: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.75;
+}
+
+.download-button--disabled {
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 .download-copy .section-lede {

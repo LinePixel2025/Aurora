@@ -5,7 +5,8 @@ import {
   UpdateService,
   describeUpdateError,
   normalizeReleaseNotes,
-  resolveUpdateFeeds,
+  parseCenterReleaseMetadata,
+  resolveUpdateFeed,
   RELEASE_NOTES_MAX,
   type UpdaterPort,
 } from './updater.js'
@@ -29,7 +30,7 @@ function createFakePort(options: FakePortOptions = {}) {
   }
   const port: UpdaterPort = {
     isSupported: () => options.supported ?? true,
-    describeFeed: () => options.feed ?? 'github: LineFive/Aurora-releases',
+    describeFeed: () => options.feed ?? 'Aurora Center',
     async checkForUpdates() {
       state.checkCalls += 1
       if (options.checkError !== undefined) throw options.checkError
@@ -82,7 +83,8 @@ describe('UpdateService 状态机', () => {
       availableVersion: '0.4.0',
       currentVersion: '0.3.0',
       enabled: true,
-      feed: 'github: LineFive/Aurora-releases',
+      autoCheckEnabled: true,
+      feed: 'Aurora Center',
     })
     expect(next.checkedAt).toBeDefined()
     expect(state.checkCalls).toBe(1)
@@ -126,7 +128,7 @@ describe('UpdateService 状态机', () => {
     })
     const next = await service.check()
     expect(next.status).toBe('error')
-    expect(next.error).toContain('网络不可达')
+    expect(next.error).toContain('无法连接 Aurora Center')
   })
 
   it('静默自动检查失败时只记 warn，不打断启动', async () => {
@@ -201,25 +203,134 @@ describe('UpdateService 状态机', () => {
 })
 
 describe('更新源选择', () => {
-  it('Center 优先并保留 GitHub 回退；未配置 Center 时只用 GitHub', () => {
-    expect(resolveUpdateFeeds('', 'http://center.example/api/updates')).toEqual([
+  it('只使用 Center 更新源；调试覆盖是唯一优先级更高且不附带回退的来源', () => {
+    expect(resolveUpdateFeed('', 'http://center.example/api/updates')).toBe(
       'http://center.example/api/updates',
-      '',
-    ])
-    expect(resolveUpdateFeeds('', undefined)).toEqual([''])
+    )
+    expect(resolveUpdateFeed('  ', 'http://center.example/api/updates')).toBe(
+      'http://center.example/api/updates',
+    )
+    expect(resolveUpdateFeed('http://127.0.0.1:9000/updates', 'http://center.example')).toBe(
+      'http://127.0.0.1:9000/updates',
+    )
+    expect(resolveUpdateFeed('', '')).toBe('')
+  })
+})
+
+describe('Center 当前发布记录解析', () => {
+  it('版本匹配时取说明与发布时间，超长说明截断、非法形状回落 undefined', () => {
+    const parsed = parseCenterReleaseMetadata({
+      current: {
+        version: '1.2.3',
+        releaseNotes: '  ## 本次更新\r\n- 来自 Center  ',
+        publishedAt: '2026-12-18T00:00:00.000Z',
+      },
+    })
+    expect(parsed).toEqual({
+      version: '1.2.3',
+      releaseNotes: '## 本次更新\n- 来自 Center',
+      publishedAt: '2026-12-18T00:00:00.000Z',
+    })
+    expect(parseCenterReleaseMetadata({ current: null })).toBeUndefined()
+    expect(parseCenterReleaseMetadata({ current: { version: '' } })).toBeUndefined()
+    const long = parseCenterReleaseMetadata({
+      current: { version: '1.2.4', releaseNotes: 'x'.repeat(RELEASE_NOTES_MAX + 5) },
+    })
+    expect(long?.releaseNotes?.endsWith('（更新说明过长，已截断）')).toBe(true)
+  })
+})
+
+describe('自动更新开关', () => {
+  it('关闭时不安排启动检查；手动 check 仍可执行', async () => {
+    vi.useFakeTimers()
+    try {
+      const { port, state } = createFakePort({ checkResult: { version: '0.4.0' } })
+      const service = new UpdateService({
+        port,
+        currentVersion: '0.3.0',
+        autoCheckDelayMs: 10,
+        autoCheckEnabled: false,
+      })
+      expect(service.getState().autoCheckEnabled).toBe(false)
+      service.scheduleAutoCheck()
+      await vi.advanceTimersByTimeAsync(50)
+      expect(state.checkCalls).toBe(0)
+      await service.check()
+      expect(state.checkCalls).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
-  it('调试环境覆盖拥有最高优先级且不启用回退', () => {
-    expect(resolveUpdateFeeds('http://127.0.0.1:9000/updates', 'http://center.example')).toEqual([
-      'http://127.0.0.1:9000/updates',
-    ])
+  it('关闭取消待触发的定时器；不撤下已发现的新版本', async () => {
+    vi.useFakeTimers()
+    try {
+      const { port, state } = createFakePort({ checkResult: { version: '0.4.0' } })
+      const service = new UpdateService({ port, currentVersion: '0.3.0', autoCheckDelayMs: 10 })
+      service.scheduleAutoCheck()
+      service.setAutoCheckEnabled(false)
+      await vi.advanceTimersByTimeAsync(50)
+      expect(state.checkCalls).toBe(0)
+      await service.check()
+      const next = service.setAutoCheckEnabled(false)
+      expect(next.status).toBe('available')
+      expect(next.autoCheckEnabled).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('在途检查不被关闭中止；本次启动已触发过自动检查后再次开启不重排', async () => {
+    vi.useFakeTimers()
+    try {
+      let release: ((value: { version: string }) => void) | undefined
+      const { port, state } = createFakePort()
+      port.checkForUpdates = () => {
+        state.checkCalls += 1
+        return new Promise<{ version: string }>((resolve) => {
+          release = resolve
+        })
+      }
+      const service = new UpdateService({ port, currentVersion: '0.3.0', autoCheckDelayMs: 10 })
+      service.scheduleAutoCheck()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(state.checkCalls).toBe(1)
+      service.setAutoCheckEnabled(false)
+      expect(service.getState().status).toBe('checking')
+      release?.({ version: '0.4.0' })
+      await vi.runAllTimersAsync()
+      expect(service.getState().status).toBe('available')
+      expect(service.getState().autoCheckEnabled).toBe(false)
+      service.setAutoCheckEnabled(true)
+      await vi.advanceTimersByTimeAsync(50)
+      expect(state.checkCalls).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('定时器尚未触发时关闭再开启会重新安排一次检查', async () => {
+    vi.useFakeTimers()
+    try {
+      const { port, state } = createFakePort({ checkResult: null })
+      const service = new UpdateService({ port, currentVersion: '0.3.0', autoCheckDelayMs: 10 })
+      service.scheduleAutoCheck()
+      service.setAutoCheckEnabled(false)
+      service.setAutoCheckEnabled(true)
+      await vi.advanceTimersByTimeAsync(10)
+      expect(state.checkCalls).toBe(1)
+      expect(service.getState().status).toBe('up-to-date')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
 describe('describeUpdateError', () => {
-  it('识别网络 / 清单缺失 / 校验失败三类常见错误', () => {
-    expect(describeUpdateError(new Error('ETIMEDOUT'))).toContain('网络不可达')
-    expect(describeUpdateError(new Error('Cannot find latest.yml'))).toContain('还没有可用的发行版')
+  it('识别网络 / 清单缺失 / 校验失败三类常见错误，文案指向 Center', () => {
+    expect(describeUpdateError(new Error('ETIMEDOUT'))).toContain('Aurora Center')
+    expect(describeUpdateError(new Error('Cannot find latest.yml'))).toContain('Aurora Center')
+    expect(describeUpdateError(new Error('Cannot find latest.yml'))).toContain('尚无可用发行版')
     expect(describeUpdateError(new Error('sha512 checksum mismatch'))).toContain('校验失败')
     expect(describeUpdateError(new Error('something else'))).toContain('something else')
   })

@@ -387,9 +387,19 @@ export const SCENARIOS = [
     loggedOut: true,
     async run(ctx) {
       await freshLoggedOut(ctx, { hash: '#/', expect: '[data-panel="landing"]' })
-      await ctx.page.waitForSelector('[data-action="landing.download"]', { timeout: TIMEOUT })
+      await ctx.page.waitForSelector('.download-ticket .download-button', { timeout: TIMEOUT })
+      await ctx.page.waitForFunction(
+        () =>
+          !(document.querySelector('.download-ticket small')?.textContent ?? '').includes(
+            '正在读取',
+          ),
+        undefined,
+        { timeout: TIMEOUT },
+      )
       const reading = await ctx.page.evaluate(() => {
         const download = document.querySelector('[data-action="landing.download"]')
+        const disabledDownload = document.querySelector('.download-button--disabled')
+        const downloadState = document.querySelector('.download-ticket small')?.textContent ?? ''
         const preview = document.querySelector('.stage-frame img')
         const header = document.querySelector('.public-header')
         const headerStyle = header instanceof HTMLElement ? getComputedStyle(header) : null
@@ -415,6 +425,9 @@ export const SCENARIOS = [
           nav: document.querySelectorAll('.public-nav button').length,
           headline: document.querySelector('.hero h1')?.textContent?.trim() ?? '',
           downloadHref: download?.getAttribute('href') ?? '',
+          disabledDownload: disabledDownload !== null,
+          downloadState,
+          releaseNotes: document.querySelectorAll('[data-field="landing.release-notes"]').length,
           previewLoaded: preview instanceof HTMLImageElement && preview.naturalWidth > 0,
           headerBackground,
           headerAlpha: alpha,
@@ -434,7 +447,9 @@ export const SCENARIOS = [
           landing: reading.landing === 1,
           nav: reading.nav >= 4,
           headline: reading.headline.includes('Windows'),
-          download: reading.downloadHref !== '',
+          download: reading.downloadHref.startsWith('/api/updates/'),
+          noGithubDownload: !reading.downloadHref.includes('github.com'),
+          releaseNotesShown: reading.releaseNotes === 1,
           previewLoaded: reading.previewLoaded,
           headerGlass: reading.headerAlpha < 1 && /blur/i.test(reading.headerBackdrop),
           headerAboveContent:
@@ -2006,6 +2021,7 @@ export const SCENARIOS = [
         clientRows: document.querySelectorAll('[data-field="admin.client-row"]').length,
         officialModels: document.querySelectorAll('[data-panel="official-models"]').length,
         releaseAdmin: document.querySelectorAll('[data-panel="release-admin"]').length,
+        releaseNotes: document.querySelector('[data-field="release-notes"]')?.value ?? '',
       }))
       return verdict(
         {
@@ -2015,6 +2031,7 @@ export const SCENARIOS = [
           onlineChip: reading.onlineChips >= 1 && reading.onlineText === '在线',
           officialModels: reading.officialModels === 1,
           releaseAdmin: reading.releaseAdmin === 1,
+          releaseNotesPrefilled: reading.releaseNotes.includes('Aurora Center'),
         },
         { reading },
       )

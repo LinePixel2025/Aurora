@@ -26,6 +26,7 @@
  * 这样「用量页分页」「官方模型拉取」验的都是真实服务器行为，而不是伪造的 NDJSON。
  */
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
@@ -220,6 +221,54 @@ async function resetTtsFixture(baseUrl) {
   if (!response.ok) {
     throw new Error(`夹具：复位官方 TTS 失败 HTTP ${response.status} ${await response.text()}`)
   }
+}
+
+/**
+ * Center 客户端更新夹具（docs/09 §10）：通过真实管理员上传/发布接口写入一个带更新说明
+ * 的当前版本，供官网下载区、更新说明展示与管理端发布台场景使用。幂等：已有当前版本则跳过。
+ */
+async function seedReleaseFixture(baseUrl) {
+  const current = await fetch(`${baseUrl}/api/updates/current`)
+  if (current.ok) {
+    const body = await current.json()
+    if (body.current != null) return
+  }
+  const version = '9.9.9'
+  const installer = Buffer.from('cweb-release-fixture-installer')
+  const blockmap = Buffer.from('cweb-release-fixture-blockmap')
+  const sha512 = createHash('sha512').update(installer).digest('base64')
+  const manifest = [
+    `version: ${version}`,
+    'files:',
+    `  - url: Aurora-Setup-${version}.exe`,
+    `    sha512: ${sha512}`,
+    `    size: ${installer.byteLength}`,
+    '',
+  ].join('\n')
+  const token = await adminToken(baseUrl)
+  for (const [name, body] of [
+    ['latest.yml', Buffer.from(manifest, 'utf8')],
+    [`Aurora-Setup-${version}.exe`, installer],
+    [`Aurora-Setup-${version}.exe.blockmap`, blockmap],
+  ]) {
+    const upload = await fetch(
+      `${baseUrl}/api/admin/releases/upload?name=${encodeURIComponent(name)}`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' },
+        body,
+      },
+    )
+    if (!upload.ok) throw new Error(`夹具：上传更新资产 ${name} 失败 HTTP ${upload.status}`)
+  }
+  const publish = await fetch(`${baseUrl}/api/admin/releases/publish`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      releaseNotes: `## v${version} 更新说明\n\n- 说明来自 Aurora Center 发布记录。\n- 下载与安装仍由用户确认。`,
+    }),
+  })
+  if (!publish.ok) throw new Error(`夹具：发布客户端更新失败 HTTP ${publish.status}`)
 }
 
 /** 用桩机的 client token 真调网关 N 次，生成真实用量明细（不伪造 NDJSON） */
@@ -507,6 +556,7 @@ async function main() {
     await resetTtsFixture(baseUrl)
     await seedUsageRecords({ baseUrl, clientToken: stub.token })
     await seedPluginFixture(baseUrl)
+    await seedReleaseFixture(baseUrl)
     console.log(
       `夹具已就绪：假上游 127.0.0.1:${upstream.port}，灌入 ${SEED_USAGE_REQUESTS} 条用量明细`,
     )

@@ -17,7 +17,7 @@
  *    （electron-updater 会用这两个字段校验下载结果，不一致会导致更新失败）；
  * 3. `*.blockmap` 存在（差分下载的前提）；
  * 4. `win-unpacked/` 已打包完成：asar 存在、内置 skills 已随包、
- *    `app-update.yml` 指向公开仓库 Releases（否则装机后检查更新会失败）；
+ *    `app-update.yml` 指向 Aurora Center 公开更新源（否则装机后检查更新会失败）；
  * 5. 安装包内不含明文 API Key（粗筛 sk- 形态）。
  */
 import { createHash } from 'node:crypto'
@@ -153,16 +153,15 @@ record(
 const appUpdatePath = join(unpacked, 'resources', 'app-update.yml')
 if (await exists(appUpdatePath)) {
   const appUpdate = await fs.readFile(appUpdatePath, 'utf8')
-  const owner = readYamlScalar(appUpdate, 'owner')
-  const repo = readYamlScalar(appUpdate, 'repo')
+  const url = readYamlScalar(appUpdate, 'url') ?? ''
   record(
-    'app-update.yml 指向开源仓库 Releases',
-    owner === 'LinePixel2025' && repo === 'Aurora',
-    `${owner}/${repo}`,
+    'app-update.yml 指向 Aurora Center 更新源',
+    url.replace(/\/+$/, '').endsWith('/api/updates'),
+    url || '缺失',
   )
   record(
-    'app-update.yml provider 为 github',
-    readYamlScalar(appUpdate, 'provider') === 'github',
+    'app-update.yml provider 为 generic（不回退 GitHub）',
+    readYamlScalar(appUpdate, 'provider') === 'generic',
     readYamlScalar(appUpdate, 'provider'),
   )
 } else {

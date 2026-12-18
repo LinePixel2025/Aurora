@@ -21,6 +21,7 @@ import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline/promises'
 import { zipSync } from 'fflate'
+import { CENTER_RELEASE_NOTES_MAX } from '@aurora/shared'
 import type { Logger } from '@aurora/shared'
 import { AuthStore } from './auth.js'
 import { ClientRegistry } from './clients.js'
@@ -50,7 +51,7 @@ const USAGE = `aurora-center —— Aurora Center 控制中心（docs/12）
   aurora-center users   remove <名>
                         # 写命令（add / passwd / remove）需先停服，见 docs/12 §9
   aurora-center status  [--data <dir>]
-  aurora-center releases publish --server <url> --user <名> [--password <密码>] --dir <目录>
+  aurora-center releases publish --server <url> --user <名> [--password <密码>] --dir <目录> [--notes-file <说明.md>]
   aurora-center plugins list   --server <url> --user <名> [--password <密码>]
   aurora-center plugins publish --server <url> --user <名> [--password <密码>] --dir <插件目录> [--changelog <说明>]
   aurora-center plugins unpublish --server <url> --user <名> --id <插件 id> --version <版本>
@@ -102,7 +103,9 @@ async function runReleases(
   err: (s: string) => void,
 ): Promise<number> {
   if (positional(argv, 0) !== 'publish') {
-    err('用法：aurora-center releases publish --server <url> --user <名> --dir <目录>')
+    err(
+      '用法：aurora-center releases publish --server <url> --user <名> --dir <目录> [--notes-file <说明.md>]',
+    )
     return 2
   }
   const rest = argv.slice(1)
@@ -114,6 +117,26 @@ async function runReleases(
   if (server === '' || dir === undefined) {
     err('缺少 --server 或 --dir')
     return 2
+  }
+  const notesFile = flagOf(rest, '--notes-file')
+  if (rest.includes('--notes-file') && notesFile === undefined) {
+    err('--notes-file 缺少文件路径')
+    return 2
+  }
+  let releaseNotes: string | undefined
+  if (notesFile !== undefined) {
+    try {
+      releaseNotes = await fs.readFile(notesFile, 'utf8')
+    } catch (error) {
+      err(
+        `无法读取更新说明 ${notesFile}：${error instanceof Error ? error.message : String(error)}`,
+      )
+      return 2
+    }
+    if (releaseNotes.replace(/\r\n?/g, '\n').trim().length > CENTER_RELEASE_NOTES_MAX) {
+      err(`更新说明超过 ${CENTER_RELEASE_NOTES_MAX} 字符上限`)
+      return 2
+    }
   }
   const latest = await fs.readFile(join(dir, 'latest.yml'), 'utf8').catch(() => '')
   const version = /^version:\s*(\S+)\s*$/m.exec(latest)?.[1] ?? ''
@@ -160,7 +183,8 @@ async function runReleases(
   }
   const publish = await fetch(`${server}/api/admin/releases/publish`, {
     method: 'POST',
-    headers: auth,
+    headers: releaseNotes === undefined ? auth : { ...auth, 'Content-Type': 'application/json' },
+    ...(releaseNotes === undefined ? {} : { body: JSON.stringify({ releaseNotes }) }),
   })
   const publishBody = (await publish.json().catch(() => ({}))) as {
     current?: { version?: string }
