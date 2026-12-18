@@ -236,7 +236,7 @@ electron-builder 首次打包会下载两样东西：Electron 发行包与打包
 | 命令 | 覆盖内容 | 是否需要网络 |
 |---|---|---|
 | `pnpm test` | `UpdateService` 状态机 13 项（含错误降级、busy 去重、进度换算）+ 更新说明归一 / 弹窗策略（`update-notice`）单测 | 否 |
-| `pnpm verify:release` | 产物验收 14 项：安装包/`latest.yml` 版本一致、**sha512 与 size 与实际文件一致**、blockmap、asar、内置 skills、`app-update.yml` 指向、无明文密钥 | 否 |
+| `pnpm verify:release` | 产物验收 15 项：安装包/`latest.yml` 版本一致、**sha512 与 size 与实际文件一致**、blockmap、asar、内置 skills、`app-update.yml` 指向 Aurora Center、无明文密钥 | 否 |
 | `pnpm verify:update` | **端到端**：本地起更新源（伪装新版本），启动已打包应用 → 真的报告"发现新版本" | 否（需先打包） |
 | `AURORA_SMOKE=1 pnpm dev` | 开发态 `update:getState` 为 `disabled` 且 `check` 安全降级 | 否 |
 

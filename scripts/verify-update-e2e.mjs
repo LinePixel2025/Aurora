@@ -103,7 +103,10 @@ const workDir = await fs.mkdtemp(join(tmpdir(), 'aurora-update-e2e-'))
 const userData = join(workDir, 'userData')
 
 console.log(`启动打包应用验证更新发现：feed=${feed}（伪装新版本 ${FAKE_VERSION}）`)
-const child = spawn(exePath, [`--user-data-dir=${userData}`], {
+// 打包版默认会按 general.requireAdmin 尝试 UAC 重启；UAC 会用新的环境块拉起子进程，
+// 自测用的 AURORA_UPDATE_FEED / AURORA_UPDATE_AUTODELAY_MS 会因此丢失，原进程随即退出。
+// 这里只跳过测试实例的自动提权重启（不授予管理员权限），让更新链路的临时环境变量生效。
+const child = spawn(exePath, [`--user-data-dir=${userData}`, '--aurora-elevated'], {
   env: {
     ...process.env,
     AURORA_UPDATE_FEED: feed,
@@ -171,7 +174,11 @@ record(
   logText.length > 0,
   logText === '' ? `stderr=${stderr.slice(0, 200)}` : `${logText.length} 字节`,
 )
-record('更新源被环境变量覆盖（自测开关生效）', logText.includes('更新源被环境变量覆盖'), '')
+record(
+  '更新源被环境变量覆盖（自测开关生效）',
+  logText.includes('使用 Aurora Center 更新源') && logText.includes(feed),
+  '',
+)
 record(
   `发现了伪装的新版本 ${FAKE_VERSION}`,
   logText.includes(`发现新版本`) && logText.includes(FAKE_VERSION),

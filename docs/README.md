@@ -6,24 +6,22 @@
 代码结构、接口与交互以实现前的最新文档为准，如需偏离，先改文档再改代码。
 
 > **开源与发布**：项目以 [MIT License](../LICENSE) 开源；安装包、`latest.yml` 与
-> `*.blockmap` 统一发布在本仓库 [GitHub Releases](https://github.com/LinePixel2025/Aurora/releases)。
+> `*.blockmap` 同时发布在本仓库 [GitHub Releases](https://github.com/LinePixel2025/Aurora/releases)
+> 与 Aurora Center 更新源（双投）。
 > 2026-10-31 起不再使用独立的 `Aurora-releases` 仓库，拓扑见 [09 §1](./09-packaging-release.md)。
 
 ## 当前实现状态
 
-**当前发布 v0.9.0：文件互传强制双模式、REST API 与分级限额**（配置 Schema **v48**
-（v47 → v48 迁移）；插件 API 仍为 **v1**；Aurora Center 独立版本线为 **0.9.0**）——Center
-文件页与控制台可明确选择「Aurora Center 中转 / 局域网直传」，选定后强制且失败直接报原因；
-新增面向鸿蒙 App 的文件传输 REST API；中转按账号角色限额（普通 500 MB / 管理员 1 GB），
-局域网直传不限大小。完整更新点与验收结果见
-[release-notes/v0.9.0.md](./release-notes/v0.9.0.md)。
+**桌面最新发布 [v0.9.3](./release-notes/v0.9.3.md)**（2026-12-18）。更新中心统一走 Aurora Center，
+新增独立的「关于 Aurora」页与启动自动检查开关；设置页重构并加入搜索、悬浮说明与滚动边缘渐变，
+主界面简化为两行输入卡并加入边缘渐变模糊。配置 Schema 保持 **v49**，插件 API 仍为 **v1**；
+[Aurora Center](./12-aurora-center.md) 独立包版本为 **0.9.1**。
+使用方法见[用户指南](./10-user-guide.md)，交互与截图验收见[界面规格](./07-ui-spec.md)。
 
-**上一发布 v0.8.9：Center 文件双向流转与持续进度卡**——新增网页向客户端发送文件、本机文件
-传输账本 / 详情页与插件持续进度卡，流光进度卡按进度点亮。完整说明见
-[release-notes/v0.8.9.md](./release-notes/v0.8.9.md)。
+**上一发布 [v0.9.2](./release-notes/v0.9.2.md)**：主界面和设置页支持批量归档、删除会话；
+Computer Use 新增实验性 Cua 驱动，升级到配置 v49 时默认保留 PowerShell。
 
-更早的逐版说明（**v0.8.7 及以前**）不再在本文维护，逐版见
-[`release-notes/`](./release-notes/) 与 [04-roadmap.md](./04-roadmap.md) 的「实现说明」；
+更早版本见 [`release-notes/`](./release-notes/) 与 [04-roadmap.md](./04-roadmap.md) 的「实现说明」；
 本文只保留最近两次发布，避免与发布说明重复增长。
 
 **鼠标键盘模拟已由 Computer Use 落地**（v39，随 v0.5.9 发布；用户显式授权 + 多模态模型门控，

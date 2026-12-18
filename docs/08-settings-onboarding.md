@@ -2,11 +2,11 @@
 
 状态：`已定稿`（v1 基线）
 
-## 1. 配置 Schema（config.json，v37）
+## 1. 配置 Schema（config.json，v49）
 
 ```jsonc
 {
-  "version": 37,
+  "version": 49,
   "general": {
     "language": "zh-CN",
     "launchAtLogin": false,
@@ -425,9 +425,9 @@
     写 `{}`），并删除 provider 级的旧键（见 §2）。
 - `llm.providers.<id>.modelParams.<modelId>.contextWindow`（**v11 新增，v23 起按模型绑定**）：
   该模型的**上下文窗口**（token，整数，
-  `0 … 2_000_000`，`.default(0)`）。**唯一用途**是对话窗输入框底部「上下文详解」条的
+  `0 … 2_000_000`，`.default(0)`）。**唯一用途**是对话工具行上下文仪表的
   **占用比例分母**（`promptTokens / contextWindow`，见 07 §2.3 与 06 §16.2）。
-  - `0` = **未知**：此时只显示 token 数与字符数，**不显示进度条与百分比** —— 分母不知道就不编；
+  - `0` = **未知**：仪表不显示百分比，悬停可查看模型回传的 token 数；
   - 刻意**不做内置的「模型名 → 窗口大小」对照表**：模型名千变万化，猜错一个数量级比不显示更误导
     （用户会以为快爆上下文了，或以为还很空）。取值来源就是用户在设置页照服务商文档填；
   - 设置页入口在「AI 模型」卡的**模型行内展开的参数**里
@@ -1129,9 +1129,10 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
   计划任务做最高权限自启（见 docs/09 §8）。
   `general.language` 是**未生效的死字段** —— Schema 里保留（避免再动一次配置版本），但**没有 i18n 消费方**，
   改它不会改变界面语言，因此**设置页与引导页都不再显示该选择器**（保存时仍原样回传，配置不丢）。
-- **页面骨架**：所有页面统一「标题 + 一句话说明 + 分组卡片」（`theme.css` 的
-  `.page` / `.page-title` / `.page-sub` + `settings/settings.css` 的 `.section-card` /
-  `.section-title` / `.section-desc` / `.empty-state`）；侧栏按「本机 / 智能 / Agent / 系统」四组排列。
+- **页面布局与搜索**：左栏固定搜索框，按本机、智能、Agent、系统四组列出页面。按 Ctrl+F 聚焦搜索框，
+  通过页面名或常用关键词筛选，Enter 打开首项，Esc 优先退出搜索。左右栏独立滚动，滚离顶部后顶部渐变模糊。
+  右侧标题栏显示当前页名，补充说明可通过问号悬停、点击或键盘聚焦查看。权限、出网、不可撤销后果与错误保持可见。
+  通用页开关与选择即时保存，快捷键按回车或失焦时保存。交互细节见 [07 §2.5](./07-ui-spec.md)。
 - **页面结构（2026-12 起 17 页、四组）**：`SETTINGS_PAGE_IDS = ['general', 'sessions', 'modes',
   'notifications', 'llm', 'voice', 'agent-tools', 'agent-browser', 'agent-subagents', 'agent-skills',
   'agent-mcp', 'awareness', 'center', 'plugins', 'advanced', 'about']`（数组顺序即截图出图顺序，共 16 项；

@@ -138,11 +138,11 @@ async function toggleEdgeBar(): Promise<void> {
         <div class="column grow">
           <input
             :value="general.hotkey"
-            @change="saveHotkey"
-            @keydown.enter="($event.target as HTMLInputElement).blur()"
             type="text"
             spellcheck="false"
             placeholder="Alt+Space"
+            @change="saveHotkey"
+            @keydown.enter="($event.target as HTMLInputElement).blur()"
           />
           <AppToast v-if="hotkeyStatus !== null && !hotkeyStatus.registered" tone="warn">
             {{ hotkeyStatus.message ?? '快捷键注册失败，请换一个组合' }}
@@ -202,11 +202,11 @@ async function toggleEdgeBar(): Promise<void> {
         >
           <input
             :value="general.edgeBar.opacity"
-            @change="saveOpacity"
             type="number"
             min="0.2"
             max="1"
             step="0.05"
+            @change="saveOpacity"
           />
         </PreferenceRow>
 

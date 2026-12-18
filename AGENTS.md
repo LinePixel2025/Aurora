@@ -16,8 +16,8 @@ apps/desktop/
   src/preload/       沙箱化 contextBridge 白名单（自包含，见下）
   src/renderer/      四个窗口入口：edge-bar / chat /
                      settings / onboarding + shared/ 共享组件
-                     （chat 即主界面：1280×800 常驻三栏；可直接输入的快速对话在**提示条面板**
-                     ——窗口 focusable 跟随展开/收起切换；主界面左栏固定项点击切 quick 会话；
+                     （chat 即主界面，1280×800 常驻三栏，左栏固定项切换快速会话。
+                     提示条面板不承载对话输入，窗口保持 focusable: false。
                      主界面与设置有 Windows 式「最小化 / 关闭」caption 按钮，关闭 = 隐藏）
 packages/shared/     配置 Schema、SettingsStore、IPC 契约、模式/窗口类型
   src/main/automation/ 自动化引擎：调度（trigger 评估）、操作组件执行、定义与历史存储、
@@ -33,7 +33,7 @@ docs/                项目文档（SSOT，01–11 分册）
 ```
 
 版本号以各 `package.json` 为准，**根 `README.md` 的版本与状态可能滞后**，当前进度看 `docs/README.md` 与 `docs/04-roadmap.md`。
-当前桌面发布 **v0.9.0**；Aurora Center 独立版本线为 **0.9.0**。
+当前桌面发布 **v0.9.3**，Aurora Center 独立包版本为 **0.9.1**。
 
 ## 常用命令
 
@@ -181,7 +181,7 @@ pnpm package          # 构建 + electron-builder NSIS 安装包
   **绝不允许裸 `v-html` 模型原文**；链接 scheme 走 markdown-it `validateLink`（`javascript:` 拒绝）；
   外链一律 `target=_blank` + `rel="noopener noreferrer nofollow"`；图片降级为链接（生产 CSP `img-src 'self' data:` 会拦远程图）。
 - **文件 / 命令安全**：MCP 服务器以用户显式配置的 argv 数组启动、**绝不经过 shell**；Skill 的 `scripts/` 永不自动执行；敏感工具用 `sensitivity: 'confirm'` 标记，需确认后才执行（确认链路抛错按拒绝处理）。
-- **配置改动**（当前 `CONFIG_VERSION = 48`）：Schema 在 `packages/shared/src/config/schema.ts`，改字段必须走版本迁移链（`migrations.ts`）并同步更新 `docs/08 §1`；`pnpm verify` 会断言 `version === CONFIG_VERSION` 与 `v0 → 当前版本` 的迁移条数，版本推进后必须复跑。
+- **配置改动**（当前 `CONFIG_VERSION = 49`）：Schema 在 `packages/shared/src/config/schema.ts`，改字段必须走版本迁移链（`migrations.ts`）并同步更新 `docs/08 §1`；`pnpm verify` 会断言 `version === CONFIG_VERSION` 与 `v0 → 当前版本` 的迁移条数，版本推进后必须复跑。
 - **界面文案口径**（用户连续两轮点名「冗杂」）：区组说明段 **≤45 汉字**、字段 hint **≤40 汉字**，各只写 1 句；
   **不写 `docs/xx §n` 这类文档引用**；删的是冗余，**边界 / 后果 / 修复路径必须保留**；
   改文案后要同步核对断言了原文串的探针场景（`chat-composer-slash` 等）。

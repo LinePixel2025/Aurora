@@ -8082,7 +8082,9 @@ export function chatStreamCheck(marker: string, reasoningMarker: string): string
     const users = document.querySelectorAll('.message.r-user').length
     const usageText = textOf('[data-field="chat.context-usage"]')
     const cacheText = textOf('[data-field="chat.context-cache"]')
-    const totals = textOf('.ctx-total')
+    // 2026-12 输入卡精简后累计从独立状态条收进工具行仪表：
+    // 可视区只留图标与百分比，完整用量 / 缓存 / 累计放进无障碍说明「.ctx-description」。
+    const totals = textOf('[data-field="chat.context"] .ctx-description')
     const stillStreaming = document.querySelector('.thread.streaming') !== null
     // 流式期间消息区必须处于 aria-busy=true（可访问性，docs/07 §5.4）：
     // 这比"文案里有没有新字"更能钉住"读屏器不会被逐 token 刷屏"这件事 ——
@@ -8138,6 +8140,7 @@ export function chatStreamCheck(marker: string, reasoningMarker: string): string
         usageText.indexOf('暂无用量数据') === -1 &&
         /[0-9]/.test(usageText) &&
         /[0-9]/.test(totals) &&
+        totals.indexOf('累计') !== -1 &&
         // 缓存命中片段（docs/06 §21.4）：桩服务每轮都回 512 命中 / 512 prompt，占比恒 100%。
         // 折叠条文案是"平均缓存命中 N%"（totals 口径）——占比必须出现；
         // "平均缓存命中"前缀同时钉住"provider 没回传时整段不渲染"的口径没被改坏。

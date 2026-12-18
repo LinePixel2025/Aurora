@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* global process */
 /**
- * 从模板创建一个新插件（工具包 v0.9.1）。
+ * 从模板创建一个新插件（工具包 v0.9.3）。
  *
  *   node tools/create-plugin.mjs <插件目录> [--id com.example.foo] [--name "显示名"] [--version 0.1.0]
  *

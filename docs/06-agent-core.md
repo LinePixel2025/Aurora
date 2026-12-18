@@ -319,7 +319,7 @@ export interface LlmProvider {
   而是内核常量 `RUNAWAY_MAX_ROUNDS = 512`（防失控兜底，正常任务碰不到；对齐主流代理
   "跑到模型自己收敛"的做法 —— 原来默认 32 轮，长任务半路断、还要用户点「继续」）。
   token **只统计不限制**：`budget.usedTokens` 照常累加 provider 回传的真实用量、照常显示在
-  任务面板与上下文条上，但没有任何触顶判定（原 `agent.loop.maxTotalTokens` 与
+  任务面板与上下文仪表上，但没有任何触顶判定（原 `agent.loop.maxTotalTokens` 与
   `autoContinueRounds` 一并删除，迁移 `v33 → v34` 见 08 §2）。
 - **续跑要把 job 上的 `maxRounds` 刷成当前生效值**（2026-10-17）：它在建档那一刻写死，
   而老 job 文件里可能存着 v33 时代用户配的 8 / 32。循环读的是新值，
@@ -585,7 +585,7 @@ AGENTS.md 注入（`projectInstructions(sessionId)`，每轮组装提示词时�
   `usedTokens`（本次请求累计消耗，只用于展示与记账）。**正常收敛时没有 `pendingReason`**：
   它不是"每次结束都有的字段"，渲染层不能靠它来判断请求是否成功。
 - **token 只统计不限制（v34）**：`usedTokens` 只累加 provider 回传的真实用量，随 `done` 与
-  `job` 事件上报、在任务面板 / 上下文条上显示；没有任何触顶判定
+  `job` 事件上报、在任务面板 / 上下文仪表上显示；没有任何触顶判定
   （原 `agent.loop.maxTotalTokens` 与 `pendingReason: 'budget'` 一并删除）。
 - **同轮工具并发（对齐主流 Agent：一轮里的批量查询不该排长队）**：`ToolDefinition.parallel`
   是工具自己的**显式 opt-in**（不是按 `sensitivity` 推出来的类别 —— 只读 ≠ 无副作用，
@@ -2097,13 +2097,13 @@ provider 配置组（`stt.*` / `imagegen.*`）与 TTS 同构但独立，见 docs
 现在每轮结束时转发一条 `AgentEvent { type: 'usage', round, usage }`：
 
 - `promptTokens` 就是**这一轮真实占用的上下文长度**（系统提示词 + 历史 + 本轮内容），
-  是输入框底部「上下文详解」的唯一分子来源；逐轮累加即本会话消耗；
+  是输入工具行上下文仪表的唯一分子来源；逐轮累加即本会话消耗；
 - **分母（上下文窗口）来自当前生效模型**：取
   `llm.providers.<id>.modelParams.<modelId>.contextWindow`（`modelId` = 该 provider 的 `model`，
   未命中的键由 `resolveModelParams` 回落 `0` = 窗口未知）—— v23 起窗口是**随模型绑定**的事实，
   不再是 provider 级的单个值（§3 / §3.1）；
-- 「上下文详解」卡保留**四行**：本轮输入 / 上下文窗口 / 模型 / 平均缓存命中
-  （2026-10-03 起，缓存命中从折叠条搬进详解卡）；缺用量时显示「暂无用量数据」
+- 「上下文详解」卡保留**四行**：本轮输入 / 上下文窗口 / 模型 / 平均缓存命中，
+  卡头显示会话累计 token。缺用量时悬停显示「暂无用量数据」
   （不编造分母），平均缓存命中的展示口径见 §21.4；
 - **只用于展示，累计除外**：`latest`（本轮占用）不落盘 —— 重放历史时重新收集没有意义；
   但逐轮累计自 2026-10-03 起写进 `meta.usage`（会话级持久累计，见 §4「会话级用量累计」），
@@ -2578,9 +2578,9 @@ Aurora 只讲 OpenAI 兼容协议，而主流网关（DeepSeek / OpenAI / 硅基
   **两者都缺 → `undefined`，不拿其它数字冒充**（例如拿 `prompt_tokens` 填进去）——
   0 与「没回传」在界面上必须可区分。实现上 `cachedTokens` 在缺省时**整个字段不出现在 `usage`
   事件里**（不是带一个 `undefined` 的键），与同目录 `done` 事件的缺省口径一致。
-- 展示口径（2026-10-03 起）：对话窗「上下文详解」条显示**平均缓存命中率**——
+- 展示口径（2026-10-03 起）：上下文仪表的悬浮提示与明细卡显示**平均缓存命中率**——
   分子 / 分母都是**累计**（`usage.totals.cachedTokens / usage.totals.promptTokens`），
-  折叠态文案形如 `512 / 128k · 平均缓存命中 100%`（命中片段是
+  按钮的无障碍说明包含 `512 / 128k · 平均缓存命中 100%`（命中片段是
   `data-field="chat.context-cache"`，嵌在 `chat.context-usage` 文案里）：
   - 单轮命中率抖动大，平均值才反映 provider 缓存的真实收益；绝对数（累计命中 / 累计输入）
     在展开的详解卡里；

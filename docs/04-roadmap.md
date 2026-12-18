@@ -2,7 +2,12 @@
 
 状态：`进行中`——P0–P5 已完成，P6 打包 / 自动更新 / 日志 / 文档完成（签名与启动优化待做），
 P6+「假开关」补齐与 P6++ 电脑操控已完成，P7 的 ClassIsland 联动已完成、Work Mode 初步实装（Code Mode 已于 v45 删除）；
-**当前实际发布 v0.9.0（2026-12-13），Aurora Center 0.9.0**。
+**桌面最新发布 [v0.9.3](./release-notes/v0.9.3.md)（2026-12-18），Aurora Center 包版本 0.9.1**。
+
+- v0.9.3 将客户端更新源统一到 Aurora Center，新增「关于 Aurora」与启动自动检查开关；
+  重构设置页并加入搜索、悬浮说明，简化主界面与两行输入卡，为可滚动区域加入边缘渐变模糊。
+- [v0.9.2](./release-notes/v0.9.2.md) 增加会话批量管理和可选 Cua 驱动，配置升至 v49。
+- [v0.9.1](./release-notes/v0.9.1.md) 增加插件传输接口和局域网入站放行。
 
 > **版本口径**：2026-09-25 版本体系重构前，本文用 `v0.6.0` / `v0.7.0` / `v0.8.0` 表示里程碑
 > （P6+ / P6++ / 语音轮），**它们不是真实 tag**；实际发布从 `v0.0.1` 起，逐版见
@@ -634,12 +639,12 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
 ## 2026-12 Computer Use 驱动替换评估（Cua Driver，阶段 4 结论）
 
 - 评估「用 TryCUA Cua Driver（`@trycua/cua-driver@0.76.2`）替换 Computer Use 动作执行引擎」：
-  阶段 1–3 在分支 `risk/cu-cua-sdk` 完成 Spike、设计与可选后端（`computerUse.backend`，v49，默认仍 `powershell`），未合并未推送。
+  阶段 1–3 在分支 `risk/cu-cua-sdk` 完成 Spike、设计与可选后端（`computerUse.backend`，v49，默认仍 `powershell`），已随 v0.9.2 发布。
 - 阶段 4（2026-12-17）按 `plans/README.md` §6 建议阈值量化验收：同机 Electron 对比 5 类动作各 20 次，
   Cua 单动作 p95 仅 click 达标（1.27×），typeText 1.78× / hotkey 1.88× / uiInvoke 3.51× / scroll 11.35× 超 PowerShell 1.5×；
   回退前台比例 WinForms 40% / Electron 60%（> 20%）；全部动作后台完成占比 60% / 40%（< 90%）；
   安装包增量 +7.08 MiB（达标）、标准用户可用、200 次连续动作稳定、回归通过；杀软误报未验证（本机 Defender 关闭）。
-- **结论：No-Go（不设默认、不推广）**；默认后端保持 PowerShell。阶段 3 实现与依赖暂留分支，是否采用阈值 / 是否回滚待用户决定。
+- **结论：No-Go（不设默认、不推广）**；默认后端保持 PowerShell。v0.9.2 仅将 Cua 作为实验性选项提供。
   详见 `plans/artifacts/04-decision.md` 与 `04-metrics.json`。
 - 阶段 5（2026-12-17，首轮优化完成）：按用户新口径继续优化 Cua：快照元素表 + 后台 click token invoke 使 WinForms click p95 244.7→5.1 ms，WinForms scroll 后台 20/20（回退率 40%→20%）；Chromium 的 UIA scroll 隔次 no-op 不可靠，保留坐标前台路径；Electron 后台尝试 40/40=100%，3 轮整体 p95 中位约 1.29× PowerShell（单轮因 PS click 双峰波动 1.24–1.77×）。
 - 阶段 5 第二轮与决策（2026-12-18）：复核 Chromium x,y 元素像素形式 type/hotkey/press + 后台仍被拒（0.76.2 无合规后台路径，仅记录）；Electron 坐标 click 与 token click 同速（约 54 ms）；修复内部 `element_token` 失效（`view_stale`）时回退原坐标路径重试、清该窗口过期元素表（不再向模型抛 `E_CU_VIEW_STALE`）；回归 typecheck / 相关 vitest 144 / format / 定向冒烟 3.9 252/252 全绿。**用户确认**：整体聚合 p95 改用多轮取中位（三轮中位 1.29× ≤ 1.5× 达标）、Chromium 后台 typeText / hotkey / scroll 接受「不支持后台、仅记录」、阶段 5 改动提交到 `risk/cu-cua-sdk`（仅本议题文件，未 push）。详见 `plans/artifacts/05-optimization-notes.md` §6。
