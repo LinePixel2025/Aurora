@@ -99,10 +99,6 @@ function asNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
-function asBoolean(value: unknown): boolean | undefined {
-  return typeof value === 'boolean' ? value : undefined
-}
-
 function firstString(...values: unknown[]): string | undefined {
   for (const value of values) {
     const text = asString(value)

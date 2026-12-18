@@ -1505,7 +1505,7 @@ describe('CuaBackend 指针 / 守卫探针 / 窗口 / UIA', () => {
   })
 
   it('diagnose 同时报告探针 PowerShell/UIA 与 Cua 握手结果（任一不就绪 → ready=false）', async () => {
-    const { backend, guard } = makeBackend()
+    const { backend } = makeBackend()
     const health = await backend.diagnose()
     expect(health).toMatchObject({ kind: 'cua', ready: true, version: '0.76.2', uia: true })
     expect(health.details?.['powershell']).toBe('7.6.11')
