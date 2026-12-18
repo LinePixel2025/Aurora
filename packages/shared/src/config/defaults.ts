@@ -346,6 +346,7 @@ export const DEFAULT_NOTIFICATIONS = {
  */
 export const DEFAULT_COMPUTER_USE = {
   enabled: false,
+  backend: 'powershell',
   showVirtualCursor: true,
   glow: true,
   showHud: true,

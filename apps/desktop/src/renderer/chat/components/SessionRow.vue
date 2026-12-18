@@ -18,6 +18,9 @@
  * `afterArchive:{mainRows:2,archiveRows:2,inArchive:false,inMain:false}`）。
  * 会话 id 是这一行唯一不会随渲染时间漂移的身份键；`.item-title` 只作标题展示，
  * 空标题会回落成「新会话」而重复，不能单独当身份键。
+ *
+ * 批量管理（2026-12，docs/07 §2.3）：`selectable` 时行左侧出现复选框、隐藏单条归档钮，
+ * 点复选框或会话主体都只上报 `toggleSelect`（不切换会话）；默认态 DOM 与原先完全一致。
  */
 import { computed } from 'vue'
 import type { ChatSessionSummary } from '@aurora/shared'
@@ -36,11 +39,16 @@ const props = defineProps<{
   archived?: boolean
   /** 非当前会话的活动态（running / unread / error；缺省 = 不显示状态点） */
   state?: SessionRowState
+  /** 批量管理模式：显示复选框、点击整行只切选中（隐藏单条归档钮） */
+  selectable?: boolean
+  /** 批量管理模式下该行是否已选中 */
+  selected?: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'select', id: string): void
   (event: 'toggleArchive', id: string, archived: boolean): void
+  (event: 'toggleSelect', id: string): void
 }>()
 
 const isActive = computed(() => props.item.id === props.activeId)
@@ -71,16 +79,44 @@ function formatRelativeTime(iso: string): string {
   if (date.toDateString() === yesterday.toDateString()) return '昨天'
   return date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
 }
+
+/** 批量模式下点会话主体 = 切换选中；默认态仍是切换会话 */
+function onPrimaryClick(): void {
+  if (props.selectable === true) emit('toggleSelect', props.item.id)
+  else emit('select', props.item.id)
+}
 </script>
 
 <template>
-  <div class="nav-row hover-fill" :data-session-id="item.id" :class="{ active: isActive }">
+  <div
+    class="nav-row hover-fill"
+    :data-session-id="item.id"
+    :class="{
+      active: isActive,
+      selectable: props.selectable === true,
+      selected: props.selectable === true && props.selected === true,
+    }"
+  >
+    <label
+      v-if="props.selectable === true"
+      class="row-check"
+      :title="props.selected === true ? '取消选择' : '选择会话'"
+    >
+      <input
+        type="checkbox"
+        class="row-checkbox"
+        :checked="props.selected === true"
+        :aria-label="`选择会话：${title}`"
+        data-field="chat.session-checkbox"
+        @change="emit('toggleSelect', item.id)"
+      />
+    </label>
     <button
       type="button"
       class="nav-item press"
       :class="{ active: isActive }"
       :title="title"
-      @click="emit('select', item.id)"
+      @click="onPrimaryClick"
     >
       <span class="item-title">{{ title }}</span>
       <span v-if="isCenter" class="item-tag tiny" title="来自 Aurora Center 网页端">Center</span>
@@ -109,6 +145,7 @@ function formatRelativeTime(iso: string): string {
       少了它就会「顺手把会话也切了」。
     -->
     <button
+      v-if="props.selectable !== true"
       type="button"
       class="row-action press"
       :data-action="props.archived ? 'chat.unarchive-session' : 'chat.archive-session'"
@@ -133,6 +170,29 @@ function formatRelativeTime(iso: string): string {
 
 .nav-row.active {
   background: var(--fill-2);
+}
+
+.nav-row.selected {
+  background: color-mix(in srgb, var(--aurora-blue) 12%, transparent);
+}
+
+/* 批量模式复选框：24px 命中区 + 原生 checkbox（保留键盘 / 读屏语义） */
+.row-check {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: var(--space-1);
+  cursor: pointer;
+}
+
+.row-checkbox {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--aurora-blue);
+  cursor: pointer;
 }
 
 .nav-item {

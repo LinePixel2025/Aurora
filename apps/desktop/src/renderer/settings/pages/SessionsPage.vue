@@ -14,6 +14,10 @@
  *
  * 列表类编辑沿用本仓库既定的**即时保存**口径（无「保存」按钮，与 WorkSection /
  * SubjectsEditor 一致），每次带**完整 `projects` 子树** —— `settings:update` 是顶层浅合并。
+ *
+ * 批量管理（2026-12，docs/08 §7）：会话区组右上「批量管理」进入选择模式，行首出现复选框，
+ * 操作条提供全选 / 批量归档 / 批量取消归档 / 两步确认批量删除；与左栏共用
+ * `shared/sessionBatch.ts` 的逐会话 IPC 执行口径，不新增通道与配置字段。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import type {
@@ -24,9 +28,15 @@ import type {
 } from '@aurora/shared'
 import AppButton from '../../shared/components/AppButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
+import SessionBatchBar from '../../shared/components/SessionBatchBar.vue'
 import SettingField from '../../shared/components/SettingField.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 import { appendProject, pickProjectEntry } from '../../shared/projects.js'
+import {
+  archiveSessionsBatch,
+  deleteSessionsBatch,
+  summarizeSessionBatchOutcome,
+} from '../../shared/sessionBatch.js'
 
 const settingsStore = useSettingsStore()
 
@@ -126,6 +136,143 @@ const sessions = ref<ChatSessionSummary[]>([])
 /** 正在等第二次确认删除的会话 id（两步确认：第一次点只翻状态，第二次才真删） */
 const confirmingId = ref<string | null>(null)
 
+// ───────────────────────── 批量管理（2026-12，docs/08 §7）─────────────────────────
+
+const selecting = ref(false)
+const selectedIds = ref<string[]>([])
+const batchBusy = ref(false)
+const confirmingBatchDelete = ref(false)
+
+const selectedIdSet = computed(() => new Set(selectedIds.value))
+const validSelectedIds = computed(() =>
+  sessions.value.filter((item) => selectedIdSet.value.has(item.id)).map((item) => item.id),
+)
+const selectedActiveIds = computed(() =>
+  sessions.value
+    .filter((item) => selectedIdSet.value.has(item.id) && item.archived !== true)
+    .map((item) => item.id),
+)
+const selectedArchivedIds = computed(() =>
+  sessions.value
+    .filter((item) => selectedIdSet.value.has(item.id) && item.archived === true)
+    .map((item) => item.id),
+)
+const allSelected = computed(
+  () =>
+    sessions.value.length > 0 && sessions.value.every((item) => selectedIdSet.value.has(item.id)),
+)
+
+function isSelected(id: string): boolean {
+  return selectedIdSet.value.has(id)
+}
+
+function exitSelection(): void {
+  selecting.value = false
+  selectedIds.value = []
+  confirmingBatchDelete.value = false
+}
+
+function toggleSelecting(): void {
+  if (batchBusy.value) return
+  confirmingId.value = null
+  if (selecting.value) {
+    exitSelection()
+    return
+  }
+  selecting.value = true
+  selectedIds.value = []
+  confirmingBatchDelete.value = false
+  saved.value = null
+  error.value = null
+}
+
+function toggleSelect(id: string): void {
+  if (batchBusy.value) return
+  confirmingBatchDelete.value = false
+  selectedIds.value = selectedIdSet.value.has(id)
+    ? selectedIds.value.filter((item) => item !== id)
+    : [...selectedIds.value, id]
+}
+
+function toggleSelectAll(): void {
+  if (batchBusy.value) return
+  confirmingBatchDelete.value = false
+  selectedIds.value = allSelected.value ? [] : sessions.value.map((item) => item.id)
+}
+
+function cancelDeleteConfirm(): void {
+  confirmingBatchDelete.value = false
+}
+
+function onSessionRowClick(id: string): void {
+  if (selecting.value) toggleSelect(id)
+}
+
+/** 新建 / 删除 / 归档后剔除已不存在的选中项；列表清空时自动退出批量模式 */
+function pruneSelection(): void {
+  if (!selecting.value) return
+  const alive = new Set(sessions.value.map((item) => item.id))
+  const next = selectedIds.value.filter((id) => alive.has(id))
+  if (next.length !== selectedIds.value.length) selectedIds.value = next
+  if (sessions.value.length === 0) exitSelection()
+}
+
+async function archiveSelected(archived: boolean): Promise<void> {
+  if (batchBusy.value) return
+  const ids = archived ? selectedActiveIds.value : selectedArchivedIds.value
+  if (ids.length === 0) return
+  batchBusy.value = true
+  confirmingBatchDelete.value = false
+  saved.value = null
+  error.value = null
+  try {
+    const outcome = await archiveSessionsBatch(ids, archived)
+    const summary = summarizeSessionBatchOutcome(archived ? '归档' : '取消归档', outcome)
+    if (summary.tone === 'ok') saved.value = summary.text
+    else error.value = summary.text
+    const failedIds = new Set(outcome.failed.map((item) => item.id))
+    if (failedIds.size > 0) {
+      selectedIds.value = selectedIds.value.filter((id) => failedIds.has(id))
+    } else {
+      exitSelection()
+    }
+    await loadSessions()
+  } finally {
+    batchBusy.value = false
+  }
+}
+
+async function deleteSelected(): Promise<void> {
+  if (batchBusy.value) return
+  if (!confirmingBatchDelete.value) {
+    confirmingBatchDelete.value = true
+    saved.value = null
+    error.value = null
+    return
+  }
+  const ids = validSelectedIds.value
+  if (ids.length === 0) return
+  batchBusy.value = true
+  saved.value = null
+  error.value = null
+  try {
+    const outcome = await deleteSessionsBatch(ids)
+    const summary = summarizeSessionBatchOutcome('删除', outcome)
+    if (summary.tone === 'ok') saved.value = summary.text
+    else error.value = summary.text
+    confirmingBatchDelete.value = false
+    const failedIds = new Set(outcome.failed.map((item) => item.id))
+    if (failedIds.size > 0) {
+      selectedIds.value = selectedIds.value.filter((id) => failedIds.has(id))
+    } else {
+      exitSelection()
+    }
+    await loadSessions()
+  } finally {
+    batchBusy.value = false
+  }
+}
+
 async function loadSessions(): Promise<void> {
   const result = await window.aurora.chat.sessions()
   if (!result.ok) {
@@ -133,6 +280,7 @@ async function loadSessions(): Promise<void> {
     return
   }
   sessions.value = result.value
+  pruneSelection()
 }
 
 /** 会话空间标签：与左栏三分同一口径（projectId > space），用于行内来源标注 */
@@ -346,10 +494,39 @@ watch(
 
     <!-- 会话列表：按左栏三分口径分组；归档可逆，删除不可逆（两步确认） -->
     <section class="section-card" data-field="sessions.section">
-      <h2 class="section-title">会话</h2>
+      <div class="section-head">
+        <h2 class="section-title">会话</h2>
+        <AppButton
+          size="sm"
+          variant="ghost"
+          data-field="sessions.batch-toggle"
+          :aria-pressed="selecting"
+          :disabled="batchBusy"
+          @click="toggleSelecting"
+        >
+          {{ selecting ? '完成' : '批量管理' }}
+        </AppButton>
+      </div>
       <p class="section-desc">
         归档只把会话移出左栏主列表（可取消）；删除会移除会话文件与其历史，<strong>不可恢复</strong>。
       </p>
+
+      <SessionBatchBar
+        v-if="selecting"
+        anchor-prefix="sessions"
+        :selected-count="validSelectedIds.length"
+        :active-count="selectedActiveIds.length"
+        :archived-count="selectedArchivedIds.length"
+        :selectable-count="sessions.length"
+        :all-selected="allSelected"
+        :busy="batchBusy"
+        :confirming-delete="confirmingBatchDelete"
+        @toggle-all="toggleSelectAll"
+        @archive="archiveSelected(true)"
+        @unarchive="archiveSelected(false)"
+        @delete="deleteSelected"
+        @cancel-delete="cancelDeleteConfirm"
+      />
 
       <p v-if="sessionGroups.length === 0" class="section-desc" data-empty="sessions.list">
         还没有会话
@@ -361,8 +538,26 @@ watch(
           v-for="item in group.items"
           :key="item.id"
           class="session-row"
+          :class="{ selecting, selected: selecting && isSelected(item.id) }"
           data-field="sessions.row"
+          :data-session-id="item.id"
+          @click="onSessionRowClick(item.id)"
         >
+          <label
+            v-if="selecting"
+            class="session-check"
+            :title="isSelected(item.id) ? '取消选择' : '选择会话'"
+            @click.stop
+          >
+            <input
+              type="checkbox"
+              class="session-checkbox"
+              :checked="isSelected(item.id)"
+              :aria-label="`选择会话：${item.title.trim() === '' ? '新会话' : item.title}`"
+              data-field="sessions.row-checkbox"
+              @change="toggleSelect(item.id)"
+            />
+          </label>
           <div class="session-main">
             <span class="session-title" :title="item.title">
               {{ item.title.trim() === '' ? '新会话' : item.title }}
@@ -371,7 +566,7 @@ watch(
               {{ spaceLabelOf(item) }} · {{ formatRelativeTime(item.updatedAt) }}
             </span>
           </div>
-          <div class="row session-actions">
+          <div v-if="!selecting" class="row session-actions">
             <AppButton
               size="sm"
               variant="ghost"
@@ -417,6 +612,13 @@ watch(
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 /* 项目列表：一行一个项目，行间用发丝线分隔（最后一行不留线） */
@@ -467,6 +669,35 @@ watch(
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--fill-1);
+}
+
+.session-row.selecting {
+  cursor: pointer;
+}
+
+.session-row.selecting:hover {
+  background: var(--fill-2);
+}
+
+.session-row.selected {
+  background: color-mix(in srgb, var(--aurora-blue) 12%, transparent);
+}
+
+.session-check {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+}
+
+.session-checkbox {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--aurora-blue);
+  cursor: pointer;
 }
 
 .session-main {

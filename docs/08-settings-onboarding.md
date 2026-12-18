@@ -326,6 +326,7 @@
   // 真正的会话授权由用户 /computer 或 Agent computer_start 逐会话建立，不写配置。
   "computerUse": {
     "enabled": false, // 默认关闭；仅 Windows + 多模态模型 + 非只读档时生效
+    "backend": "powershell", // v49 驱动后端：powershell（默认，现有常驻 PS 宿主）| cua（实验，@trycua/cua-driver 0.76.2 进程内）
     "showVirtualCursor": true, // 虚拟光标（光环 + 拖尾，只跟 Agent 动作走）；原生指针保留
     "glow": true, // 操作期间屏幕顶部的光谱流光（与「流光提醒」同款）
     "showHud": true, // 屏幕顶部操作过程面板（当前步骤 + 下一步 + 最近 2 步）
@@ -389,7 +390,7 @@
   可写面（自我 DoS）、放宽又本就不生效，因此 `set_setting` 一律拒绝；用户经设置页
   `settings:update` 修改不受影响（设置页不经过该黑名单）。
   `v5 → v6` 迁移会为旧配置补齐这一项（本字段是在 v6 内追加的，当时没有另起新版本号；
-  当前 `CONFIG_VERSION` 已是 **48**，见 §2）。
+  当前 `CONFIG_VERSION` 已是 **49**，见 §2）。
   **`tts.providers` / `stt.providers` / `imagegen.providers` 含凭据密文**（`apiKeyEnc`），
   同样在默认黑名单里，因此 AI 的 `set_setting` 对它们的任何写入**一律拒绝**。
 - `llm.providers.<id>.modelParams.<modelId>.reasoningEffort`（v5 新增，v23 起按模型绑定）：
@@ -720,8 +721,11 @@
   **不在** `SETTINGS_READONLY_PREFIXES`。
 - `computerUse`（**v39 新增**，见 06 §28）：桌面操控总开关、视觉（虚拟光标 / 流光 / HUD）、
   节奏（移动时长 / 输入间隔 / 截图宽度）、限额（动作上限 / 闲置结束）与应用允许 / 禁止名单。
+  `backend`（**v49**）：驱动后端，`'powershell'`（默认，现有常驻 PowerShell 宿主）或 `'cua'`
+  （可选实验：`@trycua/cua-driver@0.76.2` 进程内 SDK）；在 Computer Use 设置页选择，
+  会话开始时锁定、会话中改动会结束当前会话；见 06 §28.1。
   整组在 `SETTINGS_READONLY_PREFIXES` 里 —— 允许 AI 截屏并合成输入是本机最高权限的授权边界，
-  AI 不得自行开启或放宽；只有用户在设置页能改。真正的「本会话是否授权」不写配置：
+  AI 不得自行开启或放宽（也改不动 `backend`）；只有用户在设置页能改。真正的「本会话是否授权」不写配置：
   用户可输入 `/computer`，Agent 也可在需要时调用 `computer_start`（confirm 档会弹确认卡）。
   `SettingsPatch` 新增可选 `computerUse` 字段（顶层浅合并）。
 - 新需求字段一律**先更新本文档 Schema**，再加代码。
@@ -828,7 +832,7 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
 - 读取：`get()` 返回**深拷贝**（调用方可安全改写，用于设置页 / 迁移等低频路径）；
   `snapshot()` 返回**只读的当前快照**，供 agent loop 的每轮 getter（v34 起只有
   `maxParallelCalls` 一项）热路径使用，避免每轮深拷贝整份配置。两者只差拷贝成本，语义都是"当前值"。
-- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 48`：
+- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 49`：
   `v0 → v1`（补齐 version、扁平字段归一、`llm.apiKey → apiKeyEnc`）、
   `v1 → v2`（补齐 `modes.classroom.classification` 与 `advanced.confirmSensitiveTools`）、
   `v2 → v3`（补齐 `modes.classroom.schedule.classisland`）、
@@ -968,12 +972,16 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
   只做这一件事；Center 地址固定属于默认值变化，存量 `serverUrl` 不迁移）、
   `v47 → v48`（**Center 单文件上限对齐**，见 12 §1 / §15.8：把**恰好等于旧默认 64** 的
   `center.maxFileMb` 提升到 1024 —— 普通用户 500 MB / 管理员 1 GB 的实际中转额度仍由
-  Center 判定；显式设置过其它值的配置原样保留，`center` 分组缺失时交给默认配置兜底）。
-  四十八条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
+  Center 判定；显式设置过其它值的配置原样保留，`center` 分组缺失时交给默认配置兜底）、
+  `v48 → v49`（**Computer Use 驱动后端**，见 06 §28.1 与 §1 的 `computerUse.backend`：为已有
+  `computerUse` 分组补 `backend: 'powershell'`；缺失 / 非法值归一为 `'powershell'`，已有合法值
+  `'powershell' | 'cua'` 原样保留；`computerUse` 整组缺失时交给默认配置兜底、不凭空造半截对象；
+  幂等，升级后默认行为与 v48 逐字一致）。
+  四十九条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
   方向是放宽；`v25 → v26` 同样刻意改写，但**只往上抬**；`v33 → v34` 则是刻意**删字段**），
   重复执行结果一致 ——
   `pnpm verify` 的迁移条数断言
-  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **48** 条。
+  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **49** 条。
 - 凭据：`apiKeyEnc` / `envEnc` / `headersEnc` 用 **safeStorage** 加密后落盘；日志、错误上报、配置导出时一律脱敏（`***`）。
 
 ## 3. 首次安装引导流程
@@ -1139,7 +1147,17 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
     `chat:deleteSession`：**两步确认** —— 第一次点翻成「确认删除」+「取消」，第二次点才真删；
     主进程对「还有 running 任务」的会话拒绝 `E_INVALID_STATE`；守卫通过后先清理
     `todos/<id>.json` / `todos/<id>-sub.json`，再删 `sessions/<id>.json`，最后广播删除事件。
-    todo 清理失败时不删会话、不广播；`quick` 与普通会话走同一删除路径）、
+    todo 清理失败时不删会话、不广播；`quick` 与普通会话走同一删除路径；
+    **批量管理（2026-12 新增）**：会话区组标题行右端「批量管理」钮
+    （`data-field="sessions.batch-toggle"`）进入 / 退出批量模式；进入后每行左侧出现复选框
+    （`sessions.row-checkbox`），行内单条归档 / 删除钮隐藏，点击复选框或整行切换选中。
+    区组内批量操作条（`sessions.batch-bar`）显示已选数量与「全选 / 取消全选」
+    （`sessions.batch-select-all`），提供批量归档（`sessions.batch-archive`，只处理选中未归档）、
+    批量取消归档（`sessions.batch-unarchive`，只处理选中已归档）与两步确认的批量删除
+    （`sessions.batch-delete` → `sessions.batch-cancel-delete` / 再次点击确认）。
+    与左栏共用同一套逐会话 IPC（不新增通道 / 配置字段）：处理中禁用按钮，全部成功退出批量模式，
+    部分失败保留失败项选中并在页尾 AppToast 报出成功数与失败原因。`quick` 若出现在列表中，
+    与普通会话走同一批量归档 / 删除路径）、
     `modes` 模式（**自动化总开关区组（v19，`automations.enabled`，不跟模式门控）** + 模式卡 +
     ClassRoom 区组 + Work 区组，见 §7）、
     **`notifications` 提醒（v37 新增，v38 / v40 / v41 / v42 / v44 扩展；2026-10-25 聚合定时提醒与勿扰时段）**：

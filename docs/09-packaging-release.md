@@ -152,6 +152,23 @@ electron-builder 首次打包会下载两样东西：Electron 发行包与打包
   （Windows x64，SHA256 固定）和 Apache-2.0 许可证随包放到 `resources/officecli/`
   与 `resources/licenses/`。字体 TTF 由 shared 构建复制后经 Vite 发射进
   `out/renderer/assets`，随 `out/**/*` 一并进入安装包；
+- **Cua Driver 可选后端（v49，docs/06 §28.1）**：`@trycua/cua-driver@0.76.2` 精确版本在
+  `apps/desktop` 的 production dependencies；默认 `computerUse.backend='powershell'` 不加载它，
+  只有配置为 `cua` 的会话才在主进程动态 `import()`（同进程 `embedded` runtime，无 daemon / 子进程）。
+  `asarUnpack` 追加 `node_modules/@trycua/cua-driver/**`、`node_modules/@trycua/cua-driver-win32-x64-msvc/**`
+  与 `node_modules/@ubjs/**`：`cua_driver_sdk.dll` / `cua_driver_node_runtime.node` /
+  `uniffi-runtime-napi.win32-x64-msvc.node` 需要真实文件路径；V13 打包实测：JS 若留在 asar 内，
+  Cua 原生 runtime 按 `import.meta.url` 拼出的仍是 `app.asar\...\cua_driver_sdk.dll`，OS 无法 dlopen
+  （os error 126）。因此打包态由 `CuaBackend` 从 `process.resourcesPath/app.asar.unpacked/node_modules/
+  @trycua/cua-driver/dist/index.js` 真实路径动态 import（实测 Electron 44.11.3 导入 52–99ms、metadata /
+  61 工具 / 会话 / 光标读取通过）；开发态仍走 `import('@trycua/cua-driver')` 普通解析。
+  `extraResources` 另带 `resources/licenses/cua-driver-MIT.txt`（MIT 原文）、
+  `cua-node-runtime-NOTICE.md`（派生 runtime 的 MPL-2.0 声明，原文不改）与 `ubjs-MPL-2.0.txt`
+  （`@ubjs/*` 的 MPL-2.0 原文）到 `resources/licenses/`。用户已确认接受 `@ubjs/*` 与 win32 原生包的
+  MPL-2.0 传递依赖；上游源码：<https://github.com/trycua/cua>（`LICENSE.md` 与 release tag 对应源码）、
+  <https://github.com/jhugman/uniffi-bindgen-react-native>（`runtimes/napi`）。**不引入** AGPL-3.0 的
+  `cua-perception`。解包增量约 30 MiB（安装包压缩增量 / 实测体积见阶段 4 记录）；
+  `win.signExecutable: false`、NSIS / `publish` 均不变。
 - `signExecutable: false`：**只跳过签名，保留 exe 资源编辑**（图标 / 版本信息照常写入）。
   不要退回 `signAndEditExecutable: false` —— 那会连 exe 图标一起跳掉，产物停在任何
   地方都是 Electron 默认图标。将来接入证书时去掉该字段并设置

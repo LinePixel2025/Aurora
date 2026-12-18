@@ -11,6 +11,7 @@ import {
   CENTER_SERVER_URL,
   COMPUTER_TOOL_NAMES,
   CONFIG_VERSION,
+  ComputerUseSchema,
   DEFAULT_SUBJECT_NAMES,
   LLM_MODEL_PARAM_DEFAULTS,
   MAX_SUBAGENTS,
@@ -896,6 +897,16 @@ describe('AI 改配置的路径黑名单（set_setting，docs/06 §12）', () =>
     expect(reason).not.toBe('未知配置路径')
     // 相邻的普通设置仍可写
     expect(canWriteSettingPath('agent.tools.enabled')).toBe(true)
+  })
+
+  it('Computer Use backend（v49）：默认 powershell、仅 powershell/cua、AI 只读', () => {
+    expect(createDefaultSettings().computerUse.backend).toBe('powershell')
+    expect(DEFAULT_TOOLCHAIN_CONFIG.computerUse.backend).toBe('powershell')
+    expect(ComputerUseSchema.parse({}).backend).toBe('powershell')
+    expect(ComputerUseSchema.parse({ backend: 'cua' }).backend).toBe('cua')
+    expect(ComputerUseSchema.safeParse({ backend: 'bogus' }).success).toBe(false)
+    expect(canWriteSettingPath('computerUse.backend')).toBe(false)
+    expect(settingsReadonlyReason('computerUse.backend')).toContain('Computer Use')
   })
 
   it('文件检索（grep / glob）的开关与上限对 AI 开放（v12）', () => {

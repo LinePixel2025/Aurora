@@ -3308,12 +3308,40 @@ docs/12 §5）—— **只影响展示**：会话与 job 照常落盘、可经 `
 | `maxActions` | `300` | 单会话有副作用动作上限（10–2000） |
 | `idleStopMinutes` | `10` | 无调用后自动结束（1–60） |
 | `allowedApps` / `deniedApps` | `[]` | 允许 / 禁止的应用（deny 优先） |
+| `backend` | `'powershell'` | v49：驱动后端。`'powershell'` = 现有常驻 PowerShell 宿主；`'cua'` = 实验：`@trycua/cua-driver@0.76.2` 进程内 SDK；会话开始时锁定，见 §28.1 |
 
 - **已知边界**：UIPI 下无法驱动提权窗口；UAC 安全桌面 / 锁屏不可见；独占全屏与部分反作弊
   游戏可能吞输入并遮住浮层；多屏不同 DPI 跨屏移动窗口后需重新截图；单实例应用（微信 / Edge /
   设置）的 `launch` 可能不产生新 HWND（交给现有实例）—— 5s 内检测不到时**不是失败**，
   返回「先截图确认，不要重复 launch」；原生系统指针始终保留
   （虚拟光标是光环 + 拖尾，不替换系统光标）；截图会发送给模型，可能包含敏感屏幕内容。
+
+### 28.1 驱动后端可插拔（v49）
+
+- **后端接口**：`main/computer-use/backend.ts` 的 `ComputerUseBackend` 是唯一动作执行抽象；`port.ts` 只依赖它（不再 import `input-host.ts`）。`PowerShellBackend` 包装现有常驻 PowerShell 宿主（默认，行为 / 文案零变化）；`CuaBackend` 是可选的第二实现。8 个工具、三层门控、授权生命周期、`policy.ts`、坐标协议、Aurora 浮层与截图都不随后端变化。
+- **选择**：配置 `computerUse.backend = 'powershell' | 'cua'`（默认 `powershell`，v49；见 docs/08 §1）；Computer Use 设置页可选，会话开始时锁定，会话中改动会结束当前会话。整组在 `SETTINGS_READONLY_PREFIXES`，AI 改不动。默认路径不加载 Cua 原生模块。
+- **Cua 后端（实验）**：`@trycua/cua-driver@0.76.2`（MIT；传递依赖 `@ubjs/*` 与 win32 原生包为 MPL-2.0，用户已确认接受；**不引入** AGPL 的 `cua-perception`）。Electron 主进程按需动态 `import()`，`CuaDriver.create({ embedded: true })` 同进程运行（无 daemon / 无子进程）；原生 `.node` / DLL 经 `asarUnpack` 走真实文件路径。只有配置为 `cua` 的会话才加载。
+- **能力分工（尽力 Cua）**：输入投递（点击 / 拖拽 / 滚轮 / 输入 / 热键）、窗口激活 / 移动、应用启动与 Cua 能等价表达的 UIA（tree / find / 对应 action）优先用 Cua 工具（`callTool`，只用 0.76.2 已验证工具）。Aurora 的 **Win32 守卫探针**（复用现有 PowerShell 宿主的只读 / 缺口 op）负责 0.76.2 没有等价物的能力：`hit_test`、窗口列表 / 信息 / 前台（受保护目标判定所需的 `className` / 真实 exe）、`minimize/maximize/restore` 与 WM_CLOSE 关闭、真实指针 `mouse_move`、诊断。探针是静态的 op 分工，不是 Cua 失败时的自动降级；Cua 的运行时拒绝不会被悄悄换给 PowerShell 执行。模型可见截图仍只由 `screenshots.ts`（Electron `desktopCapturer`）产生；Cua `get_window_state` 的图像只在后端内部用于满足快照前置，不返回模型、不改 `ScreenView`、不写盘。
+- **坐标**：协议不变（最近截图的图片像素 → 物理像素）；Cua 的窗口目标用「物理坐标 − 窗口 bounds 原点」的窗口本地坐标（= 窗口截图物理像素，阶段 1 实测；阶段 3 复验高 DPI / 多屏）。0.76.2 的 `ActionTarget.Desktop` 只支持 `display_id:"primary"`，非主屏的 desktop 级动作明确拒绝（要求窗口目标 / 重新截图）。
+- **投递与前台回退**：Cua 默认 `delivery_mode:"background"`。只有收到**未发送任何输入**的结构化拒绝（`background_unavailable` / `escalation` 建议 foreground）才对同一逻辑动作显式重试一次 `foreground`；已成功的子步骤不重放，一旦升级，剩余子步骤都走 foreground（避免前后台混用丢选区）。成功时工具结果必须写明「后台投递不可用，已回退前台（真实指针短暂移动并复原）」并记一条 `service.notice`（顶部胶囊可见；日志无敏感内容）。前台回退仍失败 → 可读错误 + 下一步，不再重试。`effect:unverifiable|suspected_noop` 既不重试也不当成功，提示模型先 `computer_screenshot` 验收。**不**自动切换 PowerShell 后端。
+- **授权 / 浮层边界**：Aurora 的 `service.start()` / `ensureCallAllowed` / `policy.ts` 是唯一授权与策略来源，且在调用 driver 前逐次执行；Cua 的 `standard` 模式、策略文件、授权 UI 都不构成 Aurora 的防线；不使用 `DriverAuthorizationHost`（不附加已登录 Chromium profile）。每次 Cua 会话 start 后立即 `setAgentCursorEnabled(session, false)`，从不调用 `move_cursor` 等 agent cursor overlay 工具；阶段 3 验证无 Cua overlay 窗口残留。Aurora 自研的每屏透明窗、虚拟光标、流光带、状态胶囊不变。
+- **失败关闭 / 降级**：Cua 握手失败、缺必要工具、版本不符、超时（默认 20s，与输入宿主对齐）、`DriverError.Shutdown/Transport/Protocol/Worker`、非法参数 / 非法 JSON 或任何未识别异常 → 拒绝全部 pending、递增 epoch 丢弃迟到结果、`service.fail(reason)`（`stop('error')`：收浮层、结束即回前台）；之后只能重新 `computer_start`。结构化业务拒绝（`background_unavailable`、窗口不存在、token 过期等）只失败本次动作，不结束会话。**Cua 不可用时不自动回落 PowerShell**：明确提示，由用户在设置切回后重新授权。同进程原生崩溃可能终止整个 Electron 主进程（授权态本就在内存、重启不恢复，语义上仍是失败关闭）；阶段 4 按门槛判定。
+- **错误映射（Cua → Aurora）**：
+
+| Cua 信号 | Aurora 处理 / 文案码 | 给模型的下一步 |
+|---|---|---|
+| `background_unavailable`（未发送） | 自动一次 foreground 重试；再失败 `E_CU_BG_UNAVAILABLE` | 重新截图确认未被遮挡，或 `computer_ui` / 请用户处理 |
+| `screenshot_context_missing` | 内部补原生分辨率 `get_window_state` 后重试一次；仍失败 `E_CU_NO_VIEW` | 先 `computer_screenshot` |
+| 元素 token / 快照过期 | `E_CU_VIEW_STALE` | 重新 `computer_ui tree/find` 或截图 |
+| 窗口不存在 | `E_CU_WINDOW_NOT_FOUND` | 重新 `computer_window list/active` + 截图 |
+| `foreground_unavailable` / UIPI 拦截 | `E_CU_INPUT_BLOCKED` | 不要重试同一动作；让用户把窗口置前 / 手动处理 |
+| `effect:unverifiable` / `suspected_noop` | 不算成功也不算失败（无 E 码，结果如实说明） | 先 `computer_screenshot` 验收，不要重复 |
+| `DriverError.Shutdown/Transport/Protocol/Worker`、超时、握手 / 版本 / 非法参数 | `E_CU_HOST_FAILED` / `E_CU_HOST_TIMEOUT` / `E_CU_HOST_START_FAILED` / `E_CU_BACKEND_PROTOCOL` → 失败关闭 | 会话已结束；重新 `computer_start` 或在设置切回 PowerShell |
+| 不支持的组合（如 scroll + modifiers） | `E_CU_BACKEND_UNSUPPORTED` | 换方式或切回 PowerShell |
+
+- 既有 `E_CU_VIEW_STALE` / `E_CU_TARGET_MOVED` / `E_CU_TARGET_CHANGED` 的判定（显示器几何、截图后窗口移动 / 缩放 / 最小化、换应用、受保护目标 / 名单 / 命中测试）保持在 Aurora 侧、由守卫探针先行完成，不交给 Cua。
+- **阶段 4 验收结论（2026-12-17，按 `plans/README.md` §6 原建议阈值 / 原口径）：No-Go（不设默认）**（同日用户确认改为新口径并继续优化 Cua，见下一条；口径细节见 `plans/05-optimization.md`）。受控 Electron 目标同机对比：单动作 p95 仅坐标 click 达标（1.27×），typeText 1.78× / hotkey 1.88× / uiInvoke 3.51× / scroll 11.35× 超过 PowerShell 1.5×；回退前台比例 60%（Electron）/ 40%（WinForms）> 20%；全部动作的后台完成占比 40% / 60% < 90%（后台尝试内部成功率 100% 但覆盖不足）；安装包增量 +7.08 MiB、标准用户可用、连续 200 次动作稳定、回归通过；杀软误报未验证（本机 Defender 关闭）。默认后端保持 `powershell`；阶段 3 实现与依赖暂保留在本分支（未回滚 / 未合并 / 未推送），是否采用阈值与是否回滚由用户决定（详见 `plans/artifacts/04-decision.md`）。
+- **阶段 5 优化（2026-12-17，改动未提交）**：按用户新口径（后台成功率 = 后台尝试内部成功率 ≥90%；回退前台只统计受支持应用 × 受支持动作 ≤20%；延迟 = 100 次动作整体聚合 p95 ≤ PowerShell 1.5×）优化：新增快照元素表（`parseCuaSnapshotElements` / `findCuaElementToken`）；普通左键单击后台命中 `invoke` 元素时走 `element_token`（WinForms click p50 228.9→3.6 ms / p95 244.7→5.1 ms；Electron click 仍约 54–59 ms，驱动内部 ~50 ms 等待无公开开关）；已实测的 WinForms10 类目标 scroll 命中 `scroll` 元素时走 UIA token 后台（WinForms 20/20，回退率 40%→20%）；其它未验证非 Chromium 类仍坐标路径；**Chromium/Electron 的 UIA scroll 实测隔次 no-op（连续 10 次仅 5 次生效）→ 保留坐标路径**；uiTree/uiFind 改为带截图取树以保持 snapshot / token 一致。实测：Electron 后台尝试 40/40 = 100%；3 轮整体 p95 中位 58.98 ms vs PowerShell 45.85 ms（中位约 1.29×），单轮因 PS click 双峰在 1.24–1.77× 波动；**2026-12-18 用户确认口径改为多轮取中位（中位 1.29× ≤ 1.5×，达标；分动作 p95 仅观察）**。回归：typecheck ✅、相关 vitest 142/142 ✅、format ✅、定向冒烟 252/252 ✅。详见 `plans/artifacts/05-optimization-notes.md`。**2026-12-18 第二轮**：内部复用的 `element_token` 失效（驱动 `element_token is stale or unknown…` → `view_stale`）时不再把 `E_CU_VIEW_STALE` 抛给模型，改为清掉该窗口过期元素表并按原坐标路径重试一次（`click` / `scroll`；模型显式 path 的语义不变）；复核 Chromium 的 x,y 元素像素形式 `type_text` / `hotkey` / `press_key` + background 仍返回 `background_unavailable`（0.76.2 无合规后台路径，仅记录）；Electron 坐标 click 与 token click 同速（约 54 ms，token 收益只在 WinForms 类目标）。**2026-12-18 用户确认**：Chromium 后台 typeText / hotkey / press_key / scroll 接受「不支持后台、仅记录」（显式前台回退，不计入硬门槛）；阶段 5 改动（含第二轮 token 失效回退）提交到 `risk/cu-cua-sdk`（仅本议题文件，未 push）。
 
 ## 29. Plan Mode（会话级只读规划，v45）
 

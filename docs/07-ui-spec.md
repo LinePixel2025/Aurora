@@ -522,6 +522,21 @@
     目标**（它有左栏固定入口，落在它上面会让主界面标题变成「快速对话」）；`quick` 本身**会**出现在
     `chat:sessions` 与设置页的会话管理列表里（有消息时才落盘），因此也可以在设置页被删除
     ——语义是「清掉快速对话的历史」，与普通会话同一条 `chat:deleteSession` 链路。
+  - **左栏批量管理（2026-12 新增）**：品牌行右端「批量」钮（`data-field="chat.batch-toggle"`）
+    进入 / 退出批量模式。进入后全部分区**强制展开**（项目分组 / Center / 「更早」/
+    「已归档」全部可见，退出后恢复原折叠态），每行左侧出现复选框
+    （`data-field="chat.session-checkbox"`）——点复选框或点会话行都只切换选中、不切会话；
+    行内单条归档钮暂时隐藏。固定「快速对话」行不参与左栏批量选择。
+    顶部批量操作条（`data-field="chat.batch-panel"`）显示已选数量与「全选 / 取消全选」
+    （`chat.batch-select-all`），提供：
+    **批量归档**（`chat.batch-archive`，只处理选中的未归档会话，可逆）、
+    **批量取消归档**（`chat.batch-unarchive`，只处理选中的已归档会话）、
+    **批量删除**（`chat.batch-delete`，两步确认 —— 第一次点翻成「确认删除」+「取消」
+    `chat.batch-cancel-delete`，第二次点才执行，不可恢复）。
+    批量归档 / 删除沿用逐会话的 `chat:archiveSession` / `chat:deleteSession`
+    **逐个执行**（删除成功仍逐个广播 `chat:sessionDeleted`），不新增 IPC 通道与配置字段；
+    处理中禁用操作按钮。全部成功即退出批量模式并给主区顶部通知；部分失败时保留失败项选中，
+    通知里报出成功数与第一条失败原因，可重试。
   - **会话自动标题（2026-10-05）**：用户可见会话发出首条需求后，主进程异步生成
     6–14 字任务名并写入 `meta.title`；成功后经 `chat:sessionTitleChanged` 推送当前会话列表，
     左栏与主区标题原位更新。生成失败时仍显示首条消息的 24 字回退标题，后续发送会自动重试；
@@ -3249,6 +3264,10 @@ Electron `nativeTheme.themeSource` 常态由 `appearance.theme` 决定（v32 起
   `computerUse:start` 服务状态机）。界面不新增任何锚点：渲染层收到 `started` 事件后
   刷新状态，表现与用户手敲 `/computer` 完全一致；授权本身同样**不建浮层**，第一次动作
   工具调用才显示。`computer_start` 是 `confirm` 敏感级，confirm 档会先弹确认卡。
+- **设置页（v49）**：Computer Use 页「总开关与前提」组新增「驱动后端」下拉
+  （`data-field="computer-use.backend"`）：`PowerShell（默认）` / `Cua Driver SDK（实验）`；
+  hint「会话开始时生效；切换会结束当前 Computer Use 会话」。走既有 `settingsStore.update`（不改 IPC）；
+  会话中切换结束当前会话，下次授权使用新后端。
 - **对话状态条**：composer 上方一条紧凑条（`chat.computer-use-status`），显示最近动作
   （左侧按 `lastActionKind` 显示语义图标）、**「下一步」计划**、第 N / 上限步与停止按钮
   （`chat.computer-use-stop`）；另一会话持有时显示「另一会话正在操作」。**不显示运行时长**

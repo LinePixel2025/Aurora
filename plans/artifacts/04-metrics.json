@@ -1,0 +1,300 @@
+{
+  "stage": 4,
+  "date": "2026-12-17",
+  "branch": "risk/cu-cua-sdk",
+  "head": "84d6bb9",
+  "environment": {
+    "os": "Windows 11 build 26300 x64",
+    "display": "single monitor 2560x1600 @150% DPI",
+    "node": "v24.15.0",
+    "electron": "44.11.3",
+    "powershell": "7.6.11 (pwsh)",
+    "cuaDriver": "@trycua/cua-driver 0.76.2",
+    "elevated": false
+  },
+  "method": {
+    "targets": {
+      "electron": "controlled Electron window: Chrome_WidgetWin_1, bounds 1383x1083; button Inc / textarea Editor / list Items",
+      "winforms": "controlled WinForms window: bounds 1410x1140; button Inc / textbox Editor / listbox Items"
+    },
+    "actionsPerCategory": 20,
+    "categories": ["typeText", "click", "hotkey(ctrl+k)", "uiInvoke", "scroll"],
+    "verification": "target app writes state JSON on DOM/WinForms events; harness polls state",
+    "latency": "backend call wall time only, excludes verification wait / warmup / uiTree refresh",
+    "stability": "200 actions (100 click + 100 hotkey) on Electron target per backend"
+  },
+  "electron": {
+    "powershell": {
+      "readyMs": 1383.38,
+      "overall": {
+        "n": 100,
+        "verified": 100,
+        "p50": 5.14,
+        "p95": 47.98,
+        "mean": 13.37
+      },
+      "categories": {
+        "typeText": {
+          "n": 20,
+          "verified": 20,
+          "p50": 3.66,
+          "p95": 11.69
+        },
+        "click": {
+          "n": 20,
+          "verified": 20,
+          "p50": 33.48,
+          "p95": 48.81
+        },
+        "hotkey": {
+          "n": 20,
+          "verified": 20,
+          "p50": 4.86,
+          "p95": 8.65
+        },
+        "uiInvoke": {
+          "n": 20,
+          "verified": 20,
+          "p50": 12.86,
+          "p95": 17.81
+        },
+        "scroll": {
+          "n": 20,
+          "verified": 20,
+          "p50": 1.11,
+          "p95": 2.08
+        }
+      },
+      "stability": {
+        "totalActions": 200,
+        "verified": 200,
+        "failed": 0,
+        "durationMs": 11457.09
+      },
+      "memory": {
+        "harnessWorkingSet": [44883968, 44384256, 45572096],
+        "harnessHandleCount": [204, 204, 204],
+        "hostWorkingSet": [229220352, 232177664, 221097984],
+        "hostHandleCount": [601, 601, 598],
+        "cuaDriverProcesses": 0
+      },
+      "disposeMs": 0.45
+    },
+    "cua": {
+      "readyMs": 88.86,
+      "overall": {
+        "n": 100,
+        "verified": 100,
+        "p50": 22.48,
+        "p95": 61.92,
+        "mean": 32.91
+      },
+      "categories": {
+        "typeText": {
+          "n": 20,
+          "verified": 20,
+          "escalated": 20,
+          "delivery": "foreground",
+          "p50": 11.17,
+          "p95": 20.85
+        },
+        "click": {
+          "n": 20,
+          "verified": 20,
+          "escalated": 0,
+          "delivery": "background",
+          "p50": 53.87,
+          "p95": 61.92
+        },
+        "hotkey": {
+          "n": 20,
+          "verified": 20,
+          "escalated": 20,
+          "delivery": "foreground",
+          "p50": 13.7,
+          "p95": 16.3
+        },
+        "uiInvoke": {
+          "n": 20,
+          "verified": 20,
+          "escalated": 0,
+          "delivery": "background",
+          "p50": 55.5,
+          "p95": 62.5
+        },
+        "scroll": {
+          "n": 20,
+          "verified": 20,
+          "escalated": 20,
+          "delivery": "foreground",
+          "p50": 22.19,
+          "p95": 23.61
+        }
+      },
+      "backgroundDeliveryVerified": 40,
+      "foregroundFallback": 60,
+      "effectCounts": {
+        "unverifiable": 100
+      },
+      "stability": {
+        "totalActions": 200,
+        "verified": 200,
+        "failed": 0,
+        "durationMs": 9028.43
+      },
+      "memory": {
+        "harnessWorkingSet": [86810624, 82640896, 83791872],
+        "harnessHandleCount": [347, 347, 347],
+        "hostWorkingSet": [203177984, 203288576, 203268096],
+        "hostHandleCount": [549, 549, 546],
+        "cuaDriverProcesses": 0
+      },
+      "disposeMs": 8.49
+    },
+    "latencyRatiosCuaOverPs": {
+      "typeText": {
+        "psP95": 11.69,
+        "cuaP95": 20.85,
+        "ratioP95": 1.78,
+        "psP50": 3.66,
+        "cuaP50": 11.17,
+        "ratioP50": 3.05
+      },
+      "click": {
+        "psP95": 48.81,
+        "cuaP95": 61.92,
+        "ratioP95": 1.27,
+        "psP50": 33.48,
+        "cuaP50": 53.87,
+        "ratioP50": 1.61
+      },
+      "hotkey": {
+        "psP95": 8.65,
+        "cuaP95": 16.3,
+        "ratioP95": 1.88,
+        "psP50": 4.86,
+        "cuaP50": 13.7,
+        "ratioP50": 2.82
+      },
+      "uiInvoke": {
+        "psP95": 17.81,
+        "cuaP95": 62.5,
+        "ratioP95": 3.51,
+        "psP50": 12.86,
+        "cuaP50": 55.5,
+        "ratioP50": 4.32
+      },
+      "scroll": {
+        "psP95": 2.08,
+        "cuaP95": 23.61,
+        "ratioP95": 11.35,
+        "psP50": 1.11,
+        "cuaP50": 22.19,
+        "ratioP50": 19.99
+      },
+      "overall": {
+        "psP95": 47.98,
+        "cuaP95": 61.92,
+        "ratioP95": 1.29
+      }
+    }
+  },
+  "winforms": {
+    "cua": {
+      "readyMs": 70.85,
+      "overall": {
+        "n": 100,
+        "verified": 100,
+        "p50": 22.42,
+        "p95": 232.79
+      },
+      "categories": {
+        "typeText": {
+          "n": 20,
+          "verified": 20,
+          "escalated": 0,
+          "delivery": "background",
+          "p50": 96.97,
+          "p95": 108.71
+        },
+        "hotkey": {
+          "n": 20,
+          "verified": 20,
+          "escalated": 20,
+          "delivery": "foreground",
+          "p50": 12.46,
+          "p95": 14.55
+        },
+        "click": {
+          "n": 20,
+          "verified": 20,
+          "escalated": 0,
+          "delivery": "background",
+          "p50": 228.86,
+          "p95": 244.73
+        },
+        "uiInvoke": {
+          "n": 20,
+          "verified": 20,
+          "escalated": 0,
+          "delivery": "background",
+          "p50": 6.62,
+          "p95": 8.18
+        },
+        "scroll": {
+          "n": 20,
+          "verified": 20,
+          "escalated": 20,
+          "delivery": "foreground",
+          "p50": 22.42,
+          "p95": 23.6
+        }
+      },
+      "backgroundDeliveryVerified": 60,
+      "foregroundFallback": 40,
+      "effectCounts": {
+        "unverifiable": 100
+      }
+    }
+  },
+  "package": {
+    "baseSetupBytes": 213639546,
+    "newSetupBytes": 221065270,
+    "setupDeltaBytes": 7425724,
+    "setupDeltaMiB": 7.08,
+    "baseUnpackedBytes": 659710402,
+    "newUnpackedBytes": 690524801,
+    "unpackedDeltaBytes": 30814399,
+    "unpackedDeltaMiB": 29.39,
+    "installerSigned": false,
+    "cuaNativeAuthenticode": "Valid (cua_driver_sdk.dll / cua_driver_node_runtime.node)"
+  },
+  "antivirus": {
+    "product": "Windows Defender",
+    "antivirusEnabled": false,
+    "realTimeProtectionEnabled": false,
+    "mpCmdRunExitCode": 2,
+    "mpCmdRunError": "0x80004005 (log: Feature disabled)",
+    "threatsBefore": 0,
+    "threatsAfter": 0,
+    "verdict": "unverified"
+  },
+  "regression": {
+    "typecheck": "pass (5 workspace projects)",
+    "formatCheck": "pass",
+    "vitestComputerUseAndAgentCore": "12 files / 131 tests pass",
+    "verify": "26/26 pass (config.version=49, migrations 49/49)",
+    "smokeTargeted39": "SUMMARY 252/252 passed",
+    "smokeFull": "SUMMARY 314/314 passed",
+    "capture": "126 checks, 125 pass, 1 known pre-existing failure (chat-model-picker); CU probes pass (computer-use-overlay / computer-use-hud / settings Computer Use)",
+    "build": "pass",
+    "packageDir": "apps/desktop/release/alt-step4-cua (electron-builder --win --publish never)"
+  },
+  "unverified": {
+    "V10": "elevated/UAC target not tested (needs interactive UAC consent)",
+    "V11": "multi-monitor not tested (single monitor)",
+    "V13": "packaged full main UI flow not driven (installer built; stage 3 asar.unpacked import probe passed)",
+    "V14": "old v48 executable readback of v49 config not run",
+    "antivirus": "Defender disabled on host; MpCmdRun scan failed"
+  }
+}

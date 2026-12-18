@@ -229,6 +229,7 @@ function settingsWith(overrides: {
     // v39：Computer Use（本用例不涉及，取出厂默认关闭）
     computerUse: {
       enabled: false,
+      backend: 'powershell',
       showVirtualCursor: true,
       glow: true,
       showHud: true,

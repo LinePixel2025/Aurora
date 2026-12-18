@@ -248,6 +248,35 @@ describe('ComputerUseService', () => {
     // 停止必须让在途滑动立刻结束，否则动作链会卡在动画上
     await expect(Promise.race([pending, timeout(300)])).resolves.toBeUndefined()
   })
+
+  it('驱动后端（v49）：会话开始时锁定；相同后端重配不打断，切后端结束会话，下次按新配置', async () => {
+    const settings = createDefaultSettings()
+    settings.computerUse.enabled = true
+    settings.computerUse.backend = 'powershell'
+    const { service, stopped, events } = makeService({ settings })
+    await service.start('main')
+    expect(service.status().active).toBe(true)
+
+    // 相同 backend 的常规配置更新不结束会话
+    settings.computerUse.moveDurationMs = 200
+    service.reconfigure(settings)
+    expect(service.status().active).toBe(true)
+
+    // 会话中切换后端 = 与关闭总开关同路径结束当前会话
+    settings.computerUse.backend = 'cua'
+    service.reconfigure(settings)
+    expect(service.status().active).toBe(false)
+    expect(stopped.at(-1)).toEqual({ sessionId: 'main', reason: 'settings' })
+    expect(events).toContain('ended')
+
+    // 未授权时只改配置；下次开始按新的后端锁定
+    await service.start('main')
+    expect(service.status().active).toBe(true)
+    settings.computerUse.backend = 'powershell'
+    service.reconfigure(settings)
+    expect(service.status().active).toBe(false)
+    expect(stopped.at(-1)?.reason).toBe('settings')
+  })
 })
 
 function timeout(ms: number): Promise<'timeout'> {

@@ -28,12 +28,23 @@
  *
  * 本组件只负责展示与上报意图（emit），会话切换 / 建会话 / 开窗口 / 归档都由 App.vue 落地；
  * `data-field` / `data-action` 锚点是 capture 探针契约（spec §5.3），不可改名。
+ *
+ * 批量管理（2026-12，docs/07 §2.3）：品牌行「批量」进入选择模式 —— 全部分区强制展开、
+ * 每行显示复选框（点行或复选框只切换选中），顶部出现 `SessionBatchBar`（批量归档 /
+ * 取消归档 / 两步确认删除）。批量执行沿用逐会话 IPC（`shared/sessionBatch.ts`），
+ * 完成后 `sessionsChanged` 让 App.vue 重拉列表，`notice` 走主区顶部通知。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { ChatSessionSummary } from '@aurora/shared'
 import { CENTER_SESSION_PREFIX } from '@aurora/shared/browser'
 import AppButton from '../../shared/components/AppButton.vue'
+import SessionBatchBar from '../../shared/components/SessionBatchBar.vue'
 import { useWindowDrag } from '../../shared/composables/useWindowDrag.js'
+import {
+  archiveSessionsBatch,
+  deleteSessionsBatch,
+  summarizeSessionBatchOutcome,
+} from '../../shared/sessionBatch.js'
 import { useModeStore } from '../../shared/stores.js'
 import {
   Bot,
@@ -123,6 +134,10 @@ const emit = defineEmits<{
   /** 打开右栏「计划」标签（docs/06 §29） */
   (event: 'openPlans'): void
   (event: 'openSettings'): void
+  /** 批量操作结果 / 其它短回执（App.vue 统一渲染为顶部通知） */
+  (event: 'notice', tone: 'ok' | 'error', text: string): void
+  /** 批量操作改动了会话列表：App.vue 重拉 `chat:sessions` */
+  (event: 'sessionsChanged'): void
 }>()
 
 const modeStore = useModeStore()
@@ -130,6 +145,142 @@ const { dragClass } = useWindowDrag('chat')
 
 /** 归档分组展开态（组件内状态，默认收起；docs/07 §2.3 口径） */
 const archiveOpen = ref(false)
+
+// ───────────────────────── 批量管理（2026-12，docs/07 §2.3）─────────────────────────
+
+/** 是否处于批量管理模式（视图偏好，不落配置；退出恢复原折叠态） */
+const selecting = ref(false)
+const selectedIds = ref<string[]>([])
+const batchBusy = ref(false)
+/** 批量删除两步确认的第二步态（第一次点删除只翻状态） */
+const confirmingDelete = ref(false)
+
+/**
+ * 左栏当前可被批量选中的会话：项目 / 工作 / Agent（含 Center）/ 已归档。
+ * 不含「快速对话」固定行（它不是 SessionRow，且归档语义特殊）；隐藏后台会话已在 App.vue 过滤。
+ */
+const selectableSessions = computed<ChatSessionSummary[]>(() => [
+  ...props.projectGroups.flatMap((group) => group.sessions),
+  ...props.workSessions,
+  ...props.agentSessions,
+  ...props.archivedSessions,
+])
+const selectedIdSet = computed(() => new Set(selectedIds.value))
+const validSelectedIds = computed(() =>
+  selectableSessions.value
+    .filter((item) => selectedIdSet.value.has(item.id))
+    .map((item) => item.id),
+)
+const selectedActiveIds = computed(() =>
+  selectableSessions.value
+    .filter((item) => selectedIdSet.value.has(item.id) && item.archived !== true)
+    .map((item) => item.id),
+)
+const selectedArchivedIds = computed(() =>
+  selectableSessions.value
+    .filter((item) => selectedIdSet.value.has(item.id) && item.archived === true)
+    .map((item) => item.id),
+)
+const allSelected = computed(
+  () =>
+    selectableSessions.value.length > 0 &&
+    selectableSessions.value.every((item) => selectedIdSet.value.has(item.id)),
+)
+
+function isSelected(id: string): boolean {
+  return selectedIdSet.value.has(id)
+}
+
+function exitSelection(): void {
+  selecting.value = false
+  selectedIds.value = []
+  confirmingDelete.value = false
+}
+
+function toggleSelecting(): void {
+  if (batchBusy.value) return
+  if (selecting.value) {
+    exitSelection()
+    return
+  }
+  selecting.value = true
+  selectedIds.value = []
+  confirmingDelete.value = false
+}
+
+function toggleSelect(id: string): void {
+  if (batchBusy.value) return
+  confirmingDelete.value = false
+  selectedIds.value = selectedIdSet.value.has(id)
+    ? selectedIds.value.filter((item) => item !== id)
+    : [...selectedIds.value, id]
+}
+
+function toggleSelectAll(): void {
+  if (batchBusy.value) return
+  confirmingDelete.value = false
+  selectedIds.value = allSelected.value ? [] : selectableSessions.value.map((item) => item.id)
+}
+
+function cancelDeleteConfirm(): void {
+  confirmingDelete.value = false
+}
+
+/**
+ * 批量归档 / 取消归档：只处理选中项中对应状态的那部分（混合选中时两个按钮各自生效）。
+ * 成功后退出批量模式；部分失败保留失败项选中，方便直接重试。
+ */
+async function archiveSelected(archived: boolean): Promise<void> {
+  if (batchBusy.value) return
+  const ids = archived ? selectedActiveIds.value : selectedArchivedIds.value
+  if (ids.length === 0) return
+  batchBusy.value = true
+  confirmingDelete.value = false
+  const outcome = await archiveSessionsBatch(ids, archived)
+  batchBusy.value = false
+  emit('sessionsChanged')
+  const summary = summarizeSessionBatchOutcome(archived ? '归档' : '取消归档', outcome)
+  emit('notice', summary.tone, summary.text)
+  const failedIds = new Set(outcome.failed.map((item) => item.id))
+  if (failedIds.size > 0) {
+    selectedIds.value = selectedIds.value.filter((id) => failedIds.has(id))
+  } else {
+    exitSelection()
+  }
+}
+
+/** 批量删除：第一步只翻到确认态，第二步才逐个执行 `chat:deleteSession` */
+async function deleteSelected(): Promise<void> {
+  if (batchBusy.value) return
+  if (!confirmingDelete.value) {
+    confirmingDelete.value = true
+    return
+  }
+  const ids = validSelectedIds.value
+  if (ids.length === 0) return
+  batchBusy.value = true
+  const outcome = await deleteSessionsBatch(ids)
+  batchBusy.value = false
+  confirmingDelete.value = false
+  emit('sessionsChanged')
+  const summary = summarizeSessionBatchOutcome('删除', outcome)
+  emit('notice', summary.tone, summary.text)
+  const failedIds = new Set(outcome.failed.map((item) => item.id))
+  if (failedIds.size > 0) {
+    selectedIds.value = selectedIds.value.filter((id) => failedIds.has(id))
+  } else {
+    exitSelection()
+  }
+}
+
+/** 列表在别处变化（删除 / 归档重拉 / 设置页操作）时剔除已不存在的选中项 */
+watch(selectableSessions, (items) => {
+  if (!selecting.value) return
+  const alive = new Set(items.map((item) => item.id))
+  const next = selectedIds.value.filter((id) => alive.has(id))
+  if (next.length !== selectedIds.value.length) selectedIds.value = next
+  if (items.length === 0) exitSelection()
+})
 
 /**
  * 项目分组折叠态（2026-09-30 新增，docs/07 §2.3）：点项目标题行折叠 / 展开**该项目下的全部会话**。
@@ -141,10 +292,13 @@ const archiveOpen = ref(false)
 const collapsedProjects = ref<Record<string, boolean>>({})
 
 function isProjectCollapsed(id: string): boolean {
+  // 批量管理时强制全部展开：避免选中的会话藏在折叠组 / 「更早」里不可见
+  if (selecting.value) return false
   return collapsedProjects.value[id] === true
 }
 
 function toggleProject(id: string): void {
+  if (selecting.value) return
   collapsedProjects.value = { ...collapsedProjects.value, [id]: !isProjectCollapsed(id) }
 }
 
@@ -200,6 +354,23 @@ const centerSessions = computed(() =>
 
 const localSplit = computed(() => splitRecent(localAgentSessions.value))
 const centerSplit = computed(() => splitRecent(centerSessions.value))
+/** 批量管理时强制展开「更早」（全部会话可见、可全选）；默认态沿用最近 8 条折叠 */
+const localView = computed(() =>
+  selecting.value ? { recent: localAgentSessions.value, older: [] } : localSplit.value,
+)
+const centerView = computed(() =>
+  selecting.value ? { recent: centerSessions.value, older: [] } : centerSplit.value,
+)
+
+function toggleCenter(): void {
+  if (selecting.value) return
+  centerOpen.value = !centerOpen.value
+}
+
+function toggleArchiveGroup(): void {
+  if (selecting.value) return
+  archiveOpen.value = !archiveOpen.value
+}
 
 const modeName = computed(() => modeStore.current?.displayName ?? '未激活')
 
@@ -227,6 +398,19 @@ const noSessionsAtAll = computed(
     <!-- 品牌行：拖动区（窗口 frame:false）；区内按钮由全局规则自动 no-drag -->
     <div class="brand" :class="dragClass">
       <strong class="brand-name">Aurora</strong>
+      <span class="grow" />
+      <button
+        type="button"
+        class="batch-toggle press no-drag"
+        :class="{ active: selecting }"
+        data-field="chat.batch-toggle"
+        :aria-pressed="selecting"
+        :title="selecting ? '完成批量管理' : '批量管理会话（多选后归档或删除）'"
+        :disabled="batchBusy"
+        @click="toggleSelecting"
+      >
+        {{ selecting ? '完成' : '批量' }}
+      </button>
     </div>
 
     <div class="new-session">
@@ -242,6 +426,23 @@ const noSessionsAtAll = computed(
         新对话
       </AppButton>
     </div>
+
+    <SessionBatchBar
+      v-if="selecting"
+      anchor-prefix="chat"
+      :selected-count="validSelectedIds.length"
+      :active-count="selectedActiveIds.length"
+      :archived-count="selectedArchivedIds.length"
+      :selectable-count="selectableSessions.length"
+      :all-selected="allSelected"
+      :busy="batchBusy"
+      :confirming-delete="confirmingDelete"
+      @toggle-all="toggleSelectAll"
+      @archive="archiveSelected(true)"
+      @unarchive="archiveSelected(false)"
+      @delete="deleteSelected"
+      @cancel-delete="cancelDeleteConfirm"
+    />
 
     <!--
       固定顶置项：子代理（2026-09 新增，docs/07 §2.3）。
@@ -384,7 +585,11 @@ const noSessionsAtAll = computed(
                 class="project-head hover-fill press"
                 data-action="chat.toggle-project"
                 :aria-expanded="!isProjectCollapsed(group.id)"
-                :title="`${group.name}（点击${isProjectCollapsed(group.id) ? '展开' : '收起'}）`"
+                :title="
+                  selecting
+                    ? `${group.name}（批量管理时保持展开）`
+                    : `${group.name}（点击${isProjectCollapsed(group.id) ? '展开' : '收起'}）`
+                "
                 @click="toggleProject(group.id)"
               >
                 <ChevronRight
@@ -428,8 +633,11 @@ const noSessionsAtAll = computed(
                     :item="item"
                     :active-id="props.activeId"
                     :state="stateOf(item.id)"
+                    :selectable="selecting"
+                    :selected="isSelected(item.id)"
                     @select="emit('select', $event)"
                     @toggle-archive="(id, archived) => emit('archiveSession', id, archived)"
+                    @toggle-select="toggleSelect"
                   />
                 </div>
                 <p v-else class="tiny muted nav-empty">暂无对话</p>
@@ -464,8 +672,11 @@ const noSessionsAtAll = computed(
             :item="item"
             :active-id="props.activeId"
             :state="stateOf(item.id)"
+            :selectable="selecting"
+            :selected="isSelected(item.id)"
             @select="emit('select', $event)"
             @toggle-archive="(id, archived) => emit('archiveSession', id, archived)"
+            @toggle-select="toggleSelect"
           />
         </div>
         <p v-else class="tiny muted nav-empty">暂无对话</p>
@@ -502,7 +713,12 @@ const noSessionsAtAll = computed(
               class="quick-row-btn press"
               data-field="chat.quick-item"
               :class="{ active: quickActive }"
-              title="快速对话（提示条面板同样使用这段会话）"
+              :disabled="selecting"
+              :title="
+                selecting
+                  ? '批量管理时不可切换会话（快速对话不参与批量选择）'
+                  : '快速对话（提示条面板同样使用这段会话）'
+              "
               @click="emit('select', 'quick')"
             >
               <Zap class="icon" :size="14" :stroke-width="1.6" aria-hidden="true" />
@@ -530,20 +746,23 @@ const noSessionsAtAll = computed(
             已拆到下方 Center 子分组，不再混在本列表里。
           -->
           <SessionRow
-            v-for="item in localSplit.recent"
+            v-for="item in localView.recent"
             :key="item.id"
             :item="item"
             :active-id="props.activeId"
             :state="stateOf(item.id)"
+            :selectable="selecting"
+            :selected="isSelected(item.id)"
             @select="emit('select', $event)"
             @toggle-archive="(id, archived) => emit('archiveSession', id, archived)"
+            @toggle-select="toggleSelect"
           />
           <!--
             「更早 · N」折叠行（默认收起；`:aria-expanded` 供探针读取）：溢出的旧会话收在这里，
             展开后显示全部。当前激活会话落在溢出里时已被 `splitRecent` 提到上面可见列表末尾。
           -->
           <button
-            v-if="localSplit.older.length > 0"
+            v-if="localView.older.length > 0"
             type="button"
             class="older-toggle hover-fill press"
             data-field="chat.older-toggle"
@@ -558,17 +777,20 @@ const noSessionsAtAll = computed(
               :stroke-width="1.8"
               aria-hidden="true"
             />
-            <span class="item-title">更早 · {{ localSplit.older.length }}</span>
+            <span class="item-title">更早 · {{ localView.older.length }}</span>
           </button>
-          <template v-if="localSplit.older.length > 0 && localOlderOpen">
+          <template v-if="localView.older.length > 0 && localOlderOpen">
             <SessionRow
-              v-for="item in localSplit.older"
+              v-for="item in localView.older"
               :key="item.id"
               :item="item"
               :active-id="props.activeId"
               :state="stateOf(item.id)"
+              :selectable="selecting"
+              :selected="isSelected(item.id)"
               @select="emit('select', $event)"
               @toggle-archive="(id, archived) => emit('archiveSession', id, archived)"
+              @toggle-select="toggleSelect"
             />
           </template>
         </div>
@@ -584,13 +806,17 @@ const noSessionsAtAll = computed(
             type="button"
             class="project-head hover-fill press"
             data-action="chat.toggle-center"
-            :aria-expanded="centerOpen"
-            :title="`Center（点击${centerOpen ? '收起' : '展开'}）`"
-            @click="centerOpen = !centerOpen"
+            :aria-expanded="centerOpen || selecting"
+            :title="
+              selecting
+                ? 'Center（批量管理时保持展开）'
+                : `Center（点击${centerOpen ? '收起' : '展开'}）`
+            "
+            @click="toggleCenter"
           >
             <ChevronRight
               class="caret"
-              :class="{ open: centerOpen }"
+              :class="{ open: centerOpen || selecting }"
               :size="13"
               :stroke-width="1.8"
               aria-hidden="true"
@@ -601,22 +827,25 @@ const noSessionsAtAll = computed(
           <!-- 折叠时加 `inert`：视觉裁掉了但键盘还能 Tab 进去（与项目子分组同口径） -->
           <div
             class="collapse"
-            :class="{ open: centerOpen }"
-            :inert="centerOpen ? undefined : true"
+            :class="{ open: centerOpen || selecting }"
+            :inert="centerOpen || selecting ? undefined : true"
           >
             <div class="collapse-inner">
               <div class="session-list">
                 <SessionRow
-                  v-for="item in centerSplit.recent"
+                  v-for="item in centerView.recent"
                   :key="item.id"
                   :item="item"
                   :active-id="props.activeId"
                   :state="stateOf(item.id)"
+                  :selectable="selecting"
+                  :selected="isSelected(item.id)"
                   @select="emit('select', $event)"
                   @toggle-archive="(id, archived) => emit('archiveSession', id, archived)"
+                  @toggle-select="toggleSelect"
                 />
                 <button
-                  v-if="centerSplit.older.length > 0"
+                  v-if="centerView.older.length > 0"
                   type="button"
                   class="older-toggle hover-fill press"
                   data-field="chat.center-older-toggle"
@@ -631,17 +860,20 @@ const noSessionsAtAll = computed(
                     :stroke-width="1.8"
                     aria-hidden="true"
                   />
-                  <span class="item-title">更早 · {{ centerSplit.older.length }}</span>
+                  <span class="item-title">更早 · {{ centerView.older.length }}</span>
                 </button>
-                <template v-if="centerSplit.older.length > 0 && centerOlderOpen">
+                <template v-if="centerView.older.length > 0 && centerOlderOpen">
                   <SessionRow
-                    v-for="item in centerSplit.older"
+                    v-for="item in centerView.older"
                     :key="item.id"
                     :item="item"
                     :active-id="props.activeId"
                     :state="stateOf(item.id)"
+                    :selectable="selecting"
+                    :selected="isSelected(item.id)"
                     @select="emit('select', $event)"
                     @toggle-archive="(id, archived) => emit('archiveSession', id, archived)"
+                    @toggle-select="toggleSelect"
                   />
                 </template>
               </div>
@@ -665,9 +897,15 @@ const noSessionsAtAll = computed(
           type="button"
           class="archive-toggle hover-fill press"
           data-field="chat.archive-toggle"
-          :aria-expanded="archiveOpen"
-          :title="archiveOpen ? '收起已归档会话' : '展开已归档会话'"
-          @click="archiveOpen = !archiveOpen"
+          :aria-expanded="archiveOpen || selecting"
+          :title="
+            selecting
+              ? '已归档会话（批量管理时保持展开）'
+              : archiveOpen
+                ? '收起已归档会话'
+                : '展开已归档会话'
+          "
+          @click="toggleArchiveGroup"
         >
           <ChevronRight
             class="caret"
@@ -679,7 +917,7 @@ const noSessionsAtAll = computed(
           <span class="item-title">已归档 · {{ props.archivedSessions.length }}</span>
         </button>
 
-        <div v-if="archiveOpen" class="session-list" data-field="chat.archive-list">
+        <div v-if="archiveOpen || selecting" class="session-list" data-field="chat.archive-list">
           <SessionRow
             v-for="item in props.archivedSessions"
             :key="item.id"
@@ -687,8 +925,11 @@ const noSessionsAtAll = computed(
             :active-id="props.activeId"
             :state="stateOf(item.id)"
             archived
+            :selectable="selecting"
+            :selected="isSelected(item.id)"
             @select="emit('select', $event)"
             @toggle-archive="(id, archived) => emit('archiveSession', id, archived)"
+            @toggle-select="toggleSelect"
           />
         </div>
       </section>
@@ -739,6 +980,7 @@ const noSessionsAtAll = computed(
 .brand {
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: 36px;
   padding: 0 var(--space-3);
 }
@@ -748,6 +990,35 @@ const noSessionsAtAll = computed(
   font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-display);
+}
+
+/* 批量管理开关（2026-12）：贴品牌行右端，窄栏下也不占额外纵向空间 */
+.batch-toggle {
+  flex: 0 0 auto;
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.batch-toggle:hover:not(:disabled) {
+  background: var(--fill-2);
+  color: var(--text-primary);
+}
+
+.batch-toggle.active {
+  background: color-mix(in srgb, var(--aurora-blue) 16%, transparent);
+  color: var(--accent-text);
+}
+
+.batch-toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .new-session {
@@ -1021,6 +1292,12 @@ const noSessionsAtAll = computed(
 .quick-row-btn.active {
   background: var(--fill-2);
   color: var(--text-primary);
+}
+
+/* 批量管理时「快速对话」固定行不可切换（它不参与批量选择） */
+.quick-row-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .quick-row-btn.active::before {

@@ -22,6 +22,7 @@ import type {
   Settings,
 } from '@aurora/shared'
 import type { Logger, PermissionMode } from '@aurora/shared'
+import type { ComputerUseBackendKind } from './backend.js'
 import { rectContains, type Point, type Rect } from './coordinates.js'
 import { canHoldComputerUseSession } from './session-policy.js'
 
@@ -136,6 +137,8 @@ export class ComputerUseService {
   private cursorMotion: { cancel: () => void } | undefined
   /** 本次操作态是否已经用真实指针播过种子（每个会话只播一次）。 */
   private cursorSeeded = false
+  /** 会话开始时按配置锁定的驱动后端（v49，docs/06 §28.1）；会话中变化 → stop('settings')。 */
+  private sessionBackend: ComputerUseBackendKind | undefined
 
   constructor(options: ComputerUseServiceOptions) {
     this.options = options
@@ -210,6 +213,7 @@ export class ComputerUseService {
     }
 
     this.sessionId = sessionId
+    this.sessionBackend = cfg.backend
     const startedAt = new Date(this.options.now?.() ?? Date.now()).toISOString()
     this.startedAt = startedAt
     this.actions = 0
@@ -253,6 +257,7 @@ export class ComputerUseService {
     this.overlayShown = false
     this.clearTimers()
     this.sessionId = undefined
+    this.sessionBackend = undefined
     this.startedAt = undefined
     this.actions = 0
     this.lastAction = undefined
@@ -432,6 +437,12 @@ export class ComputerUseService {
     if (this.sessionId === undefined) return
     const cfg = next.computerUse
     if (!cfg.enabled) {
+      this.stop('settings')
+      return
+    }
+    // v49：驱动后端在会话开始时锁定；会话中切换（或旧配置缺字段被默认成 powershell）
+    // 与关闭总开关同路径结束当前会话，下次 computer_start 重新按配置选择。
+    if (this.sessionBackend !== undefined && cfg.backend !== this.sessionBackend) {
       this.stop('settings')
       return
     }

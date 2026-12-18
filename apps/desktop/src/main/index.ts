@@ -295,6 +295,9 @@ import { registerComputerUseTools } from './tools/index.js'
 import { measureBuiltinToolFace, TOOL_FACE_BUDGET } from './tools/budget.js'
 import { ComputerUseService } from './computer-use/service.js'
 import { ComputerUseInputHost } from './computer-use/input-host.js'
+import { PowerShellBackend } from './computer-use/powershell-backend.js'
+import { CuaBackend } from './computer-use/cua-backend.js'
+import { ComputerUseBackendProvider } from './computer-use/backend-provider.js'
 import { DesktopComputerUsePort } from './computer-use/port.js'
 import { composeRunProfiles, computerUseRunProfile } from './computer-use/run-profile.js'
 // 计划模式（/plan，docs/06 §29）：会话状态 + Markdown 文件 + 请求级只读运行档
@@ -542,6 +545,7 @@ let bannerService: BannerService | undefined
  */
 let computerUseService: ComputerUseService | undefined
 let computerUseHost: ComputerUseInputHost | undefined
+let computerUseBackends: ComputerUseBackendProvider | undefined
 let computerUsePort: DesktopComputerUsePort | undefined
 let computerUseTools: { sync(): string[] } | undefined
 /** 会话期间的全局停止快捷键是否已注册（失败时界面提示改用对话窗 / 托盘停止）。 */
@@ -1899,14 +1903,37 @@ async function bootstrap(): Promise<void> {
   {
     const windowManager = windows
     if (windowManager === undefined) throw new Error('WindowManager 尚未装配')
-    computerUseHost = new ComputerUseInputHost({
+    const cuLogger = logger.child('computer-use')
+    const host = new ComputerUseInputHost({
       dir: join(userData, 'computer-use'),
-      logger: logger.child('computer-use'),
+      logger: cuLogger,
       onCrash: (reason) => computerUseService?.fail(reason),
     })
+    computerUseHost = host
+    const powerShellBackend = new PowerShellBackend(host)
+    const backendProvider = new ComputerUseBackendProvider({
+      powershell: powerShellBackend,
+      createCua: (beforeReady) =>
+        new CuaBackend({
+          // 守卫探针复用同一个 PowerShell 宿主（静态分工：hit_test / window_* / mouse_move）。
+          guard: powerShellBackend,
+          logger: cuLogger,
+          onCrash: (reason) => {
+            logger?.warn('Computer Use Cua 后端异常', { reason })
+            computerUseService?.notice(
+              'warn',
+              'Cua 驱动不可用，会话已停止；可在 Computer Use 设置切回 PowerShell 后重新授权',
+            )
+            computerUseService?.fail(reason)
+          },
+          beforeReady,
+        }),
+      logger: cuLogger,
+    })
+    computerUseBackends = backendProvider
     const service = new ComputerUseService({
       settings: () => settings!.get(),
-      logger: logger.child('computer-use'),
+      logger: cuLogger,
       overlay: {
         show: (displays) => windowManager.showComputerUseOverlays(displays),
         hide: () => windowManager.hideComputerUseOverlays(),
@@ -1915,11 +1942,15 @@ async function bootstrap(): Promise<void> {
           if (event.type === 'started') {
             registerComputerUseStopHotkey()
             tray?.refresh()
-            // 预热输入宿主（v39.1，授权 ≠ 操作）：把 PowerShell 的启动成本付在模型思考 /
-            // 规划的那几秒里，第一次截图 / 动作不再额外等宿主就绪。只启动进程，不注入输入、
-            // 不建浮层；失败只 warn（真正的失败仍在第一次动作的 ensureReady 暴露）。
-            void computerUseHost?.ensureReady().catch((error: unknown) => {
-              logger?.warn('Computer Use 宿主预热失败（首次调用时会重试）', {
+            // v49：按配置在会话开始时选择并锁定后端（默认 powershell；cua 才懒加载原生模块）。
+            // 预热（授权 ≠ 操作）：把启动成本付在模型思考的几秒里，只启动 / 握手，
+            // 不注入输入、不建浮层；失败只 warn（Cua 握手失败会经 onCrash 失败关闭）。
+            const kind = settings!.get().computerUse.backend
+            logger?.info('Computer Use 后端已选择', { backend: kind })
+            const selected = backendProvider.select(kind)
+            void selected.ensureReady().catch((error: unknown) => {
+              logger?.warn('Computer Use 后端预热失败（首次调用时会重试）', {
+                backend: kind,
                 error: error instanceof Error ? error.message : String(error),
               })
             })
@@ -1951,6 +1982,8 @@ async function bootstrap(): Promise<void> {
       cursorPoint: () => screen.getCursorScreenPoint(),
       onStopped: (sessionId, reason) => {
         computerUsePort?.clearSession(sessionId)
+        // Cua 的 session / 原生 runtime 按会话回收；PowerShell 宿主常驻（不杀）。
+        backendProvider.finishSession()
         // v39 优化（docs/06 §28）：Computer Use 一结束就把主界面带回前台。
         // 任务完成 / 用户停止 / 闲置 / 预算 / 失败都算（见 `foreground.ts`）；
         // 设置页改配置 / 切模型 / 锁屏 / 退出不打扰，不抢焦点。
@@ -1975,8 +2008,8 @@ async function bootstrap(): Promise<void> {
     computerUsePort = new DesktopComputerUsePort({
       settings: () => settings!.get(),
       service,
-      host: computerUseHost!,
-      logger: logger.child('computer-use'),
+      backend: backendProvider,
+      logger: cuLogger,
       screenshotDir: join(userData, 'screenshots'),
     })
     computerUseTools = registerComputerUseTools({
@@ -4080,11 +4113,11 @@ async function bootstrap(): Promise<void> {
   if (
     computerUseService !== undefined &&
     computerUsePort !== undefined &&
-    computerUseHost !== undefined
+    computerUseBackends !== undefined
   ) {
     const service = computerUseService
     const port = computerUsePort
-    const host = computerUseHost
+    const backends = computerUseBackends
     deps.computerUse = {
       status: () => service.status(),
       start: (request) => service.start(request.sessionId),
@@ -4092,14 +4125,27 @@ async function bootstrap(): Promise<void> {
       apps: () => port.apps(),
       diagnose: async () => {
         try {
-          const info = await host.diagnose()
+          const kind = settings!.get().computerUse.backend
+          const backend = backends.select(kind)
+          const health = await backend.diagnose()
+          const details = health.details ?? {}
+          const powershellVersion =
+            typeof details['powershell'] === 'string'
+              ? details['powershell']
+              : (health.version ?? '')
+          const errorText = details['error'] ?? details['probeError']
+          // 诊断触发的 Cua 握手 session 若不在 Aurora 授权会话内，立即回收原生 runtime。
+          if (service.activeSessionId === undefined && kind === 'cua') backends.finishSession()
           return {
             platformSupported: process.platform === 'win32',
-            helperReady: true,
-            powershellVersion: info.powershell,
-            uiaAvailable: info.uia,
+            helperReady: health.ready,
+            powershellVersion,
+            uiaAvailable: health.uia === true,
             displayCount: screen.getAllDisplays().length,
             protectedApps: [],
+            ...(health.ready
+              ? {}
+              : { error: typeof errorText === 'string' ? errorText : '后端未就绪' }),
           }
         } catch (error) {
           return {
@@ -4870,7 +4916,7 @@ async function runCapture(dir: string): Promise<void> {
         file: 'settings-computer-use.png',
         query: { page: 'computer-use' },
         check:
-          "(() => { const fields = ['computer-use.enabled', 'computer-use.showVirtualCursor', 'computer-use.glow', 'computer-use.showHud', 'computer-use.moveDurationMs', 'computer-use.typingDelayMs', 'computer-use.screenshotMaxWidth', 'computer-use.maxActions', 'computer-use.idleStopMinutes', 'computer-use.allowedApps', 'computer-use.deniedApps']; const missing = fields.filter((name) => document.querySelector('[data-field=\"' + name + '\"]') === null); return { pass: missing.length === 0, missing, title: (document.querySelector('.page-title') || {}).textContent || '' }; })()",
+          "(() => { const fields = ['computer-use.enabled', 'computer-use.backend', 'computer-use.showVirtualCursor', 'computer-use.glow', 'computer-use.showHud', 'computer-use.moveDurationMs', 'computer-use.typingDelayMs', 'computer-use.screenshotMaxWidth', 'computer-use.maxActions', 'computer-use.idleStopMinutes', 'computer-use.allowedApps', 'computer-use.deniedApps']; const missing = fields.filter((name) => document.querySelector('[data-field=\"' + name + '\"]') === null); return { pass: missing.length === 0, missing, title: (document.querySelector('.page-title') || {}).textContent || '' }; })()",
       },
     ],
     process.env['AURORA_CAPTURE_WINDOWS'],
@@ -7735,7 +7781,8 @@ async function shutdown(): Promise<void> {
   // Computer Use 先停：隐藏浮层、释放合成输入、结束会话（宿主 kill 前会 release_all）
   unregisterComputerUseStopHotkey()
   computerUseService?.dispose()
-  void computerUseHost?.stop()
+  if (computerUseBackends !== undefined) await computerUseBackends.dispose()
+  else void computerUseHost?.stop()
   // 内置浏览器会话要先收掉：detach 调试器、停空闲计时器、推 released（标签交给用户）
   browserAgent?.dispose()
   // PTY shell 先收掉：孤儿 conpty 进程会一直挂着，比任何落盘失败都难看

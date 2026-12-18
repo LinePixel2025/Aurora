@@ -730,6 +730,11 @@ export function smokeScript(
         statusBefore && statusBefore.ok === true && statusBefore.value.enabled === false && statusBefore.value.active === false,
         statusBefore && statusBefore.ok ? JSON.stringify(statusBefore.value) : statusBefore ? statusBefore.message : '无结果',
       )
+      record(
+        'Computer Use 默认后端为 powershell（v49）',
+        before?.computerUse?.backend === 'powershell',
+        String(before?.computerUse?.backend ?? 'missing'),
+      )
       const rejected = await window.aurora.computerUse.start({ sessionId: 'main' })
       record(
         'Computer Use 未开启时 start 被拒绝',

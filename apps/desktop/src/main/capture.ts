@@ -2306,6 +2306,226 @@ export const SETTINGS_SESSIONS_CHECK = `(() => {
 })()`
 
 /**
+ * "会话管理"页 · 批量管理探针（2026-12，docs/08 §7）。
+ *
+ * act 进入批量模式并全选（截图展示复选框 + 操作条 + 混合选中时同时出现的归档 / 取消归档）。
+ * check 先验证两步删除的确认态（只翻状态、取消后恢复），再勾选两条未归档会话走
+ * **批量归档 → 批量取消归档** 的可逆往返并还原现场；任何一步失败都会带 problems 返回。
+ */
+export const SETTINGS_SESSIONS_BATCH_ACT = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    let toggle = null
+    for (let attempt = 0; attempt < 40 && toggle === null; attempt += 1) {
+      toggle = document.querySelector('[data-field="sessions.batch-toggle"]')
+      if (toggle === null) await wait(100)
+    }
+    if (toggle === null) {
+      const failed = { ready: false, reason: 'no [data-field="sessions.batch-toggle"]' }
+      window.__auroraSettingsBatchProbe = failed
+      return failed
+    }
+    toggle.click()
+    let checkboxes = 0
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      checkboxes = document.querySelectorAll('[data-field="sessions.row-checkbox"]').length
+      if (checkboxes > 0) break
+      await wait(100)
+    }
+    const bar = document.querySelector('[data-field="sessions.batch-panel"]')
+    const selectAll = document.querySelector('[data-field="sessions.batch-select-all"]')
+    if (selectAll !== null) selectAll.click()
+    await wait(150)
+    const countEl = document.querySelector('[data-field="sessions.batch-count"]')
+    const probe = {
+      ready: bar !== null && checkboxes > 0,
+      rows: document.querySelectorAll('[data-field="sessions.row"]').length,
+      checkboxes,
+      barPresent: bar !== null,
+      countText: countEl === null ? '' : (countEl.textContent || '').trim(),
+      archive: document.querySelector('[data-field="sessions.batch-archive"]') !== null,
+      unarchive: document.querySelector('[data-field="sessions.batch-unarchive"]') !== null,
+      del: document.querySelector('[data-field="sessions.batch-delete"]') !== null,
+    }
+    window.__auroraSettingsBatchProbe = probe
+    return probe
+  } catch (error) {
+    const failed = { ready: false, reason: String(error) }
+    window.__auroraSettingsBatchProbe = failed
+    return failed
+  }
+})()`
+
+export const SETTINGS_SESSIONS_BATCH_CHECK = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    const problems = []
+    const actProbe = window.__auroraSettingsBatchProbe
+    const rowsNow = () => document.querySelectorAll('[data-field="sessions.row"]').length
+    const rowById = (id) =>
+      Array.from(document.querySelectorAll('[data-field="sessions.row"]')).find(
+        (row) => row.getAttribute('data-session-id') === id,
+      ) || null
+    const groupTitleOf = (row) => {
+      if (row === null) return ''
+      const group = row.closest('.session-group')
+      const label = group === null ? null : group.querySelector('.group-label')
+      return label === null ? '' : (label.textContent || '').replace(/\\s+/g, ' ').trim()
+    }
+    const isArchivedRow = (row) => groupTitleOf(row).indexOf('已归档') !== -1
+    const waitFor = async (predicate, attempts) => {
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        if (predicate()) return true
+        await wait(120)
+      }
+      return predicate()
+    }
+    const result = {
+      actProbe: actProbe === undefined ? null : actProbe,
+      actReady: actProbe !== undefined && actProbe.ready === true,
+      panelBefore: document.querySelector('[data-field="sessions.batch-panel"]') !== null,
+      rowsBefore: rowsNow(),
+    }
+    if (result.actReady !== true) problems.push('批量管理前置未就绪：' + JSON.stringify(result.actProbe))
+    if (result.panelBefore !== true) problems.push('批量操作条未出现')
+    if ((actProbe || {}).countText !== '已选 ' + rowsNow() + ' 项') {
+      problems.push('全选后的已选数量不符：' + String((actProbe || {}).countText) + ' / rows=' + rowsNow())
+    }
+    if ((actProbe || {}).archive !== true) problems.push('混合选中时缺少批量归档按钮')
+    if ((actProbe || {}).unarchive !== true) problems.push('混合选中时缺少批量取消归档按钮')
+    if ((actProbe || {}).del !== true) problems.push('缺少批量删除按钮')
+
+    // 删除两步确认：第一次点只翻状态，不删任何行；取消后恢复
+    const deleteBtn = document.querySelector('[data-field="sessions.batch-delete"]')
+    if (deleteBtn === null) {
+      problems.push('找不到 sessions.batch-delete')
+    } else {
+      deleteBtn.click()
+      await wait(150)
+      const confirmBtn = document.querySelector('[data-field="sessions.batch-delete"]')
+      const cancelBtn = document.querySelector('[data-field="sessions.batch-cancel-delete"]')
+      result.deleteStep = {
+        confirmText: confirmBtn === null ? '' : (confirmBtn.textContent || '').trim(),
+        cancel: cancelBtn !== null,
+        hint: document.querySelector('[data-field="sessions.batch-confirm"]') !== null,
+        rows: rowsNow(),
+      }
+      if (result.deleteStep.confirmText !== '确认删除') problems.push('批量删除第一步未翻成确认删除')
+      if (result.deleteStep.cancel !== true) problems.push('批量删除确认态缺少取消按钮')
+      if (result.deleteStep.rows !== result.rowsBefore) problems.push('删除第一步就改了行数')
+      if (cancelBtn !== null) cancelBtn.click()
+      await wait(150)
+      const backBtn = document.querySelector('[data-field="sessions.batch-delete"]')
+      result.deleteCancelled = backBtn !== null && (backBtn.textContent || '').trim() === '删除'
+      if (result.deleteCancelled !== true) problems.push('取消后批量删除按钮未恢复为删除')
+    }
+
+    // 清空全选 → 选两条未归档 → 批量归档 → 校验移入已归档
+    const selectAll = document.querySelector('[data-field="sessions.batch-select-all"]')
+    if (selectAll !== null) selectAll.click()
+    await wait(150)
+    const activeRows = Array.from(document.querySelectorAll('[data-field="sessions.row"]')).filter(
+      (row) => !isArchivedRow(row),
+    )
+    result.activeRows = activeRows.length
+    if (activeRows.length < 2) problems.push('用于批量归档的未归档会话不足 2 条：' + activeRows.length)
+    const targets = activeRows.slice(0, 2).map((row) => row.getAttribute('data-session-id') || '')
+    result.targets = targets
+    if (targets.length === 2) {
+      for (const row of activeRows.slice(0, 2)) {
+        const box = row.querySelector('[data-field="sessions.row-checkbox"]')
+        if (box !== null) box.click()
+      }
+      await wait(150)
+      const countEl = document.querySelector('[data-field="sessions.batch-count"]')
+      result.selectedCountText = countEl === null ? '' : (countEl.textContent || '').trim()
+      if (result.selectedCountText !== '已选 2 项') {
+        problems.push('勾选两条后计数不符：' + result.selectedCountText)
+      }
+      const archiveBtn = document.querySelector('[data-field="sessions.batch-archive"]')
+      if (archiveBtn === null) {
+        problems.push('勾选未归档会话后没有批量归档按钮')
+      } else {
+        archiveBtn.click()
+        const moved = await waitFor(() => {
+          const rows = targets.map((id) => rowById(id))
+          return (
+            document.querySelector('[data-field="sessions.batch-panel"]') === null &&
+            rows.every((row) => row !== null && isArchivedRow(row))
+          )
+        }, 40)
+        const rows = targets.map((id) => rowById(id))
+        result.afterArchive = {
+          panelGone: document.querySelector('[data-field="sessions.batch-panel"]') === null,
+          inArchive: rows.every((row) => row !== null && isArchivedRow(row)),
+        }
+        if (moved !== true) {
+          problems.push('批量归档后未全部移入已归档：' + JSON.stringify(result.afterArchive))
+        }
+
+        // 重新进入批量模式，勾选这两条已归档 → 批量取消归档 → 校验恢复
+        const toggle = document.querySelector('[data-field="sessions.batch-toggle"]')
+        if (toggle !== null) toggle.click()
+        await waitFor(
+          () =>
+            document.querySelector('[data-field="sessions.batch-panel"]') !== null &&
+            document.querySelectorAll('[data-field="sessions.row-checkbox"]').length > 0,
+          20,
+        )
+        for (const id of targets) {
+          const row = rowById(id)
+          const box = row === null ? null : row.querySelector('[data-field="sessions.row-checkbox"]')
+          if (box !== null) box.click()
+        }
+        await wait(150)
+        const unarchiveBtn = document.querySelector('[data-field="sessions.batch-unarchive"]')
+        result.unarchiveButton = unarchiveBtn !== null
+        if (unarchiveBtn === null) {
+          problems.push('勾选已归档会话后没有批量取消归档按钮')
+        } else {
+          unarchiveBtn.click()
+          const restored = await waitFor(() => {
+            const rows = targets.map((id) => rowById(id))
+            return (
+              document.querySelector('[data-field="sessions.batch-panel"]') === null &&
+              rows.every((row) => row !== null && !isArchivedRow(row))
+            )
+          }, 40)
+          await wait(150)
+          const rows = targets.map((id) => rowById(id))
+          result.afterUnarchive = {
+            panelGone: document.querySelector('[data-field="sessions.batch-panel"]') === null,
+            active: rows.every((row) => row !== null && !isArchivedRow(row)),
+            singleActionsBack: rows.every((row) => {
+              if (row === null) return false
+              const button = row.querySelector('[data-field="sessions.archive"]')
+              return button !== null && (button.textContent || '').trim() === '归档'
+            }),
+          }
+          if (restored !== true) {
+            problems.push('批量取消归档后未全部恢复未归档：' + JSON.stringify(result.afterUnarchive))
+          }
+          if (result.afterUnarchive.singleActionsBack !== true) {
+            problems.push('退出批量模式后行内单条操作未恢复')
+          }
+        }
+      }
+    }
+    // 收尾：若仍在批量模式（失败路径），退出，避免污染后续场景
+    if (document.querySelector('[data-field="sessions.batch-panel"]') !== null) {
+      const toggle = document.querySelector('[data-field="sessions.batch-toggle"]')
+      if (toggle !== null) toggle.click()
+      await wait(120)
+    }
+    result.problems = problems
+    result.pass = problems.length === 0
+    return result
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
+
+/**
  * "文件备份"卡移出主界面的探针（2026-09 UI 收拢，回滚 UI 迁设置页「Agent → 电脑操控」页）。
  *
  * `prepare` 仍然种一份**真实**快照（见 `seedSnapshotFixture`）—— 反例现场必须有数据：
@@ -10611,6 +10831,218 @@ export const CHAT_ARCHIVE_CHECK = `(async () => {
 })()`
 
 /**
+ * 左栏批量管理探针（2026-12，docs/07 §2.3）。
+ *
+ * act 点品牌行「批量」进入批量模式并勾选两条未归档会话（截图展示复选框、计数与操作条）。
+ * check 验证两步删除的确认态（只翻状态、取消后恢复），再走
+ * **批量归档 → 重新进入批量模式勾选已归档 → 批量取消归档** 的可逆往返并还原现场。
+ * 批量模式会把所有折叠区强制展开，退出后恢复原折叠状态（archiveOpen 仍为默认收起）。
+ */
+export const CHAT_BATCH_ACT = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    let toggle = null
+    for (let attempt = 0; attempt < 40 && toggle === null; attempt += 1) {
+      toggle = document.querySelector('[data-field="chat.batch-toggle"]')
+      if (toggle === null) await wait(100)
+    }
+    if (toggle === null) {
+      const failed = { ready: false, reason: 'no [data-field="chat.batch-toggle"]' }
+      window.__auroraChatBatchProbe = failed
+      return failed
+    }
+    toggle.click()
+    let checkboxes = 0
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      checkboxes = document.querySelectorAll('[data-field="chat.session-checkbox"]').length
+      if (checkboxes > 0) break
+      await wait(100)
+    }
+    const rows = Array.from(document.querySelectorAll('.nav-row[data-session-id]')).filter((row) => {
+      const box = row.querySelector('[data-field="chat.session-checkbox"]')
+      return box !== null && row.closest('[data-field="chat.archive-list"]') === null
+    })
+    const picked = rows.slice(0, 2)
+    for (const row of picked) {
+      const box = row.querySelector('[data-field="chat.session-checkbox"]')
+      if (box !== null) box.click()
+    }
+    await wait(150)
+    const countEl = document.querySelector('[data-field="chat.batch-count"]')
+    const probe = {
+      ready: checkboxes > 0 && document.querySelector('[data-field="chat.batch-panel"]') !== null,
+      rows: document.querySelectorAll('.nav-row[data-session-id]').length,
+      checkboxes,
+      selected: picked.map((row) => row.getAttribute('data-session-id') || ''),
+      countText: countEl === null ? '' : (countEl.textContent || '').trim(),
+      archive: document.querySelector('[data-field="chat.batch-archive"]') !== null,
+      unarchive: document.querySelector('[data-field="chat.batch-unarchive"]') !== null,
+      del: document.querySelector('[data-field="chat.batch-delete"]') !== null,
+    }
+    window.__auroraChatBatchProbe = probe
+    return probe
+  } catch (error) {
+    const failed = { ready: false, reason: String(error) }
+    window.__auroraChatBatchProbe = failed
+    return failed
+  }
+})()`
+
+export const CHAT_BATCH_CHECK = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    const problems = []
+    const actProbe = window.__auroraChatBatchProbe
+    const allRows = () => Array.from(document.querySelectorAll('.nav-row[data-session-id]'))
+    const rowById = (id) =>
+      allRows().find((row) => row.getAttribute('data-session-id') === id) || null
+    const inArchive = (row) =>
+      row !== null && row.closest('[data-field="chat.archive-list"]') !== null
+    const waitFor = async (predicate, attempts) => {
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        if (predicate()) return true
+        await wait(120)
+      }
+      return predicate()
+    }
+    const targets =
+      actProbe !== undefined && Array.isArray(actProbe.selected) ? actProbe.selected : []
+    const result = {
+      actProbe: actProbe === undefined ? null : actProbe,
+      actReady: actProbe !== undefined && actProbe.ready === true,
+      panelBefore: document.querySelector('[data-field="chat.batch-panel"]') !== null,
+      rowsBefore: allRows().length,
+      targets,
+    }
+    if (result.actReady !== true) problems.push('左栏批量管理前置未就绪：' + JSON.stringify(result.actProbe))
+    if (result.panelBefore !== true) problems.push('左栏批量操作条未出现')
+    if (targets.length !== 2) problems.push('截图前未勾选两条会话：' + JSON.stringify(targets))
+    if ((actProbe || {}).countText !== '已选 2 项') {
+      problems.push('已选数量不符：' + String((actProbe || {}).countText))
+    }
+    if ((actProbe || {}).archive !== true) problems.push('勾选未归档会话后缺少批量归档按钮')
+    if ((actProbe || {}).del !== true) problems.push('缺少批量删除按钮')
+    if (targets.length === 2) {
+      const picked = targets.map((id) => rowById(id))
+      result.pickedActive = picked.every(
+        (row) =>
+          row !== null &&
+          !inArchive(row) &&
+          row.querySelector('[data-field="chat.session-checkbox"]') !== null,
+      )
+      if (result.pickedActive !== true) problems.push('截图前勾选的行不在主列表 / 缺少复选框')
+
+      // 删除两步确认：只翻状态、不动数据；取消后恢复
+      const deleteBtn = document.querySelector('[data-field="chat.batch-delete"]')
+      if (deleteBtn === null) {
+        problems.push('找不到 chat.batch-delete')
+      } else {
+        deleteBtn.click()
+        await wait(150)
+        const confirmBtn = document.querySelector('[data-field="chat.batch-delete"]')
+        const cancelBtn = document.querySelector('[data-field="chat.batch-cancel-delete"]')
+        result.deleteStep = {
+          confirmText: confirmBtn === null ? '' : (confirmBtn.textContent || '').trim(),
+          cancel: cancelBtn !== null,
+          hint: document.querySelector('[data-field="chat.batch-confirm"]') !== null,
+          rows: allRows().length,
+        }
+        if (result.deleteStep.confirmText !== '确认删除') problems.push('批量删除第一步未翻成确认删除')
+        if (result.deleteStep.cancel !== true) problems.push('批量删除确认态缺少取消按钮')
+        if (result.deleteStep.rows !== result.rowsBefore) problems.push('删除第一步就改了行数')
+        if (cancelBtn !== null) cancelBtn.click()
+        await wait(150)
+        const back = document.querySelector('[data-field="chat.batch-delete"]')
+        result.deleteCancelled = back !== null && (back.textContent || '').trim() === '删除'
+        if (result.deleteCancelled !== true) problems.push('取消后批量删除按钮未恢复为删除')
+      }
+
+      // 批量归档（两条未归档）
+      const archiveBtn = document.querySelector('[data-field="chat.batch-archive"]')
+      if (archiveBtn === null) {
+        problems.push('缺少 chat.batch-archive')
+      } else {
+        archiveBtn.click()
+        const exited = await waitFor(
+          () => document.querySelector('[data-field="chat.batch-panel"]') === null,
+          40,
+        )
+        result.afterArchivePanelGone = exited
+        if (exited !== true) problems.push('批量归档后未退出批量模式')
+
+        // 重新进入批量模式（折叠的已归档组会强制展开）再核验归属
+        const toggle = document.querySelector('[data-field="chat.batch-toggle"]')
+        if (toggle !== null) toggle.click()
+        const archivedShown = await waitFor(() => {
+          const rows = targets.map((id) => rowById(id))
+          return (
+            document.querySelector('[data-field="chat.batch-panel"]') !== null &&
+            rows.every((row) => inArchive(row))
+          )
+        }, 40)
+        const rowsAfter = targets.map((id) => rowById(id))
+        result.afterArchive = {
+          panelBack: document.querySelector('[data-field="chat.batch-panel"]') !== null,
+          inArchive: rowsAfter.every((row) => inArchive(row)),
+        }
+        if (archivedShown !== true) {
+          problems.push('批量归档后未全部移入已归档：' + JSON.stringify(result.afterArchive))
+        }
+
+        // 勾选这两条已归档 → 批量取消归档
+        for (const id of targets) {
+          const row = rowById(id)
+          const box = row === null ? null : row.querySelector('[data-field="chat.session-checkbox"]')
+          if (box !== null) box.click()
+        }
+        await wait(150)
+        const unarchiveBtn = document.querySelector('[data-field="chat.batch-unarchive"]')
+        result.unarchiveButton = unarchiveBtn !== null
+        if (unarchiveBtn === null) {
+          problems.push('勾选已归档会话后缺少批量取消归档按钮')
+        } else {
+          unarchiveBtn.click()
+          const restoredOk = await waitFor(() => {
+            const rows = targets.map((id) => rowById(id))
+            return (
+              document.querySelector('[data-field="chat.batch-panel"]') === null &&
+              rows.every((row) => row !== null && !inArchive(row))
+            )
+          }, 40)
+          await wait(150)
+          const rowsRestored = targets.map((id) => rowById(id))
+          result.afterUnarchive = {
+            panelGone: document.querySelector('[data-field="chat.batch-panel"]') === null,
+            inMain: rowsRestored.every((row) => row !== null && !inArchive(row)),
+            singleActionsBack: rowsRestored.every(
+              (row) =>
+                row !== null && row.querySelector('[data-action="chat.archive-session"]') !== null,
+            ),
+          }
+          if (restoredOk !== true) {
+            problems.push('批量取消归档后未全部恢复：' + JSON.stringify(result.afterUnarchive))
+          }
+          if (result.afterUnarchive.singleActionsBack !== true) {
+            problems.push('退出批量模式后行内单条归档钮未恢复')
+          }
+        }
+      }
+    }
+    // 收尾：仍在批量模式则退出（失败路径不污染后续场景）
+    if (document.querySelector('[data-field="chat.batch-panel"]') !== null) {
+      const toggle = document.querySelector('[data-field="chat.batch-toggle"]')
+      if (toggle !== null) toggle.click()
+      await wait(150)
+    }
+    result.problems = problems
+    result.pass = problems.length === 0
+    return result
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
+
+/**
  * 右栏开关探针 · 前半（BetaV2）：点两次 `chat.right-panel-toggle` 走"展开 → 收起 → 展开"。
  *
  * 点击走真实 DOM 链路（按钮 → emit → App.vue 的 `contextOpen` → `.context.collapsed` 宽度过渡）。
@@ -17005,6 +17437,14 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
       act: CHAT_ARCHIVE_ACT,
       check: CHAT_ARCHIVE_CHECK,
     },
+    // 左栏批量管理（2026-12，docs/07 §2.3）：进入批量模式勾选两条会话截图，
+    // check 验证两步删除确认（取消恢复）与批量归档 / 取消归档的可逆往返。
+    {
+      name: 'chat',
+      file: 'chat-batch.png',
+      act: CHAT_BATCH_ACT,
+      check: CHAT_BATCH_CHECK,
+    },
     // 朗读按钮（step-06）：act 点一次 [data-action="speak-message"]（离线合成必然失败，
     // 只触发点击、不断言出声），check 断言按钮存在且点击后回到"朗读"态；
     // "没有可用助手消息"时退化成只断言按钮存在性，判据写在返回值的 criterion 里。
@@ -17565,6 +18005,15 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
     query: { page: 'sessions' },
     act: SETTINGS_SESSIONS_ACT,
     check: SETTINGS_SESSIONS_CHECK,
+  })
+  // 设置页"会话管理" · 批量管理（2026-12，docs/08 §7）：进入批量模式全选截图，
+  // check 验证删除两步确认（取消恢复）与两条会话的批量归档 / 取消归档可逆往返。
+  plan.push({
+    name: 'settings',
+    file: 'settings-sessions-batch.png',
+    query: { page: 'sessions' },
+    act: SETTINGS_SESSIONS_BATCH_ACT,
+    check: SETTINGS_SESSIONS_BATCH_CHECK,
   })
   // 设置页"文件备份"列表（2026-09，回滚 UI 自主界面右栏迁入 Agent 页；
   // 2026-11 Agent 拆页后落在「电脑操控」页）：prepare 种一份真实快照

@@ -31,6 +31,7 @@
 ### 2.1 进程
 
 - **主进程（Main）**：唯一入口。承载托盘、窗口管理、配置、文件监听、系统感知与 Agent 内核装配。v1 中 Agent 内核直接运行于主进程（异步 I/O，不阻塞事件循环）；**重任务**（文档内容提取、批量文件分析）走 `utilityProcess` 子进程隔离，避免卡顿。
+- **Computer Use 后端（v49，可选 Cua）**：默认仍是常驻 PowerShell 子进程（`computer-use/input-host.ts` + `win-host-script.ts`，NDJSON）；配置 `computerUse.backend='cua'` 时主进程按需动态 `import('@trycua/cua-driver')`，在同进程内运行其 Rust N-API 原生运行时（`cua_driver_sdk.dll` + `.node`，经 `asarUnpack` 走真实文件路径），不启动 daemon / 子进程。Cua 缺失的守卫读 / 窗口能力由 Aurora 的 PowerShell 守卫探针承担（见 06 §28.1）。模型可见截图仍由 Electron `desktopCapturer` 完成。
 - **渲染进程（Renderer）**：每个窗口一个进程（Vue 3）。所有系统能力通过 preload 暴露的 `window.aurora.*` 调用，启用 `contextIsolation` 与 `sandbox`。
 - **单实例**：`app.requestSingleInstanceLock()`；二次启动时聚焦已有实例并唤起主界面。
 
@@ -92,7 +93,7 @@ metrics-changed` 时提示条重新贴边 + 重算 shape，其余非最大化窗
 | `agent-host`                                  | 装配 agent-core 与 modes，向渲染层暴露统一 API                                                     |
 | `browser-agent`                               | 内置浏览器 Agent 工具的主进程端口：会话登记、guest 归属校验、`loadURL` 导航与 CDP 驱动（见 06 §27） |
 | `browser-agent-sessions`                      | Agent 浏览器会话的并发槽位与空闲释放（electron-free，可单测；上限与空闲时长走 live getter）        |
-| `computer-use/*`                              | Computer Use（v39，06 §28）：常驻 PowerShell 输入宿主、坐标 / 应用策略 / 会话服务 / 截屏与浮层协调；工具与端口分层，纯逻辑可单测 |
+| `computer-use/*`                              | Computer Use（v39，06 §28）：后端接口 `backend.ts` 与两种实现——默认常驻 PowerShell 宿主、可选进程内 Cua SDK（v49，见 06 §28.1）；坐标 / 应用策略 / 会话服务 / 截屏与浮层协调；工具与端口分层，纯逻辑可单测 |
 | `center/*`                                    | Aurora Center 连接器：出站 WS、重连、远程命令处理（会话 / 配置 / 模式），见 12                     |
 | `center/transfer-activity`                   | 传输活动登记表：三条传输路径（局域网直传 / 中转接收 / 上传）共用的在途视图与取消能力；见 12 `5.1    |
 | `center/network-access`                      | 局域网入站放行（Windows 防火墙）：按程序放行的规则申请 / 撤销与状态查询；见 12 `5.3                 |

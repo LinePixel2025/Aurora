@@ -2,7 +2,7 @@
  * `ComputerUsePort` 的主进程实现（docs/06 §28）。
  *
  * 这一层负责把「模型意图」翻译成安全的系统动作：
- * 截屏 → 坐标空间 → 命中测试 → 应用策略 → PowerShell 宿主 → 回执 / 事件。
+ * 截屏 → 坐标空间 → 命中测试 → 应用策略 → 驱动后端（默认 PowerShell / 可选 Cua）→ 回执 / 事件。
  *
  * 它 import electron（间接经 screenshots.ts），因此没有 vitest 单测；
  * 坐标 / 策略 / 会话状态等纯逻辑各自在独立文件里覆盖。
@@ -21,7 +21,14 @@ import type {
   ComputerWindowInput,
   ToolResult,
 } from '@aurora/agent-core'
-import type { ComputerUseInputHost } from './input-host.js'
+import {
+  appendBackendOutcome,
+  isDetailedBackendOutcome,
+  type BackendActionOutcome,
+  type BackendDragRequest,
+  type BackendWindowInfo,
+  type ComputerUseBackend,
+} from './backend.js'
 import {
   buildScreenView,
   displayAtPhysicalPoint,
@@ -41,7 +48,6 @@ import {
   describeLaunchResult,
   launchKey,
   planLaunch,
-  type LaunchHostResult,
 } from './launch.js'
 import {
   buttonLabel,
@@ -83,28 +89,12 @@ const TYPE_TOTAL_DELAY_BUDGET_MS = 1200
 /** 目标窗口矩形允许的漂移（像素）：超过就认为截图后窗口被移动 / 缩放了。 */
 const TARGET_BOUNDS_TOLERANCE_PX = 6
 
-interface WindowInfo {
-  windowId: string
-  title: string
-  className: string
-  pid: number
-  exe: string
-  bounds: { x: number; y: number; width: number; height: number }
-  visible: boolean
-  minimized: boolean
-  maximized: boolean
-  foreground: boolean
-}
-
-interface CursorPoint {
-  x: number
-  y: number
-}
+type WindowInfo = BackendWindowInfo
 
 export interface ComputerUsePortOptions {
   settings: () => Settings
   service: ComputerUseService
-  host: ComputerUseInputHost
+  backend: ComputerUseBackend
   logger: Logger
   screenshotDir: string
   /** 当前进程 pid（Aurora 自身窗口保护） */
@@ -129,7 +119,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
   async screenshot(input: ComputerScreenshotInput): Promise<ToolResult> {
     this.options.service.ensureCallAllowed(input.sessionId)
     this.noteNext(input)
-    await this.options.host.ensureReady()
+    await this.options.backend.ensureReady()
     const displays = listDisplayGeometries()
     // 指定窗口时直接按 HWND 查（快速设置这类弹出窗不一定在 window_list 里），不必全量枚举；
     // 未指定窗口时只查前台（截图是最频繁的动作，全量枚举在这里纯属浪费）。
@@ -188,7 +178,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
           }),
     })
     this.views.set(input.sessionId, view)
-    const cursor = await this.options.host.request<CursorPoint>('cursor_get')
+    const cursor = await this.options.backend.cursorGet()
     const cursorImage = physicalToImage(view, cursor)
     const area = captured.physicalRect
     const targetText =
@@ -226,11 +216,11 @@ export class DesktopComputerUsePort implements ComputerUsePort {
   async mouse(input: ComputerMouseInput): Promise<ToolResult> {
     this.options.service.ensureCallAllowed(input.sessionId)
     this.noteNext(input)
-    await this.options.host.ensureReady()
+    await this.options.backend.ensureReady()
     const view = this.views.get(input.sessionId)
     if (input.action === 'position') {
       this.options.service.noteStep(input.sessionId, 'mouse.position', '正在读取鼠标位置')
-      const cursor = await this.options.host.request<CursorPoint>('cursor_get')
+      const cursor = await this.options.backend.cursorGet()
       const image = view === undefined ? undefined : physicalToImage(view, cursor)
       return {
         content:
@@ -269,7 +259,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
         { displayId: view?.displayId, x: input.x, y: input.y },
       )
       const [landed] = await Promise.all([
-        this.movePointer(start, this.options.settings().computerUse.moveDurationMs),
+        this.options.backend.mouseMove(start, this.options.settings().computerUse.moveDurationMs),
         this.glideCursor(start, this.options.settings().computerUse.moveDurationMs),
       ])
       return {
@@ -292,7 +282,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
             ? 'middle'
             : (input.button ?? 'left')
       const count = input.action === 'double_click' ? 2 : (input.count ?? 1)
-      await this.assertTargetAt(view, start)
+      const target = await this.assertTargetAt(view, start)
       this.options.service.beginAction(
         input.sessionId,
         'mouse.click',
@@ -305,28 +295,31 @@ export class DesktopComputerUsePort implements ComputerUsePort {
       const moveMs = this.options.settings().computerUse.moveDurationMs
       const dip = await this.glideCursor(start, moveMs)
       await sleep(this.cursorSettleMs(), undefined)
-      await this.movePointer(start, 0)
-      await this.withModifiers(input.modifiers, async () => {
-        const response = await this.options.host.request<CursorPoint>('mouse_click', {
-          button,
-          count,
-        })
-        if (response === undefined) throw new Error('点击没有回执')
+      const outcome = await this.options.backend.click({
+        point: start,
+        target,
+        button,
+        count,
+        ...(input.modifiers === undefined ? {} : { modifiers: input.modifiers }),
       })
+      this.noteOutcome('mouse.click', outcome)
       // 涟漪按**显示器内 DIP** 发（浮层是 DIP 坐标）：直接拿图片像素会在缩放屏上偏移。
       const ripple = dip ?? this.dipOf(start)
       if (ripple !== undefined) {
         this.options.service.noteClick({ ...ripple, button })
       }
+      const clickBase = isDetailedBackendOutcome(outcome)
+        ? `已${buttonLabel(button)}${count > 1 ? '双击' : '单击'}；目标位置物理 (${Math.round(start.x)}, ${Math.round(start.y)})。`
+        : `已${buttonLabel(button)}${count > 1 ? '双击' : '单击'}；指针落点物理 (${Math.round(start.x)}, ${Math.round(start.y)})。`
       return {
-        content: `已${buttonLabel(button)}${count > 1 ? '双击' : '单击'}；指针落点物理 (${Math.round(start.x)}, ${Math.round(start.y)})。`,
+        content: appendBackendOutcome(clickBase, outcome),
         summary: count > 1 ? '已双击' : `已${buttonLabel(button)}单击`,
       }
     }
 
     if (input.action === 'drag') {
       if (start === undefined || end === undefined) throw new Error('拖拽需要 x/y 与 toX/toY')
-      await this.assertTargetAt(view, start)
+      const target = await this.assertTargetAt(view, start)
       this.options.service.beginAction(
         input.sessionId,
         'mouse.drag',
@@ -337,23 +330,24 @@ export class DesktopComputerUsePort implements ComputerUsePort {
       // 先把**虚拟光标**移到起点（看得见「去抓东西」）；系统指针等光标到位后才瞬移过去。
       await this.glideCursor(start, moveMs)
       await sleep(this.cursorSettleMs(), undefined)
-      await this.movePointer(start, 0)
       const dragMs = moveMs * 2
-      await this.withModifiers(input.modifiers, async () => {
-        const drag = this.options.host.request('mouse_drag', {
-          x: Math.round(start.x),
-          y: Math.round(start.y),
-          toX: Math.round(end.x),
-          toY: Math.round(end.y),
-          button: input.button ?? 'left',
-          durationMs: dragMs,
-        })
-        // 拖拽轨迹由宿主合成；虚拟光标按同一时长跟到终点（两条视线同步，不各走各的）
-        const follow = this.glideCursor(end, dragMs > 0 ? dragMs + 30 : 0)
-        await Promise.all([drag, follow])
-      })
+      const dragRequest: BackendDragRequest = {
+        from: start,
+        to: end,
+        target,
+        button: input.button ?? 'left',
+        durationMs: dragMs,
+        ...(input.modifiers === undefined ? {} : { modifiers: input.modifiers }),
+      }
+      // 拖拽轨迹由后端合成；虚拟光标按同一时长跟到终点（两条视线同步，不各走各的）
+      const follow = this.glideCursor(end, dragMs > 0 ? dragMs + 30 : 0)
+      const [outcome] = await Promise.all([this.options.backend.drag(dragRequest), follow])
+      this.noteOutcome('mouse.drag', outcome)
       return {
-        content: `已从物理 (${Math.round(start.x)}, ${Math.round(start.y)}) 拖到 (${Math.round(end.x)}, ${Math.round(end.y)})。`,
+        content: appendBackendOutcome(
+          `已从物理 (${Math.round(start.x)}, ${Math.round(start.y)}) 拖到 (${Math.round(end.x)}, ${Math.round(end.y)})。`,
+          outcome,
+        ),
         summary: '拖拽完成',
       }
     }
@@ -363,11 +357,11 @@ export class DesktopComputerUsePort implements ComputerUsePort {
       // `screen.getCursorScreenPoint()` 是 DIP，拿去给 `WindowFromPoint` 会命中错误窗口。
       let at = start
       if (at === undefined) {
-        const cursor = await this.options.host.request<CursorPoint>('cursor_get')
+        const cursor = await this.options.backend.cursorGet()
         if (cursor === undefined) throw new Error('读取鼠标位置失败，已拒绝滚动。')
         at = cursor
       }
-      await this.assertTargetAt(view, at)
+      const target = await this.assertTargetAt(view, at)
       this.options.service.beginAction(
         input.sessionId,
         'mouse.scroll',
@@ -379,16 +373,21 @@ export class DesktopComputerUsePort implements ComputerUsePort {
         // 滚轮同样先让虚拟光标到位：系统指针只在真正滚动那一刻瞬移过去
         await this.glideCursor(start, moveMs)
         await sleep(this.cursorSettleMs(), undefined)
-        await this.movePointer(start, 0)
       }
-      await this.withModifiers(input.modifiers, async () => {
-        await this.options.host.request('mouse_scroll', {
-          dx: input.dx ?? 0,
-          dy: input.dy ?? 0,
-        })
+      const outcome = await this.options.backend.scroll({
+        at,
+        target,
+        dx: input.dx ?? 0,
+        dy: input.dy ?? 0,
+        ...(input.modifiers === undefined ? {} : { modifiers: input.modifiers }),
+        ...(start !== undefined ? { positionPointer: true } : {}),
       })
+      this.noteOutcome('mouse.scroll', outcome)
       return {
-        content: `已滚动 dx=${input.dx ?? 0} dy=${input.dy ?? 0}（正 dy 向上）。`,
+        content: appendBackendOutcome(
+          `已滚动 dx=${input.dx ?? 0} dy=${input.dy ?? 0}（正 dy 向上）。`,
+          outcome,
+        ),
         summary: '已滚动',
       }
     }
@@ -398,7 +397,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
   async keyboard(input: ComputerKeyboardInput): Promise<ToolResult> {
     this.options.service.ensureCallAllowed(input.sessionId)
     this.noteNext(input)
-    await this.options.host.ensureReady()
+    await this.options.backend.ensureReady()
     const view = this.views.get(input.sessionId)
     const foreground = await this.foregroundWindow()
     if (foreground === undefined) {
@@ -420,19 +419,23 @@ export class DesktopComputerUsePort implements ComputerUsePort {
         'keyboard.type',
         describeKeyboardAction({ action: 'type', chars: text.length }),
       )
-      const response = await this.options.host.request<{ chars: number }>('key_type', {
+      const response = await this.options.backend.typeText({
         text,
         submit: input.submit === true,
         delayMs: this.typingDelayMs(
           input.delayMs ?? this.options.settings().computerUse.typingDelayMs,
           text.length,
         ),
+        target: foreground,
       })
+      this.noteOutcome('keyboard.type', response)
       return {
-        content:
+        content: appendBackendOutcome(
           `已输入 ${response?.chars ?? text.length} 个字符` +
-          (input.submit === true ? '并按下 Enter' : '') +
-          '（内容不回显）。',
+            (input.submit === true ? '并按下 Enter' : '') +
+            '（内容不回显）。',
+          response,
+        ),
         summary: `已输入 ${response?.chars ?? text.length} 个字符`,
       }
     }
@@ -442,14 +445,18 @@ export class DesktopComputerUsePort implements ComputerUsePort {
       'keyboard.key',
       describeKeyboardAction({ action: 'key', keys }),
     )
-    await this.options.host.request('key_chord', { keys })
-    return { content: `已按键 ${keys.join('+')}。`, summary: `已按键 ${keys.join('+')}` }
+    const outcome = await this.options.backend.hotkey({ keys, target: foreground })
+    this.noteOutcome('keyboard.key', outcome)
+    return {
+      content: appendBackendOutcome(`已按键 ${keys.join('+')}。`, outcome),
+      summary: `已按键 ${keys.join('+')}`,
+    }
   }
 
   async window(input: ComputerWindowInput): Promise<ToolResult> {
     this.options.service.ensureCallAllowed(input.sessionId)
     this.noteNext(input)
-    await this.options.host.ensureReady()
+    await this.options.backend.ensureReady()
     let windows = await this.windowList()
     if (input.windowId !== undefined && findWindow(windows, input.windowId) === undefined) {
       // 快速设置 / 系统弹出窗可能不在 EnumWindows 的可见窗口表里；直接按 HWND 补一条。
@@ -530,10 +537,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
         let restored = false
         if (reused.minimized) {
           try {
-            await this.options.host.request('window_show', {
-              windowId: reused.windowId,
-              state: 'restore',
-            })
+            await this.options.backend.windowShow(reused.windowId, 'restore')
             restored = true
           } catch {
             // 还原失败仍继续尝试激活；失败会落进 activationFailed
@@ -541,10 +545,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
         }
         let activationFailed = false
         try {
-          const activation = await this.options.host.request<{
-            activated?: boolean
-            message?: string
-          }>('window_activate', { windowId: reused.windowId })
+          const activation = await this.options.backend.windowActivate(reused.windowId)
           activationFailed = activation?.activated !== true
         } catch {
           activationFailed = true
@@ -564,10 +565,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
       )
       // 启动失败（路径 / 权限）直接回错误，不记冷却：模型可能只是命令写错，
       // 换对路径后应当立刻允许重试。
-      const result = await this.options.host.request<LaunchHostResult>('app_launch', {
-        command,
-        args,
-      })
+      const result = await this.options.backend.appLaunch(command, args)
       const launchedWindow = result?.window ?? undefined
       if (launchedWindow === undefined) {
         this.noteLaunchAttempt(input.sessionId, launchKey(command, args))
@@ -586,10 +584,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
         'window.activate',
         describeWindowAction({ action: 'activate', title }),
       )
-      const activation = await this.options.host.request<{ activated?: boolean; message?: string }>(
-        'window_activate',
-        { windowId: target.windowId },
-      )
+      const activation = await this.options.backend.windowActivate(target.windowId)
       if (activation?.activated !== true) {
         throw new Error(`${describeActivateFailure(activation?.message)}（E_CU_ACTIVATE_FAILED）`)
       }
@@ -624,7 +619,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
         `window.${input.action}`,
         describeWindowAction({ action: input.action, title }),
       )
-      const updated = await this.options.host.request<WindowInfo>('window_move', {
+      const updated = await this.options.backend.windowMove({
         windowId: target.windowId,
         x: Math.round(x),
         y: Math.round(y),
@@ -644,10 +639,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
         `window.${input.action}`,
         describeWindowAction({ action: input.action, title }),
       )
-      const updated = await this.options.host.request<WindowInfo>('window_show', {
-        windowId: target.windowId,
-        state: input.action,
-      })
+      const updated = await this.options.backend.windowShow(target.windowId, input.action)
       return {
         content:
           `已${input.action === 'minimize' ? '最小化' : input.action === 'maximize' ? '最大化' : '还原'}「${title}」。` +
@@ -661,7 +653,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
         'window.close',
         describeWindowAction({ action: 'close', title }),
       )
-      await this.options.host.request('window_close', { windowId: target.windowId })
+      await this.options.backend.windowClose(target.windowId)
       return {
         content: `已向「${title}」发送关闭请求（WM_CLOSE）；有未保存内容时应用可能弹出确认框。`,
         summary: '已请求关闭窗口',
@@ -673,7 +665,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
   async ui(input: ComputerUiInput): Promise<ToolResult> {
     this.options.service.ensureCallAllowed(input.sessionId)
     this.noteNext(input)
-    await this.options.host.ensureReady()
+    await this.options.backend.ensureReady()
     // 传了 windowId 就直接按 HWND 取（快速设置这类弹出窗不在 window_list 里，不能因此拒绝）；
     // 没传才取前台。两条路都失败时给出能区分的错误文案。
     const target =
@@ -691,11 +683,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
     const windowId = target.windowId
     if (input.action === 'tree') {
       this.options.service.noteStep(input.sessionId, 'ui.tree', '正在读取界面控件')
-      const tree = await this.options.host.request<{
-        nodes: Array<Record<string, unknown>>
-        truncated: boolean
-      }>('ui_tree', {
-        windowId,
+      const tree = await this.options.backend.uiTree(windowId, {
         maxDepth: input.maxDepth ?? 8,
         maxNodes: input.maxNodes ?? 1200,
       })
@@ -711,10 +699,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
     }
     if (input.action === 'find') {
       this.options.service.noteStep(input.sessionId, 'ui.find', '正在查找界面控件')
-      const result = await this.options.host.request<{
-        candidates: Array<Record<string, unknown>>
-      }>('ui_find', {
-        windowId,
+      const result = await this.options.backend.uiFind(windowId, {
         nameContains: input.nameContains ?? '',
         role: input.role ?? '',
       })
@@ -737,16 +722,19 @@ export class DesktopComputerUsePort implements ComputerUsePort {
       `ui.${input.action}`,
       describeUiAction({ action: input.action }),
     )
-    const node = await this.options.host.request<Record<string, unknown>>('ui_action', {
-      windowId,
+    const result = await this.options.backend.uiAction(windowId, {
       path: input.path,
       action: input.action,
       value: input.value,
     })
+    if (result.outcome !== undefined) this.noteOutcome(`ui.${input.action}`, result.outcome)
+    const node = result.node
     return {
-      content:
+      content: appendBackendOutcome(
         `已对控件 ${input.path} 执行 ${input.action}。` +
-        (node === undefined ? '' : ` ${formatUiNode(node, this.views.get(input.sessionId))}`),
+          (node === undefined ? '' : ` ${formatUiNode(node, this.views.get(input.sessionId))}`),
+        result.outcome ?? { delivery: 'foreground' },
+      ),
       summary: `控件 ${input.action} 完成`,
     }
   }
@@ -843,7 +831,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
       operable: boolean
     }>
   > {
-    await this.options.host.ensureReady()
+    await this.options.backend.ensureReady()
     const windows = await this.windowList()
     return windows.slice(0, 80).map((item) => ({
       windowId: item.windowId,
@@ -858,20 +846,16 @@ export class DesktopComputerUsePort implements ComputerUsePort {
   clearSession(sessionId: string): void {
     this.views.delete(sessionId)
     this.launchAttempts.delete(sessionId)
+    this.options.backend.clearSession?.()
   }
 
   private async windowList(): Promise<WindowInfo[]> {
-    const result = await this.options.host.request<{ windows: WindowInfo[] }>('window_list', {})
-    return result?.windows ?? []
+    return this.options.backend.windowList()
   }
 
   /** 按 HWND 直接查一个窗口（弹出窗 / 目标 bounds 校验用）；查不到返回 undefined。 */
   private async windowInfo(windowId: string): Promise<WindowInfo | undefined> {
-    try {
-      return await this.options.host.request<WindowInfo>('window_info', { windowId })
-    } catch {
-      return undefined
-    }
+    return this.options.backend.windowInfo(windowId)
   }
 
   private noteLaunchAttempt(sessionId: string, key: string): void {
@@ -924,18 +908,8 @@ export class DesktopComputerUsePort implements ComputerUsePort {
   }
 
   private async foregroundWindow(): Promise<WindowInfo | undefined> {
-    try {
-      const active = await this.options.host.request<WindowInfo | null>('window_active')
-      if (active != null) return active
-    } catch {
-      // window_active 偶发拿不到（前台切换瞬间 / 系统弹层），回落到列表里的 foreground 项
-    }
-    try {
-      const windows = await this.windowList()
-      return windows.find((item) => item.foreground)
-    } catch {
-      return undefined
-    }
+    const active = await this.options.backend.windowActive()
+    return active ?? undefined
   }
 
   private cursorDipPoint(): Point {
@@ -1038,21 +1012,22 @@ export class DesktopComputerUsePort implements ComputerUsePort {
     return { displayId: display.id, x: dip.x - display.bounds.x, y: dip.y - display.bounds.y }
   }
 
-  private async movePointer(point: Point, durationMs: number): Promise<Point> {
-    const requested = { x: Math.round(point.x), y: Math.round(point.y) }
-    const first = await this.options.host.request<CursorPoint>('mouse_move', {
-      ...requested,
-      durationMs,
+  /**
+   * Cua / 带 `effect` 的回执：记一条无敏感内容的投递日志；发生后台→前台升级时
+   * 再发一条顶部胶囊 notice（只含动作类 / 模式，不含坐标与输入内容）。
+   * PowerShell 默认回执不带这些字段 → 这里完全不执行，行为与文案零变化。
+   */
+  private noteOutcome(action: string, outcome: BackendActionOutcome): void {
+    if (!isDetailedBackendOutcome(outcome)) return
+    this.options.logger.info('Computer Use 动作回执', {
+      action,
+      delivery: outcome.delivery,
+      effect: outcome.effect ?? 'unknown',
+      escalated: outcome.escalated === true,
     })
-    if (first !== undefined && distance(first, requested) <= 2) return first
-    const second = await this.options.host.request<CursorPoint>('mouse_move', {
-      ...requested,
-      durationMs: 0,
-    })
-    if (second === undefined || distance(second, requested) > 2) {
-      throw new Error('指针没有落到目标位置（可能被系统 / 其他程序拦截），已取消后续动作。')
+    if (outcome.escalated === true) {
+      this.options.service.notice('info', '后台投递不可用，已回退前台（真实指针会短暂移动并复原）')
     }
-    return second
   }
 
   /** 图片坐标只对最近截图的显示器几何成立；分辨率 / 缩放 / 显示器增删后必须重新截图。 */
@@ -1082,7 +1057,10 @@ export class DesktopComputerUsePort implements ComputerUsePort {
     return false
   }
 
-  private async assertTargetAt(view: ScreenView | undefined, point: Point): Promise<void> {
+  private async assertTargetAt(
+    view: ScreenView | undefined,
+    point: Point,
+  ): Promise<BackendWindowInfo> {
     // 截图后目标窗口被移动 / 缩放 / 最小化 → 旧图片坐标不再对应原来的控件位置。
     if (
       view !== undefined &&
@@ -1105,10 +1083,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
         }
       }
     }
-    const hit = await this.options.host.request<WindowInfo>('hit_test', {
-      x: Math.round(point.x),
-      y: Math.round(point.y),
-    })
+    const hit = await this.options.backend.hitTest(point)
     if (hit === undefined || hit.windowId === '0') throw new Error('目标点下没有窗口。')
     this.assertOperable(hit)
     if (!this.isSameTarget(view, hit)) {
@@ -1118,25 +1093,7 @@ export class DesktopComputerUsePort implements ComputerUsePort {
           '请重新 computer_screenshot 确认目标窗口，不要重试同一个坐标。（E_CU_TARGET_CHANGED）',
       )
     }
-  }
-
-  private async withModifiers(
-    modifiers: string[] | undefined,
-    run: () => Promise<void>,
-  ): Promise<void> {
-    const keys = modifiers ?? []
-    try {
-      for (const key of keys) await this.options.host.request('key_down', { key })
-      await run()
-    } finally {
-      for (const key of [...keys].reverse()) {
-        try {
-          await this.options.host.request('key_up', { key })
-        } catch {
-          // 释放失败不掩盖主错误；宿主退出前还有 release_all
-        }
-      }
-    }
+    return hit
   }
 
   private isProtected(window: WindowInfo): boolean {
@@ -1215,10 +1172,6 @@ function findWindow(windows: WindowInfo[], windowId: string): WindowInfo | undef
 
 function requirePoint(x: number | undefined, y: number | undefined): void {
   if (x === undefined || y === undefined) throw new Error('需要 x / y 坐标（先截图后用图片像素）')
-}
-
-function distance(left: Point, right: Point): number {
-  return Math.hypot(left.x - right.x, left.y - right.y)
 }
 
 function formatUiNode(node: Record<string, unknown>, view: ScreenView | undefined): string {

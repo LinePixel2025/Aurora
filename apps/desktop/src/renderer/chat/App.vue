@@ -2589,6 +2589,8 @@ async function markGuideDone(): Promise<void> {
         @new-work-session="startWorkSession"
         @select="selectSession"
         @archive-session="(id, archived) => void setArchived(id, archived)"
+        @notice="(tone, text) => flashProjectNotice(tone, text)"
+        @sessions-changed="() => void loadSessions()"
         @open-subagents="view = 'subagents'"
         @open-automations="view = 'automations'"
         @open-transfers="view = 'transfers'"

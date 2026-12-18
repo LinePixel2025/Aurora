@@ -1139,6 +1139,7 @@ describe('配置迁移链', () => {
         'v45 → v46：v45 → v46：新增 agent.subagents（子代理定义 / 权限档 / 独立模型）',
         'v46 → v47：v46 → v47：Center 官方模型默认开启（选择入口并入模型管理）',
         'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
+        'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const agent = outcome.data['agent'] as Record<string, unknown>
@@ -1199,6 +1200,7 @@ describe('配置迁移链', () => {
         'v45 → v46：v45 → v46：新增 agent.subagents（子代理定义 / 权限档 / 独立模型）',
         'v46 → v47：v46 → v47：Center 官方模型默认开启（选择入口并入模型管理）',
         'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
+        'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       expect(outcome.data['center']).toEqual({
@@ -1639,6 +1641,7 @@ describe('配置迁移链', () => {
         'v45 → v46：v45 → v46：新增 agent.subagents（子代理定义 / 权限档 / 独立模型）',
         'v46 → v47：v46 → v47：Center 官方模型默认开启（选择入口并入模型管理）',
         'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
+        'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const provider = outcome.data['stt'] as Record<string, unknown> as Record<string, unknown>
@@ -2531,6 +2534,62 @@ describe('配置迁移链', () => {
     })
   })
 
+  describe('v48 → v49（Computer Use 驱动后端 backend，docs/06 §28.1 / docs/08 §2）', () => {
+    it('已有 computerUse 补 backend=powershell；其它字段原样保留', () => {
+      const upgraded = migrate({
+        version: 48,
+        computerUse: { enabled: true, maxActions: 500, deniedApps: ['keepass.exe'] },
+      })
+      expect(upgraded.applied).toContain(
+        'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
+      )
+      expect(upgraded.data['version']).toBe(CONFIG_VERSION)
+      expect(upgraded.data['computerUse']).toMatchObject({
+        enabled: true,
+        maxActions: 500,
+        deniedApps: ['keepass.exe'],
+        backend: 'powershell',
+      })
+    })
+
+    it('已有合法值 powershell / cua 原样保留；缺失 / 非法值归一为 powershell', () => {
+      const cua = migrate({ version: 48, computerUse: { backend: 'cua' } })
+      expect((cua.data['computerUse'] as Record<string, unknown>)['backend']).toBe('cua')
+
+      const powershell = migrate({ version: 48, computerUse: { backend: 'powershell' } })
+      expect((powershell.data['computerUse'] as Record<string, unknown>)['backend']).toBe(
+        'powershell',
+      )
+
+      const missing = migrate({ version: 48, computerUse: { enabled: true } })
+      expect((missing.data['computerUse'] as Record<string, unknown>)['backend']).toBe('powershell')
+
+      for (const bogus of ['auto', '', null, 1, true]) {
+        const normalized = migrate({ version: 48, computerUse: { backend: bogus } })
+        expect((normalized.data['computerUse'] as Record<string, unknown>)['backend']).toBe(
+          'powershell',
+        )
+      }
+    })
+
+    it('computerUse 整组缺失时不凭空造对象（交 Schema 默认兜底）', () => {
+      const missing = migrate({ version: 48, general: { language: 'zh-CN' } })
+      expect(missing.data['computerUse']).toBeUndefined()
+      expect(missing.data['version']).toBe(CONFIG_VERSION)
+    })
+
+    it('重复执行幂等，迁移结果能通过 SettingsSchema', () => {
+      const once = migrate({ version: 48, computerUse: { enabled: true, backend: 'cua' } })
+      const twice = migrate({ ...once.data, version: 48 })
+      expect(twice.data['computerUse']).toMatchObject({ enabled: true, backend: 'cua' })
+      const parsed = SettingsSchema.safeParse({
+        ...createDefaultSettings(),
+        ...once.data,
+      })
+      expect(parsed.success).toBe(true)
+    })
+  })
+
   describe('v44 → v45（移除 Code Mode，docs/05）', () => {
     it('删 modes.code，并把 current=code 归一为 classroom', () => {
       const outcome = migrate({
@@ -2542,13 +2601,14 @@ describe('配置迁移链', () => {
           code: { guideCompleted: true },
         },
       })
-      // v45 → v46、v46 → v47 与 v47 → v48 会接着跑（本用例只钉 Code Mode 那一步的语义），
-      // 因此这里是前四步。
-      expect(outcome.applied).toHaveLength(4)
+      // v45 → v46、v46 → v47、v47 → v48 与 v48 → v49 会接着跑（本用例只钉 Code Mode 那一步的语义），
+      // 因此这里是前五步。
+      expect(outcome.applied).toHaveLength(5)
       expect(outcome.applied[0]).toContain('v44 → v45')
       expect(outcome.applied[1]).toContain('v45 → v46')
       expect(outcome.applied[2]).toContain('v46 → v47')
       expect(outcome.applied[3]).toContain('v47 → v48')
+      expect(outcome.applied[4]).toContain('v48 → v49')
       const modes = outcome.data['modes'] as Record<string, unknown>
       expect(modes['current']).toBe('classroom')
       expect('code' in modes).toBe(false)

@@ -1587,6 +1587,31 @@ const migrateV47ToV48: Migration = {
   },
 }
 
+/**
+ * v48 → v49：Computer Use 驱动后端（docs/06 §28.1、docs/08 §1/§2）。
+ *
+ * 为已有 computerUse 对象补 `backend`：合法值 `powershell` / `cua` 原样保留，缺失 / 非法
+ * 归一为 `powershell`；整组缺失时不凭空造对象（交 Schema 默认兜底）；幂等、不覆盖其它字段。
+ */
+const migrateV48ToV49: Migration = {
+  from: 48,
+  to: 49,
+  describe: 'v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
+  transform(raw) {
+    const next: Record<string, unknown> = { ...raw }
+    const computerUse = asRecord(raw['computerUse'])
+    if (computerUse !== undefined) {
+      const backend = computerUse['backend']
+      next['computerUse'] = {
+        ...computerUse,
+        backend: backend === 'powershell' || backend === 'cua' ? backend : 'powershell',
+      }
+    }
+    next['version'] = 49
+    return next
+  },
+}
+
 export const MIGRATIONS: Migration[] = [
   migrateV0ToV1,
   migrateV1ToV2,
@@ -1636,6 +1661,7 @@ export const MIGRATIONS: Migration[] = [
   migrateV45ToV46,
   migrateV46ToV47,
   migrateV47ToV48,
+  migrateV48ToV49,
 ]
 
 export interface MigrationOutcome {

@@ -51,6 +51,14 @@ extraResources:
       - '**/*'
   - from: resources/officecli/LICENSE
     to: licenses/OfficeCLI-LICENSE.txt
+  # Cua Driver（v49，可选后端 @trycua/cua-driver@0.76.2）许可资源：
+  # MIT 本体 + 派生 N-API runtime 的 MPL-2.0 NOTICE + @ubjs/* 的 MPL-2.0 原文。
+  - from: resources/licenses/cua-driver-MIT.txt
+    to: licenses/cua-driver-MIT.txt
+  - from: resources/licenses/cua-node-runtime-NOTICE.md
+    to: licenses/cua-node-runtime-NOTICE.md
+  - from: resources/licenses/ubjs-MPL-2.0.txt
+    to: licenses/ubjs-MPL-2.0.txt
 
 asar: true
 
@@ -58,6 +66,13 @@ asar: true
 # 不能进 asar（Electron 运行时要从真实文件路径加载），解包到 app.asar.unpacked
 asarUnpack:
   - node_modules/@lydell/node-pty/**
+  # Cua Driver 原生运行时（v49，可选后端）：
+  # V13 打包实测：@trycua/cua-driver 的 JS 在 asar 内时，原生 runtime 仍按 import.meta.url
+  # 定位到 app.asar\\...\\cua_driver_sdk.dll（OS 无法 dlopen asar 内路径，os error 126）。
+  # 因此 JS 包与 @ubjs/* 也一并解包到真实路径（app.asar.unpacked），原生 .node / DLL 同样在真实路径。
+  - node_modules/@trycua/cua-driver/**
+  - node_modules/@trycua/cua-driver-win32-x64-msvc/**
+  - node_modules/@ubjs/**
 
 win:
   icon: resources/icon.ico

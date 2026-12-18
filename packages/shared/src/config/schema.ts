@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 
-export const CONFIG_VERSION = 48 as const
+export const CONFIG_VERSION = 49 as const
 
 /**
  * 模式展示 / 装配顺序：**ClassRoom 在前**（v1 首发且唯一完整实现）。
@@ -1433,6 +1433,11 @@ export const ComputerUseSchema = z
   .object({
     /** 总开关；默认关闭（极高权限能力，出厂不默认授权）。 */
     enabled: z.boolean().default(false),
+    /**
+     * 驱动后端（v49，docs/06 §28.1）：默认现有常驻 PowerShell 宿主；'cua' 为实验性
+     * @trycua/cua-driver 进程内 SDK。会话开始时锁定，切换会结束当前会话。
+     */
+    backend: z.enum(['powershell', 'cua']).default('powershell'),
     /** 是否绘制虚拟光标（光环 + 拖尾）；原生系统指针始终保留。 */
     showVirtualCursor: z.boolean().default(true),
     /** 是否绘制屏幕顶部的光谱流光带（与「流光提醒」同款）；首次操作开始后持续播放。 */

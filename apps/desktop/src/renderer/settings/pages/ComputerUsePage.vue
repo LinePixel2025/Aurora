@@ -109,6 +109,26 @@ function onAppsChange(field: 'allowedApps' | 'deniedApps', event: Event): void {
           </label>
         </SettingField>
 
+        <SettingField
+          data-field="computer-use.backend"
+          label="驱动后端"
+          hint="会话开始时生效；切换会结束当前 Computer Use 会话"
+        >
+          <select
+            class="input"
+            :value="config.backend"
+            @change="
+              save({
+                backend: ($event.target as HTMLSelectElement)
+                  .value as ComputerUseSettings['backend'],
+              })
+            "
+          >
+            <option value="powershell">PowerShell（默认）</option>
+            <option value="cua">Cua Driver SDK（实验）</option>
+          </select>
+        </SettingField>
+
         <p v-if="!vision" class="hint warn">
           当前模型未开启图片输入。请到「AI
           模型」页为当前模型勾选「支持图片输入」，否则工具不会注册。
