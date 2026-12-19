@@ -76,3 +76,4 @@ export * from './plugin/manifest.js'
 
 // Center 协议（CENTER_SESSION_PREFIX 等常量；该文件只有类型与字面量常量，无 Node 依赖）
 export * from './center/protocol.js'
+export * from './center/url.js'

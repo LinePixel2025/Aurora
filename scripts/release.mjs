@@ -298,7 +298,11 @@ if (shouldPublish) {
 }
 
 if (shouldPublishCenter) {
-  const centerUrl = argValue('--center-url')?.replace(/\/+$/, '') ?? ''
+  let centerUrl = argValue('--center-url')?.trim().replace(/\/+$/, '') ?? ''
+  // 仓库变量 / 旧发布脚本可能仍传官方明文入口；它已只保留 308，POST 上传不能依赖跳转。
+  if (centerUrl === 'http://120.24.223.65:8787' || centerUrl === 'ws://120.24.223.65:8787') {
+    centerUrl = 'https://120.24.223.65/center'
+  }
   const centerUser = argValue('--center-user') ?? 'admin'
   const centerPassword = process.env.AURORA_CENTER_PASSWORD ?? ''
   if (centerUrl === '' || centerPassword === '') {

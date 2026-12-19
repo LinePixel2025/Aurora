@@ -7,9 +7,10 @@
  */
 import { createReadStream, promises as fs } from 'node:fs'
 import { Readable, Transform } from 'node:stream'
+import { httpBaseUrlOf } from './client-login.js'
 
 export interface UploadOptions {
-  /** Center 服务器地址（与 WS 同源；http(s)/ws(s) 均可，内部统一成 http origin） */
+  /** Center 公网基址（与 WS 同源；http(s)/ws(s) 均可，必须保留反代子路径） */
   serverUrl: string
   token: string
   clientId: string
@@ -38,7 +39,7 @@ export class CenterUploadError extends Error {
   }
 }
 
-/** ws(s):// 与 http(s):// 统一折算成 HTTP origin（API 与上传都走 HTTP） */
+/** ws(s):// 与 http(s):// 统一折算成无 path 的 HTTP origin（局域网直传票据的源校验） */
 export function httpOriginOf(serverUrl: string): string | undefined {
   try {
     const url = new URL(serverUrl)
@@ -52,8 +53,8 @@ export function httpOriginOf(serverUrl: string): string | undefined {
 }
 
 export async function uploadFileToCenter(options: UploadOptions): Promise<UploadResult> {
-  const origin = httpOriginOf(options.serverUrl)
-  if (origin === undefined || options.token === '' || options.clientId === '') {
+  const base = httpBaseUrlOf(options.serverUrl)
+  if (base === undefined || options.token === '' || options.clientId === '') {
     throw new CenterUploadError('Aurora Center 尚未配置（地址或登录凭据缺失）', 'E_NOT_CONFIGURED')
   }
   let stat
@@ -62,7 +63,7 @@ export async function uploadFileToCenter(options: UploadOptions): Promise<Upload
   } catch (error) {
     throw new CenterUploadError(`文件不可访问：${String(error)}`, 'E_IO')
   }
-  const url = `${origin}/api/ingest/files${options.note ? `?note=${encodeURIComponent(options.note)}` : ''}`
+  const url = `${base}/api/ingest/files${options.note ? `?note=${encodeURIComponent(options.note)}` : ''}`
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
   // 读流经一个计数 Transform：上传进度此前完全没有上报，本轮补齐。
   // 进度回调失败绝不影响上传本身（进度是锦上添花）。
@@ -122,7 +123,7 @@ export async function uploadFileToCenter(options: UploadOptions): Promise<Upload
       fileId: body.fileId,
       name: typeof body.name === 'string' ? body.name : basename(options.path),
       size: typeof body.size === 'number' ? body.size : stat.size,
-      url: `/api/files/${body.fileId}`,
+      url: `${base}/api/files/${body.fileId}`,
     }
   } catch (error) {
     if (error instanceof CenterUploadError) throw error

@@ -6,7 +6,7 @@
  * （生产 = `main/net.ts` 的 `netFetch`，走 Chromium 网络栈受代理设置约束；
  * 单测 = 假 fetch），与内核「只接受注入」的套路一致。
  */
-import type { Logger } from '@aurora/shared'
+import { normalizeCenterBaseUrl, type Logger } from '@aurora/shared'
 
 export interface CenterLoginInput {
   serverUrl: string
@@ -23,19 +23,7 @@ const LOGIN_TIMEOUT_MS = 15_000
 
 /** ws(s)/http(s) 统一换算成 http(s) 基址（REST 登录用，与连接器 `wsUrlOf` 对偶） */
 export function httpBaseUrlOf(serverUrl: string): string | undefined {
-  try {
-    const url = new URL(serverUrl)
-    if (url.protocol === 'https:') url.protocol = 'https:'
-    else if (url.protocol === 'http:') url.protocol = 'http:'
-    else if (url.protocol === 'wss:') url.protocol = 'https:'
-    else if (url.protocol === 'ws:') url.protocol = 'http:'
-    else return undefined
-    url.search = ''
-    url.hash = ''
-    return url.toString()
-  } catch {
-    return undefined
-  }
+  return normalizeCenterBaseUrl(serverUrl)
 }
 
 export interface CenterLoginDeps {

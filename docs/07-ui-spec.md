@@ -1841,7 +1841,7 @@ Markdown 全文预览；顶部提供「打开文件夹」「用系统打开当�
   `WindowCaption` 位于标题带右端，标题带其余区域始终可拖；内容滚动不再影响拖动入口。
 - **Aurora Center 页（v0.2.0；v47 起固定官方地址 + 仅网页登录）**：`CenterPage.vue` 三张卡：
   - **连接设置**（`CenterConnectionSection.vue`）：`center.enabled`（总开关）/
-    `center.serverUrl`（**只读固定地址** `CENTER_SERVER_URL` = `http://120.24.223.65:8787`，
+    `center.serverUrl`（**只读固定地址** `CENTER_SERVER_URL` = `https://120.24.223.65/center`，
     设置页不再提供地址输入、不可改向）/ `center.displayName` / **「登录账户」按钮**
     （设备授权登录：`center:deviceLogin`，主进程打开浏览器进 Center 网页确认并后台轮询拿令牌）+
     「已登录 / 未登录」badge + `center.clientId` 只读展示（首次登录时由主进程生成，空 = 尚未生成）。

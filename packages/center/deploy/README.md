@@ -12,7 +12,7 @@
 > 就是网页包旧了。
 >
 > `docker-compose.yml` 的 `image:` tag 跟 **Center 自己的版本号**（`packages/center/package.json`，
-> 当前 `0.9.1`，**不必与桌面端版本号相同**）走：更新 Center 先升那个版本号、同步换 tag，
+> 当前 `0.9.2`，**不必与桌面端版本号相同**）走：更新 Center 先升那个版本号、同步换 tag，
 > 别在同一 tag 上反复覆盖，否则排障时说不清线上跑的是哪一版。
 
 ## 0. Center 自身的更新口径（版本线独立）
@@ -54,7 +54,7 @@ scp "$TEMP/aurora-center.tar.gz" root@<服务器IP>:/opt/aurora-center/
 cd /opt/aurora-center
 mkdir -p data && chown 1000:1000 data   # 容器以 node(uid 1000) 运行
 tar -xzf aurora-center.tar.gz
-docker compose up -d --build
+AURORA_CENTER_PUBLIC_BASE_URL='https://<Center>/center' docker compose up -d --build
 ```
 
 要启用官方模型，部署前设置一个稳定且不可丢失的主密钥，并在容器中透传：
@@ -74,20 +74,44 @@ docker compose exec -T aurora-center node bin/aurora-center.js init \
   --data /data --admin-user admin --admin-password '<强密码>'
 ```
 
-Web 控制台：`http://<服务器IP>:8787`（SPA hash 路由，`#/login` 登录 / 注册）。
+Web 控制台：`https://<Center>/center/`（SPA hash 路由，`#/login` 登录 / 注册）。
+迁移期旧端口只保留 HTTPS 跳转，不再作为 API / WebSocket 入口。
 
 客户端接入（v0.2.2 起，**不需要任何令牌**）：用户在网页端注册 / 登录，桌面端
 设置 → Aurora Center → 点「登录账户」走设备授权（或填账号密码直登）。
 
-## 4. 安全注意
+## 4. HTTPS 反向代理与子路径
 
-- 服务是**纯 HTTP**：登录密码与客户端令牌明文过公网。生产建议二选一：
-  - 1panel 的 OpenResty 反代 + 域名 + Let's Encrypt 证书（桌面端 serverUrl 填
-    `wss://<域名>`，Web 填 `https://<域名>`）；
-  - 已有的 cloudflared 隧道是 **token 托管模式**（本地无 config.yml），需在 Cloudflare
-    Zero Trust 控制台给隧道加 Public Hostname 指向 `http://localhost:8787`。
-- 阿里云**安全组**需放行 TCP 8787（ufw 未启用，安全组是唯一关口）。
+- 容器只监听 `127.0.0.1:18787`；公网由同机 Caddy / OpenResty 终止 TLS，不要直接把
+  `8787` 暴露到公网。`AURORA_CENTER_TRUST_PROXY=1` 只可在这种可信反代拓扑下开启。
+- 使用统一公网基址，例如 `AURORA_CENTER_PUBLIC_BASE_URL=https://<host>/center`。服务端
+  会把 pathname 注入 Web，并为设备确认、插件图标、文件传输与模型音频生成带前缀地址；
+  未配置时保持根路径兼容。
+- 反向代理需要去掉 `/center` 前缀后再转发，同时保留 HTTP / WebSocket Upgrade。Caddy
+  示例：
+
+  ```caddyfile
+  redir /center /center/ 308
+  handle_path /center/* {
+      reverse_proxy 127.0.0.1:18787
+  }
+  ```
+
+- 不再改写打包后的 JavaScript。前端与桌面端都从 `serverUrl` 保留 pathname，并只在
+  Center 自己的 API 构造器上追加 `/api/...`；模型上游的 `/api/v1/...` 不受影响。
+- 公网迁移验收至少覆盖：`/center/` 静态页、`/center/api/me` 的未登录 `401`、
+  登录令牌、`/center/api/ws` 与 `/center/api/client` 的 WebSocket Upgrade、设备授权、
+  文件上传 / 下载、插件图标与更新源 `latest.yml`。
 - Center 可见全部远程会话明文（无端到端加密，docs/12 §11），勿在共享账户间使用。
+
+### 切换顺序
+
+1. 先部署支持 `AURORA_CENTER_PUBLIC_BASE_URL` 的 Center `0.9.2`，此时可保留旧 JavaScript
+   改写器作为重叠兼容；新版 Web 构造器已对 `/api/` → `/center/api/` 改写做幂等处理。
+2. 按上面清单验证新入口，再移除 bundle 文本改写，只保留去前缀转发与 WebSocket Upgrade。
+3. 发布包含配置 v50 迁移的桌面版本；旧客户端仍只指向 `8787` 明文 WebSocket，不能依赖
+   HTTP 308 自动恢复连接。发布新版本前保留旧入口跳转和网页手动下载路径。
+4. 新桌面稳定后，旧端口只保留 HTTPS 308；不要把明文 WebSocket 长期转给新服务。
 
 ## 5. 常用运维
 
@@ -112,9 +136,9 @@ docker compose exec -T aurora-center node bin/aurora-center.js status --data /da
 两端必须来自**同一次打包产物**，不得分别重新打包。发布后检查：
 
 ```bash
-curl -fsS http://<Center>/api/updates/latest.yml
+curl -fsS https://<Center>/center/api/updates/latest.yml
 curl -fsS -r 0-15 -o /dev/null -w '%{http_code}\n' \
-  http://<Center>/api/updates/Aurora-Setup-<版本>.exe
+  https://<Center>/center/api/updates/Aurora-Setup-<版本>.exe
 ```
 
 第二个命令应返回 `206`。只上传 GitHub、Center 尚未更新时，客户端无法通过 Center 触发更新，

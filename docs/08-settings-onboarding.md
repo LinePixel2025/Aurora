@@ -2,11 +2,11 @@
 
 状态：`已定稿`（v1 基线）
 
-## 1. 配置 Schema（config.json，v49）
+## 1. 配置 Schema（config.json，v50）
 
 ```jsonc
 {
-  "version": 49,
+  "version": 50,
   "general": {
     "language": "zh-CN",
     "launchAtLogin": false,
@@ -266,7 +266,7 @@
   // 连接目标是数据外发通道，AI 的 set_setting 一律拒绝；只能由用户在设置页操作
   "center": {
     "enabled": false, // 总开关；false 时不连接 Center，center_* 工具也不注册
-    "serverUrl": "http://120.24.223.65:8787", // v47 起固定官方地址（CENTER_SERVER_URL）；设置页只读，不可改向
+    "serverUrl": "https://120.24.223.65/center", // v50 起固定官方 HTTPS 子路径（CENTER_SERVER_URL）；设置页只读
     "tokenEnc": "<safeStorage 密文>", // 客户端令牌（凭据路径：center.token ⇄ center.tokenEnc，同 apiKey 链路；由设备授权登录颁发，见 12 §3）
     "account": "", // 已登录的 Center 账号名（v17 新增；非凭据，仅展示与诊断）
     "clientId": "", // 本机客户端 id（首次登录时生成并持久化；非凭据）
@@ -343,9 +343,10 @@
 
 - 字段说明：`llm.providers` 支持多组模型配置，`llm.active` 指定默认；`modes.classroom.subjects` 即科目 → 文件夹映射（见 05 §3）；`schedule.provider` 为 `manual | classisland`（见 05 §3.4）。
 - **v47 Center 默认值（v0.8.3）**：`serverUrl` 固定为 `CENTER_SERVER_URL`
-  （`http://120.24.223.65:8787`，设置页只读、不可改向）；`officialModels` 四类 `enabled`
+  （当前为 `https://120.24.223.65/center`，设置页只读、不可改向）；`officialModels` 四类 `enabled`
   默认 `true`，选模入口并入 AI 模型 / 语音 / 生图各自的管理页（见 §8）。存量 `serverUrl`
-  **不做迁移**，在下一次保存或登录时规范到固定地址（避免静默切走自托管用户）。
+  在 v50 只迁移精确匹配旧官方入口的值；自托管地址保留，避免静默切走，设置页在下一次
+  保存或登录时仍规范到固定官方地址。
 - `general.windowState` 的 key 集合即 `WINDOW_NAMES`：`edge-bar` / `chat` / `settings` / `memory` /
   `onboarding` / `automation`
   （v4 起移除 `service-dock`、v6 起移除 `mini-chat`，两个窗口均已删除；`memory` 为记忆库
@@ -832,7 +833,7 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
 - 读取：`get()` 返回**深拷贝**（调用方可安全改写，用于设置页 / 迁移等低频路径）；
   `snapshot()` 返回**只读的当前快照**，供 agent loop 的每轮 getter（v34 起只有
   `maxParallelCalls` 一项）热路径使用，避免每轮深拷贝整份配置。两者只差拷贝成本，语义都是"当前值"。
-- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 49`：
+- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 50`：
   `v0 → v1`（补齐 version、扁平字段归一、`llm.apiKey → apiKeyEnc`）、
   `v1 → v2`（补齐 `modes.classroom.classification` 与 `advanced.confirmSensitiveTools`）、
   `v2 → v3`（补齐 `modes.classroom.schedule.classisland`）、
@@ -976,12 +977,15 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
   `v48 → v49`（**Computer Use 驱动后端**，见 06 §28.1 与 §1 的 `computerUse.backend`：为已有
   `computerUse` 分组补 `backend: 'powershell'`；缺失 / 非法值归一为 `'powershell'`，已有合法值
   `'powershell' | 'cua'` 原样保留；`computerUse` 整组缺失时交给默认配置兜底、不凭空造半截对象；
-  幂等，升级后默认行为与 v48 逐字一致）。
-  四十九条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
+  幂等，升级后默认行为与 v48 逐字一致）、
+  `v49 → v50`（**官方 Center 地址迁移**，见 12 §7：把精确匹配
+  `http://120.24.223.65:8787` 或 `ws://120.24.223.65:8787` 的 `center.serverUrl` 改为
+  `https://120.24.223.65/center`；令牌、`clientId` 与其他字段原样保留，自托管地址不动）。
+  五十条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
   方向是放宽；`v25 → v26` 同样刻意改写，但**只往上抬**；`v33 → v34` 则是刻意**删字段**），
   重复执行结果一致 ——
   `pnpm verify` 的迁移条数断言
-  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **49** 条。
+  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **50** 条。
 - 凭据：`apiKeyEnc` / `envEnc` / `headersEnc` 用 **safeStorage** 加密后落盘；日志、错误上报、配置导出时一律脱敏（`***`）。
 
 ## 3. 首次安装引导流程

@@ -21,8 +21,9 @@
 
 > **当前桌面发布 [v0.9.3](docs/release-notes/v0.9.3.md)**（Windows x64）。客户端更新统一走
 > Aurora Center，新增独立「关于 Aurora」页与启动自动检查开关；设置页重构并加入搜索，
-> 主界面简化为两行输入卡，列表与横向控件加入边缘渐变模糊。配置 Schema 保持 **v49**，
-> 插件 API 为 **v1**，Aurora Center 独立包版本为 **0.9.1**。
+> 主界面简化为两行输入卡，列表与横向控件加入边缘渐变模糊。已发布 v0.9.3 的配置 Schema
+> 为 **v49**，当前工作树为 **v50**（官方 Center 迁到 HTTPS 子路径）；插件 API 为 **v1**，
+> Aurora Center 独立包版本为 **0.9.2**。
 > 发布说明与安装包见 [Releases](https://github.com/LinePixel2025/Aurora/releases)。
 
 ---

@@ -21,6 +21,7 @@ import type {
   CenterTransferSendResult,
   CenterTransferUploadResult,
 } from '@aurora/shared'
+import { centerUrl } from './public-url'
 
 export interface Me {
   id: string
@@ -84,7 +85,9 @@ export function clearAuth(): void {
  * 服务器按 `?token=<登录令牌>` 鉴权。
  */
 export function fileUrl(fileId: string): string {
-  return `/api/files/${encodeURIComponent(fileId)}?token=${encodeURIComponent(getToken() ?? '')}`
+  return centerUrl(
+    `/api/files/${encodeURIComponent(fileId)}?token=${encodeURIComponent(getToken() ?? '')}`,
+  )
 }
 
 /** 读错误体：优先 message（人话），其次 error（错误码），最后 HTTP 状态码 */
@@ -105,7 +108,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const response = await fetch(path, {
+  const response = await fetch(centerUrl(path), {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -126,7 +129,7 @@ function uploadBinary<T>(
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', url)
+    xhr.open('POST', centerUrl(url))
     // 1 GB 在慢速上行可能要一两个小时；总超时与服务器侧的 2 小时兜底对齐。
     xhr.timeout = 2 * 60 * 60_000
     for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value)
@@ -180,7 +183,7 @@ export const api = {
   /** 下载直链（无需登录；浏览器直接跳转） */
   pluginDownloadUrl(pluginId: string, version?: string): string {
     const suffix = version === undefined ? '' : `?version=${encodeURIComponent(version)}`
-    return `/api/plugins/${encodeURIComponent(pluginId)}/download${suffix}`
+    return centerUrl(`/api/plugins/${encodeURIComponent(pluginId)}/download${suffix}`)
   },
   login(username: string, password: string): Promise<LoginResponse> {
     return request('/api/auth/login', 'POST', { username, password })
@@ -259,7 +262,7 @@ export const api = {
     const controller = new AbortController()
     const timer = window.setTimeout(() => controller.abort(), 30 * 60_000 + 30_000)
     try {
-      const response = await fetch('/api/transfer/send', {
+      const response = await fetch(centerUrl('/api/transfer/send'), {
         method: 'POST',
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -307,7 +310,7 @@ export const api = {
       plugin: { id: string; name: string; version: string; sha256: string; size: number }
     }> {
       const token = getToken()
-      const response = await fetch('/api/admin/plugins/upload', {
+      const response = await fetch(centerUrl('/api/admin/plugins/upload'), {
         method: 'POST',
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -392,7 +395,7 @@ export const api = {
     async uploadRelease(file: File): Promise<{ ok: true; name: string; size: number }> {
       const token = getToken()
       const response = await fetch(
-        `/api/admin/releases/upload?name=${encodeURIComponent(file.name)}`,
+        centerUrl(`/api/admin/releases/upload?name=${encodeURIComponent(file.name)}`),
         {
           method: 'POST',
           headers: {

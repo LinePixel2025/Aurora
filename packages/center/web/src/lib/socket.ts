@@ -9,6 +9,7 @@
  * 否则任意已配对客户端可以在待回执窗口内逐个猜 `web-N`，把伪造 result 投进别人的网页会话。
  */
 import type { CenterWebMessage, CenterWebServerMessage } from '@aurora/shared'
+import { centerSocketUrl } from './public-url'
 
 export type SocketStatus = 'idle' | 'connecting' | 'open' | 'closed'
 
@@ -47,10 +48,7 @@ export class CenterSocket {
 
   private open(token: string): void {
     this.emitStatus('connecting')
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
-    const ws = new WebSocket(
-      `${protocol}://${window.location.host}/api/ws?token=${encodeURIComponent(token)}`,
-    )
+    const ws = new WebSocket(centerSocketUrl(`/api/ws?token=${encodeURIComponent(token)}`))
     this.ws = ws
     ws.onopen = () => {
       this.attempt = 0

@@ -98,6 +98,20 @@ afterEach(() => {
 })
 
 describe('PluginMarketplaceClient.list', () => {
+  it('公网子路径基址会保留在列表与下载 URL 中', async () => {
+    const { manager } = makeManager()
+    const { client, calls } = marketplace({
+      manager,
+      serverUrl: 'https://center.example/center/',
+    })
+    await client.list()
+    await client.install(PLUGIN_ID)
+    expect(calls).toEqual([
+      'https://center.example/center/api/plugins?limit=50&sort=updated',
+      'https://center.example/center/api/plugins/com.example.market/download?version=1.2.0',
+    ])
+  })
+
   it('Center 未启用 / 未配置地址时给明确空态，不发请求', async () => {
     const { manager } = makeManager()
     const disabled = marketplace({ manager, enabled: false })

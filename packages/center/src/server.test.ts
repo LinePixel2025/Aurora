@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -126,6 +126,72 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await server.close()
+})
+
+describe('Aurora Center · 公网子路径部署', () => {
+  it('向网页注入运行期前缀，并生成带 /center 的设备确认地址', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'aurora-center-public-url-'))
+    const webDir = join(dir, 'web')
+    await mkdir(webDir, { recursive: true })
+    await writeFile(
+      join(webDir, 'index.html'),
+      '<!doctype html><html><head><title>x</title></head><body></body></html>',
+      'utf8',
+    )
+    const instance = createCenterServer({
+      dataDir: dir,
+      webDir,
+      publicBaseUrl: 'https://center.example/center/',
+    })
+    try {
+      const { port } = await instance.listen(0, '127.0.0.1')
+      const page = await fetch(`http://127.0.0.1:${port}/`)
+      expect(page.status).toBe(200)
+      expect(await page.text()).toContain(
+        '<script>window.__AURORA_CENTER_BASE__="/center/";</script>',
+      )
+      const started = await fetch(`http://127.0.0.1:${port}/api/client/device/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId: 'client-public-url' }),
+      })
+      const body = (await started.json()) as { verifyUrl?: string }
+      expect(started.status).toBe(200)
+      expect(body.verifyUrl).toMatch(
+        /^https:\/\/center\.example\/center\/#\/device\?code=[A-Z0-9-]+$/,
+      )
+    } finally {
+      await instance.close()
+    }
+  })
+
+  it('显式信任反代时按 X-Forwarded-For 隔离认证限速桶', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'aurora-center-trusted-proxy-'))
+    const { AuthStore } = await import('./auth.js')
+    const auth = new AuthStore({ dataDir: dir })
+    await auth.init()
+    await auth.createUser({ ...ADMIN, role: 'admin' })
+    const instance = createCenterServer({ dataDir: dir, trustProxy: true })
+    try {
+      const { port } = await instance.listen(0, '127.0.0.1')
+      const attempt = (forwardedFor: string): Promise<Response> =>
+        fetch(`http://127.0.0.1:${port}/api/auth/login`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Forwarded-For': forwardedFor,
+          },
+          body: JSON.stringify({ username: ADMIN.username, password: 'wrong-pass' }),
+        })
+      for (let tryIndex = 0; tryIndex < AUTH_RATE_LIMITS.login.max; tryIndex += 1) {
+        expect((await attempt('203.0.113.10')).status).toBe(401)
+      }
+      expect((await attempt('203.0.113.10')).status).toBe(429)
+      expect((await attempt('203.0.113.11')).status).toBe(401)
+    } finally {
+      await instance.close()
+    }
+  })
 })
 
 describe('Aurora Center · REST 鉴权', () => {

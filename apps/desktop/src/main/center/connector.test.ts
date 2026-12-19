@@ -277,6 +277,9 @@ describe('CenterConnector · 连接状态机', () => {
   it('wsUrlOf：ws(s)/http(s) 都折算成 /api/client 的 WS 地址', () => {
     expect(wsUrlOf('ws://center:8787')).toBe('ws://center:8787/api/client')
     expect(wsUrlOf('https://center.example.com/')).toBe('wss://center.example.com/api/client')
+    expect(wsUrlOf('https://center.example.com/center/')).toBe(
+      'wss://center.example.com/center/api/client',
+    )
     expect(wsUrlOf('http://10.0.0.2:8787')).toBe('ws://10.0.0.2:8787/api/client')
     expect(wsUrlOf('not-a-url')).toBeUndefined()
   })

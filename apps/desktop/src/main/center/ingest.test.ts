@@ -79,6 +79,27 @@ describe('uploadFileToCenter · 上传进度与中断', () => {
     expect(onProgress.mock.calls.at(-1)?.[0].totalBytes).toBe(11)
   })
 
+  it('反向代理子路径部署时请求保留 /center 前缀', async () => {
+    const path = await tempFile('a.txt', 'hello')
+    let requested = ''
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      requested = url
+      const body = init?.body as ReadableStream<Uint8Array>
+      await body.getReader().read()
+      return new Response(JSON.stringify({ fileId: 'f-1', name: 'a.txt', size: 5 }), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }) as unknown as typeof fetch
+    const result = await uploadFileToCenter({
+      ...uploadBase,
+      serverUrl: 'https://center.example/center',
+      path,
+      fetchImpl,
+    })
+    expect(requested).toBe('https://center.example/center/api/ingest/files')
+    expect(result.url).toBe('https://center.example/center/api/files/f-1')
+  })
+
   it('中断信号：上传被取消时报 E_CANCELLED（取消 ≠ 失败）', async () => {
     const path = await tempFile('a.bin', 'hello')
     const controller = new AbortController()

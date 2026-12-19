@@ -226,8 +226,9 @@ electron-builder 首次打包会下载两样东西：Electron 发行包与打包
 
 ### 更新源
 
-客户端更新源**只有 Aurora Center**（默认官方 Center 的 `/api/updates`，按 `center.serverUrl`
-推导；不要求登录 Center，也不在失败时回退 GitHub）。包内 `app-update.yml` 的默认 publish 配置
+客户端更新源**只有 Aurora Center**（默认官方 Center 的 `/center/api/updates`，按
+`center.serverUrl` 推导并保留 pathname；不要求登录 Center，也不在失败时回退 GitHub）。
+包内 `app-update.yml` 的默认 publish 配置
 同为 generic Center 地址；自测可用 `AURORA_UPDATE_FEED` 覆盖为本地 HTTP 服务（仅调试开关，
 默认不生效）。`releaseUrl` 由 Center 网页源地址给出，更新弹窗与关于页不再硬编码 GitHub。
 
@@ -342,7 +343,8 @@ electron-builder 首次打包会下载两样东西：Electron 发行包与打包
 
 客户端更新**只走 Aurora Center**，不再回退 GitHub Releases：
 
-- 更新地址由 `center.serverUrl` 推导为 `<http(s)-base>/api/updates`（空值/非法时回落
+- 更新地址由 `center.serverUrl` 推导为 `<Center 公网基址>/api/updates`，必须保留
+  `/center` 这类反向代理 pathname（空值/非法时回落
   `CENTER_SERVER_URL`）；不要求登录 Center，`center.enabled` 关闭时也可检查公开更新源；
 - Center 不可达、`latest.yml` 缺失或校验失败时如实报错，不尝试 GitHub；
 - `AURORA_UPDATE_FEED` 仍是最高优先级，仅用于离线验收。

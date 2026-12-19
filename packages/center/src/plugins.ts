@@ -55,6 +55,8 @@ export interface PluginStoreOptions {
   logger?: Logger
   /** 单次上传 zip 上限（字节） */
   maxZipBytes?: number
+  /** Center 自己的对外 URL 构造器（带公网子路径时用于图标地址）。 */
+  publicUrl?: (relativePath: string) => string
 }
 
 const MAX_ZIP_BYTES = 20 * 1024 * 1024
@@ -217,6 +219,7 @@ export class PluginStore {
   private readonly indexStore: JsonStore<PluginIndex>
   private readonly maxZipBytes: number
   private readonly logger?: Logger
+  private readonly publicUrl: (relativePath: string) => string
   private index: PluginIndex = { version: 1, plugins: {} }
   /** 版本解压缓存（LRU）：`<id>@<version>` → 包内文件表 */
   private readonly assetCache = new Map<string, { files: Map<string, Uint8Array>; bytes: number }>()
@@ -229,6 +232,7 @@ export class PluginStore {
     this.stagingRoot = join(this.root, '.staging')
     this.maxZipBytes = options.maxZipBytes ?? MAX_ZIP_BYTES
     this.logger = options.logger
+    this.publicUrl = options.publicUrl ?? ((path) => path)
     this.indexStore = new JsonStore<PluginIndex>(
       join(this.root, 'index.json'),
       () => ({ version: 1, plugins: {} }),
@@ -285,7 +289,11 @@ export class PluginStore {
       author: record.author,
       ...(record.license === undefined ? {} : { license: record.license }),
       ...(record.homepage === undefined ? {} : { homepage: record.homepage }),
-      ...(record.icon === undefined ? {} : { iconUrl: `/api/plugins/${record.id}/icon` }),
+      ...(record.icon === undefined
+        ? {}
+        : {
+            iconUrl: this.publicUrl(`/api/plugins/${record.id}/icon`),
+          }),
       latestVersion: record.latestVersion,
       updatedAt: record.updatedAt,
       downloads: record.downloads,
