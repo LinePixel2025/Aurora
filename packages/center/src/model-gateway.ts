@@ -58,6 +58,8 @@ export interface ModelGatewayOptions {
   usage: UsageStore
   secrets: SecretBox
   logger?: Logger
+  /** Center 自己的对外 URL 构造器；配置公网子路径时返回绝对地址。 */
+  publicUrl?: (relativePath: string) => string
 }
 
 export class ModelGateway {
@@ -331,7 +333,13 @@ export class ModelGateway {
       const host = forwardedHost ?? req.headers.host ?? ''
       const proto = forwardedProto ?? 'http'
       const ticketPath = `/api/model-gateway/tts/audio/${encodeURIComponent(ticket)}`
-      output!.audio!.url = host === '' ? ticketPath : `${proto}://${host}${ticketPath}`
+      const configured = this.options.publicUrl?.(ticketPath)
+      output!.audio!.url =
+        configured !== undefined
+          ? configured
+          : host === ''
+            ? ticketPath
+            : `${proto}://${host}${ticketPath}`
     } else {
       // 有些上游 / 网关会把 TTS 请求路由成 chat 形状（output.choices），或者模型与端点
       // 不匹配。只记转发地址与响应骨架，不记文本、音频或密钥。

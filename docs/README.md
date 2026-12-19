@@ -14,8 +14,9 @@
 
 **桌面最新发布 [v0.9.3](./release-notes/v0.9.3.md)**（2026-12-18）。更新中心统一走 Aurora Center，
 新增独立的「关于 Aurora」页与启动自动检查开关；设置页重构并加入搜索、悬浮说明与滚动边缘渐变，
-主界面简化为两行输入卡并加入边缘渐变模糊。配置 Schema 保持 **v49**，插件 API 仍为 **v1**；
-[Aurora Center](./12-aurora-center.md) 独立包版本为 **0.9.1**。
+主界面简化为两行输入卡并加入边缘渐变模糊。当前工作树配置 Schema 为 **v50**（官方 Center
+迁到 HTTPS 子路径），插件 API 仍为 **v1**；[Aurora Center](./12-aurora-center.md)
+独立包版本为 **0.9.2**。
 使用方法见[用户指南](./10-user-guide.md)，交互与截图验收见[界面规格](./07-ui-spec.md)。
 
 **上一发布 [v0.9.2](./release-notes/v0.9.2.md)**：主界面和设置页支持批量归档、删除会话；

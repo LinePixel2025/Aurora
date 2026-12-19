@@ -98,6 +98,23 @@ describe('downloadFileFromCenter', () => {
     expect(await fs.readFile(second.path, 'utf8')).toBe('second')
   })
 
+  it('反向代理子路径部署时下载请求保留 /center 前缀', async () => {
+    let requested = ''
+    const fetchImpl = (async (url: string) => {
+      requested = url
+      return new Response('hello')
+    }) as unknown as typeof fetch
+    await downloadFileFromCenter({
+      ...base,
+      serverUrl: 'https://center.example/center/',
+      name: 'a.txt',
+      targetDir: dir,
+      maxBytes: 1024,
+      fetchImpl,
+    })
+    expect(requested).toBe('https://center.example/center/api/client/files/f-1')
+  })
+
   it('只取 basename：服务器给的名字带路径也写不出目录', async () => {
     const result = await downloadFileFromCenter({
       ...base,

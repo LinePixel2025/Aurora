@@ -28,6 +28,7 @@ import {
   CENTER_PLUGIN_CALL_MAX_BYTES,
   CENTER_PLUGIN_RESULT_MAX_BYTES,
   CENTER_SESSION_PREFIX,
+  centerWebSocketUrl,
   validatePanelSchema,
 } from '@aurora/shared'
 import type { PluginPanelPayload } from '../plugins/panel-data.js'
@@ -1138,18 +1139,7 @@ export class CenterConnector {
 
 /** ws(s)/http(s) 统一换算成 WS 地址（`/api/client` 端点） */
 export function wsUrlOf(serverUrl: string): string | undefined {
-  try {
-    const url = new URL(serverUrl)
-    if (url.protocol === 'wss:') url.protocol = 'wss:'
-    else if (url.protocol === 'ws:') url.protocol = 'ws:'
-    else if (url.protocol === 'https:') url.protocol = 'wss:'
-    else if (url.protocol === 'http:') url.protocol = 'ws:'
-    else return undefined
-    url.pathname = `${url.pathname.replace(/\/$/, '')}/api/client`
-    return url.toString()
-  } catch {
-    return undefined
-  }
+  return centerWebSocketUrl(serverUrl, '/api/client')
 }
 
 /**

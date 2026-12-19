@@ -1140,6 +1140,7 @@ describe('配置迁移链', () => {
         'v46 → v47：v46 → v47：Center 官方模型默认开启（选择入口并入模型管理）',
         'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
         'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
+        'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const agent = outcome.data['agent'] as Record<string, unknown>
@@ -1201,6 +1202,7 @@ describe('配置迁移链', () => {
         'v46 → v47：v46 → v47：Center 官方模型默认开启（选择入口并入模型管理）',
         'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
         'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
+        'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       expect(outcome.data['center']).toEqual({
@@ -1642,6 +1644,7 @@ describe('配置迁移链', () => {
         'v46 → v47：v46 → v47：Center 官方模型默认开启（选择入口并入模型管理）',
         'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
         'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
+        'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const provider = outcome.data['stt'] as Record<string, unknown> as Record<string, unknown>
@@ -2485,7 +2488,7 @@ describe('配置迁移链', () => {
       expect(outcome.applied.some((item) => item.includes('v46 → v47'))).toBe(true)
       expect(outcome.data['center']).toMatchObject({
         enabled: true,
-        serverUrl: 'http://120.24.223.65:8787',
+        serverUrl: 'https://120.24.223.65/center',
         tokenEnc: 'cipher',
         account: 'alice',
         displayName: '书房电脑',
@@ -2601,14 +2604,14 @@ describe('配置迁移链', () => {
           code: { guideCompleted: true },
         },
       })
-      // v45 → v46、v46 → v47、v47 → v48 与 v48 → v49 会接着跑（本用例只钉 Code Mode 那一步的语义），
-      // 因此这里是前五步。
-      expect(outcome.applied).toHaveLength(5)
+      // v45 → v46 一直串到当前版本（本用例只钉 Code Mode 那一步的语义）。
+      expect(outcome.applied).toHaveLength(CONFIG_VERSION - 44)
       expect(outcome.applied[0]).toContain('v44 → v45')
       expect(outcome.applied[1]).toContain('v45 → v46')
       expect(outcome.applied[2]).toContain('v46 → v47')
       expect(outcome.applied[3]).toContain('v47 → v48')
       expect(outcome.applied[4]).toContain('v48 → v49')
+      expect(outcome.applied[5]).toContain('v49 → v50')
       const modes = outcome.data['modes'] as Record<string, unknown>
       expect(modes['current']).toBe('classroom')
       expect('code' in modes).toBe(false)
@@ -2634,6 +2637,37 @@ describe('配置迁移链', () => {
       const twice = migrate({ ...once.data, version: 44 })
       expect((twice.data['modes'] as Record<string, unknown>)['current']).toBe('classroom')
       expect('code' in (twice.data['modes'] as Record<string, unknown>)).toBe(false)
+    })
+  })
+
+  describe('v49 → v50（官方 Center HTTPS 子路径迁移，docs/12 §7）', () => {
+    it('精确迁移旧官方地址并保留凭据与 clientId', () => {
+      const outcome = migrate({
+        version: 49,
+        center: {
+          serverUrl: 'http://120.24.223.65:8787/',
+          tokenEnc: 'ciphertext',
+          clientId: 'client-1',
+        },
+      })
+      expect(outcome.data['center']).toMatchObject({
+        serverUrl: 'https://120.24.223.65/center',
+        tokenEnc: 'ciphertext',
+        clientId: 'client-1',
+      })
+      expect(outcome.applied).toEqual(
+        expect.arrayContaining([expect.stringContaining('v49 → v50')]),
+      )
+    })
+
+    it('自托管地址与缺省的 center 分组不被改写', () => {
+      const custom = migrate({
+        version: 49,
+        center: { serverUrl: 'https://center.example/base' },
+      })
+      expect(custom.data['center']).toEqual({ serverUrl: 'https://center.example/base' })
+      const missing = migrate({ version: 49 })
+      expect(missing.data['center']).toBeUndefined()
     })
   })
 

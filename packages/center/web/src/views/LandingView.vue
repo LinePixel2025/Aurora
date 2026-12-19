@@ -16,6 +16,7 @@ import {
   renderMarkdown,
 } from '@aurora/shared/browser'
 import { api } from '../lib/api'
+import { centerUrl } from '../lib/public-url'
 import { navigate } from '../router'
 
 const release = ref<CenterReleaseInfo | null>(null)
@@ -35,7 +36,7 @@ const installer = computed(() => release.value?.files.find((file) => file.kind =
 const downloadHref = computed(() =>
   installer.value === undefined
     ? undefined
-    : `/api/updates/${encodeURIComponent(installer.value.name)}`,
+    : centerUrl(`/api/updates/${encodeURIComponent(installer.value.name)}`),
 )
 const notesHtml = computed(() => renderMarkdown(release.value?.releaseNotes ?? ''))
 const versionLabel = computed(() =>

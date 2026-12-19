@@ -19,7 +19,7 @@ import { createWriteStream, promises as fs } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { httpOriginOf } from './ingest.js'
+import { httpBaseUrlOf } from './client-login.js'
 import { removeTempFile } from './temp-file.js'
 
 export interface DeliverOptions {
@@ -66,11 +66,11 @@ export class CenterDeliverError extends Error {
  * 这条链的失败会一路回到网页端（`result.error`），用户看到的必须是能行动的话。
  */
 export async function downloadFileFromCenter(options: DeliverOptions): Promise<DeliverResult> {
-  const origin = httpOriginOf(options.serverUrl)
-  if (origin === undefined || options.token === '' || options.clientId === '') {
+  const base = httpBaseUrlOf(options.serverUrl)
+  if (base === undefined || options.token === '' || options.clientId === '') {
     throw new CenterDeliverError('Aurora Center 尚未配置（地址或登录凭据缺失）', 'E_NOT_CONFIGURED')
   }
-  const url = `${origin}/api/client/files/${encodeURIComponent(options.fileId)}`
+  const url = `${base}/api/client/files/${encodeURIComponent(options.fileId)}`
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
   let response: Response
   try {

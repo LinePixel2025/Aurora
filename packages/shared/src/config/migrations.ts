@@ -4,6 +4,7 @@
  * 约定：每次 Schema 破坏性变更向 `MIGRATIONS` 追加一条，永不修改历史条目。
  */
 import {
+  CENTER_SERVER_URL,
   CONFIG_VERSION,
   LlmProviderTypes,
   normalizeModelParams,
@@ -1612,6 +1613,30 @@ const migrateV48ToV49: Migration = {
   },
 }
 
+/**
+ * v49 → v50：官方 Center 改为 HTTPS 子路径部署（docs/12 §7）。
+ *
+ * 只迁移精确匹配旧官方入口的配置；自托管 / 自定义地址保持原样。令牌与 clientId
+ * 都绑定同一套 Center 数据，不需要因 Origin 变化而清空或重新配对。
+ */
+const migrateV49ToV50: Migration = {
+  from: 49,
+  to: 50,
+  describe: 'v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
+  transform(raw) {
+    const next: Record<string, unknown> = { ...raw }
+    const center = asRecord(raw['center'])
+    if (center !== undefined && typeof center['serverUrl'] === 'string') {
+      const old = center['serverUrl'].trim().replace(/\/+$/, '')
+      if (old === 'http://120.24.223.65:8787' || old === 'ws://120.24.223.65:8787') {
+        next['center'] = { ...center, serverUrl: CENTER_SERVER_URL }
+      }
+    }
+    next['version'] = 50
+    return next
+  },
+}
+
 export const MIGRATIONS: Migration[] = [
   migrateV0ToV1,
   migrateV1ToV2,
@@ -1662,6 +1687,7 @@ export const MIGRATIONS: Migration[] = [
   migrateV46ToV47,
   migrateV47ToV48,
   migrateV48ToV49,
+  migrateV49ToV50,
 ]
 
 export interface MigrationOutcome {

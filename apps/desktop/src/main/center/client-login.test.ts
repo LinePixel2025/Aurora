@@ -18,9 +18,9 @@ function fakeFetch(script: Array<{ status: number; body: unknown }>): {
 
 describe('httpBaseUrlOf', () => {
   it('ws(s)/http(s) 统一换算成 http(s)；非法地址 undefined', () => {
-    expect(httpBaseUrlOf('http://c.example:8787')).toBe('http://c.example:8787/')
-    expect(httpBaseUrlOf('ws://c.example:8787/')).toBe('http://c.example:8787/')
-    expect(httpBaseUrlOf('https://c.example')).toBe('https://c.example/')
+    expect(httpBaseUrlOf('http://c.example:8787')).toBe('http://c.example:8787')
+    expect(httpBaseUrlOf('ws://c.example:8787/')).toBe('http://c.example:8787')
+    expect(httpBaseUrlOf('https://c.example')).toBe('https://c.example')
     expect(httpBaseUrlOf('wss://c.example/sub')).toBe('https://c.example/sub')
     expect(httpBaseUrlOf('ftp://c.example')).toBeUndefined()
     expect(httpBaseUrlOf('不是地址')).toBeUndefined()
@@ -29,7 +29,7 @@ describe('httpBaseUrlOf', () => {
 
 describe('requestClientLogin', () => {
   const input = {
-    serverUrl: 'http://120.24.223.65:8787',
+    serverUrl: 'https://120.24.223.65/center',
     username: 'alice',
     password: 'secret-pass',
     clientId: 'client-1',
@@ -41,12 +41,23 @@ describe('requestClientLogin', () => {
     ])
     const outcome = await requestClientLogin(input, { fetchImpl: fetch })
     expect(outcome).toEqual({ ok: true, token: 'ac-tok', account: 'alice' })
-    expect(calls[0]?.url).toBe('http://120.24.223.65:8787/api/client/login')
+    expect(calls[0]?.url).toBe('https://120.24.223.65/center/api/client/login')
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({
       username: 'alice',
       password: 'secret-pass',
       clientId: 'client-1',
     })
+  })
+
+  it('带反向代理子路径时保留 /center 前缀', async () => {
+    const { fetch, calls } = fakeFetch([
+      { status: 200, body: { token: 'ac-tok', clientId: 'client-1' } },
+    ])
+    await requestClientLogin(
+      { ...input, serverUrl: 'https://center.example/center/' },
+      { fetchImpl: fetch },
+    )
+    expect(calls[0]?.url).toBe('https://center.example/center/api/client/login')
   })
 
   it('401：透出服务器给的错误文案', async () => {

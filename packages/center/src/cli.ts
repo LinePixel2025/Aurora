@@ -21,7 +21,7 @@ import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createInterface } from 'node:readline/promises'
 import { zipSync } from 'fflate'
-import { CENTER_RELEASE_NOTES_MAX } from '@aurora/shared'
+import { CENTER_RELEASE_NOTES_MAX, CENTER_SERVER_URL, normalizeCenterBaseUrl } from '@aurora/shared'
 import type { Logger } from '@aurora/shared'
 import { AuthStore } from './auth.js'
 import { ClientRegistry } from './clients.js'
@@ -109,7 +109,7 @@ async function runReleases(
     return 2
   }
   const rest = argv.slice(1)
-  const server = flagOf(rest, '--server')?.replace(/\/+$/, '') ?? ''
+  const server = centerServerBaseOf(flagOf(rest, '--server') ?? '')
   const username = flagOf(rest, '--user') ?? 'admin'
   const password =
     flagOf(rest, '--password') ?? process.env['AURORA_CENTER_PASSWORD'] ?? (await promptPassword())
@@ -215,7 +215,7 @@ async function runPlugins(
     return 2
   }
   const rest = argv.slice(1)
-  const server = flagOf(rest, '--server')?.replace(/\/+$/, '') ?? ''
+  const server = centerServerBaseOf(flagOf(rest, '--server') ?? '')
   const username = flagOf(rest, '--user') ?? 'admin'
   const password =
     flagOf(rest, '--password') ?? process.env['AURORA_CENTER_PASSWORD'] ?? (await promptPassword())
@@ -356,6 +356,14 @@ function flagOf(argv: string[], name: string): string | undefined {
   return index >= 0 ? (argv[index + 1] as string | undefined) : undefined
 }
 
+/** 迁移老自动化脚本里的官方旧地址；自定义 / 自托管地址只做常规 URL 规范化。 */
+function centerServerBaseOf(raw: string): string {
+  const normalized = normalizeCenterBaseUrl(raw) ?? ''
+  return normalized === 'http://120.24.223.65:8787' || normalized === 'ws://120.24.223.65:8787'
+    ? CENTER_SERVER_URL
+    : normalized
+}
+
 function hasFlag(argv: string[], name: string): boolean {
   return argv.includes(name)
 }
@@ -425,6 +433,8 @@ async function runStart(
   const server = createCenterServer({
     dataDir,
     webDir: existsSync(webDir) ? webDir : undefined,
+    publicBaseUrl: process.env['AURORA_CENTER_PUBLIC_BASE_URL'],
+    trustProxy: process.env['AURORA_CENTER_TRUST_PROXY'] === '1',
     logger: createCliLogger(),
   })
   const { port: actualPort } = await server.listen(port, host)

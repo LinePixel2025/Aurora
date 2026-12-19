@@ -87,7 +87,7 @@ jobs:
       - name: Publish to Aurora Center
         env:
           AURORA_CENTER_PASSWORD: ${{ secrets.AURORA_CENTER_PASSWORD }}
-          AURORA_CENTER_URL: ${{ vars.AURORA_CENTER_URL || 'http://120.24.223.65:8787' }}
+          AURORA_CENTER_URL: ${{ vars.AURORA_CENTER_URL || 'https://120.24.223.65/center' }}
         shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:AURORA_CENTER_PASSWORD)) {

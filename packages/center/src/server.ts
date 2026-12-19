@@ -36,6 +36,7 @@ import { FILE_PRUNE_INTERVAL_MS, FileStore, FileTooLargeError, formatFileLimit }
 import { Hub, type ClientConn, type WebConn } from './hub.js'
 import { ModelGateway } from './model-gateway.js'
 import { ModelServicesStore } from './model-services.js'
+import { createCenterPublicUrl } from './public-url.js'
 import { ReleaseStore } from './releases.js'
 import { PluginStore } from './plugins.js'
 import { injectPluginPageBridge, pluginPageCsp, sanitizeRequestHost } from './plugin-page.js'
@@ -49,6 +50,11 @@ export interface CenterServerOptions {
   /** Web UI 构建产物目录（缺省不启用静态服务，测试用） */
   webDir?: string
   /**
+   * 对外公网基址（可带反代子路径），例如 `https://example.com/center`。
+   * 未配置时保持根路径与按请求 Host / X-Forwarded-* 推导的旧行为。
+   */
+  publicBaseUrl?: string
+  /**
    * 服务器绝对单文件上限（字节，默认 1 GB）。实际额度按登录账号角色再收窄：
    * 普通用户 500 MB、管理员 1 GB（docs/12 §1 / §15.8）。
    */
@@ -56,6 +62,11 @@ export interface CenterServerOptions {
   logger?: Logger
   /** 推送发送器注入（单测用假实现；缺省按 push-config.json 构造 AGC 发送器，docs/12 §15） */
   pushSender?: PushSender
+  /**
+   * 仅当直连来源是可信反向代理时开启：认证限速改用 X-Forwarded-For 的首个地址。
+   * 未开启时忽略该请求头，避免直连客户端伪造源 IP。
+   */
+  trustProxy?: boolean
 }
 
 export interface RunningCenterServer {
@@ -94,9 +105,9 @@ export const MAX_WS_PAYLOAD = 16 * 1024 * 1024
  * 认证类端点的限速参数（P2-12）—— **参数集中在这一处**，便于按部署调参；
  * 计数键是源 IP，三个作用域各自独立（互不占用额度）。
  *
- * 部署事实：Center 直连公网（120.24.223.65:8787，无反代），因此源 IP 只取 socket 地址
- * （`req.socket.remoteAddress`），**不读可伪造的 `x-forwarded-for`** —— 放到反代后面时
- * 必须回来改这一处的取值口径，否则限速键会退化成"所有请求同一把"。
+ * 默认只取 socket 地址（`req.socket.remoteAddress`），**不读可伪造的
+ * `x-forwarded-for`**。容器只映射回环地址、由同机 Caddy 反代时显式开启
+ * `trustProxy`，才采用该请求头首个地址；否则放到反代后面会让所有请求共用同一把限速键。
  *
  * 计数口径：`login` **只记失败**（密码错 / 用户不存在）—— 成功登录不消耗额度，否则正常
  * 用户连登几次就会被自己的成功挡在门外；穷举则全是失败，记失败足以拦住（5 次/分钟 =
@@ -150,8 +161,12 @@ class SlidingWindowLimiter {
 }
 
 /** 限速键：直连部署取 socket 地址（见 AUTH_RATE_LIMITS 的口径说明） */
-function sourceKeyOf(req: IncomingMessage): string {
-  return req.socket.remoteAddress ?? 'unknown'
+function sourceKeyOf(req: IncomingMessage, trustProxy: boolean): string {
+  const socket = req.socket.remoteAddress ?? 'unknown'
+  if (!trustProxy) return socket
+  const raw = req.headers['x-forwarded-for']
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return value?.split(',')[0]?.trim() || socket
 }
 
 /*
@@ -230,6 +245,7 @@ interface HelloBody {
 
 export function createCenterServer(options: CenterServerOptions): RunningCenterServer {
   const logger = options.logger
+  const publicUrl = createCenterPublicUrl(options.publicBaseUrl)
   const auth = new AuthStore({ dataDir: options.dataDir, logger })
   const clients = new ClientRegistry({ dataDir: options.dataDir, logger })
   const absoluteMaxFileBytes = options.maxFileBytes ?? CENTER_TRANSFER_RELAY_ADMIN_MAX_BYTES
@@ -263,12 +279,17 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
     maxBytes: MAX_RELEASE_UPLOAD_BYTES,
   })
   // 插件市场（docs/14 §4）：与桌面安装器共用清单 schema；v1 无签名
-  const plugins = new PluginStore({ dataDir: options.dataDir, logger })
+  const plugins = new PluginStore({
+    dataDir: options.dataDir,
+    logger,
+    publicUrl: (path) => publicUrl.url(path),
+  })
   const modelGateway = new ModelGateway({
     services: modelServices,
     usage,
     secrets: secretBox,
     logger,
+    ...(publicUrl.baseUrl === undefined ? {} : { publicUrl: (path) => publicUrl.url(path) }),
   })
   // 数据目录 config.json 的服务器自身开关（缺省放行）；init() 时读取一次
   let allowRegistration = true
@@ -584,7 +605,7 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
     const path = url.pathname
 
     if (path === '/api/auth/login' && req.method === 'POST') {
-      const rateKey = sourceKeyOf(req)
+      const rateKey = sourceKeyOf(req, options.trustProxy === true)
       if (limiters.login.exceeded(rateKey)) {
         logger?.warn('登录请求超限，已拒绝', { source: rateKey, path })
         sendJson(res, 429, { error: RATE_LIMITED_ERROR })
@@ -629,7 +650,7 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
         return
       }
       // 注册成功与失败都记账（防批量建号）；建号本身要跑一次 scrypt，更该挡住洪水
-      const rateKey = sourceKeyOf(req)
+      const rateKey = sourceKeyOf(req, options.trustProxy === true)
       if (limiters.register.exceeded(rateKey)) {
         sendJson(res, 429, { error: RATE_LIMITED_ERROR })
         return
@@ -669,7 +690,7 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
     // clientId）。与 /api/auth/login 一样是登录入口本身，放在鉴权段之前。
     if (path === '/api/client/login' && req.method === 'POST') {
       // 与 /api/auth/login 共用 login 限速（同一个密码校验面，共用额度才挡得住穷举）
-      const rateKey = sourceKeyOf(req)
+      const rateKey = sourceKeyOf(req, options.trustProxy === true)
       if (limiters.login.exceeded(rateKey)) {
         logger?.warn('客户端登录请求超限，已拒绝', { source: rateKey, path })
         sendJson(res, 429, { error: RATE_LIMITED_ERROR })
@@ -883,7 +904,7 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
     // authorize 需网页会话（用户在网页上确认），放在鉴权段之后。
     if (path === '/api/client/device/start' && req.method === 'POST') {
       // 无需登录的挑战创建：限速防刷表（表本身另有上限与清扫，见 device.ts）
-      const rateKey = sourceKeyOf(req)
+      const rateKey = sourceKeyOf(req, options.trustProxy === true)
       if (limiters.deviceStart.exceeded(rateKey)) {
         sendJson(res, 429, { error: RATE_LIMITED_ERROR })
         return
@@ -895,7 +916,7 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
         sendJson(res, 400, { error: 'E_INVALID_ARGUMENT' })
         return
       }
-      const challenge = device.start(clientId, (userCode) => verifyUrlOf(req, userCode))
+      const challenge = device.start(clientId, (userCode) => verifyUrlOf(req, userCode, publicUrl))
       sendJson(res, 200, challenge)
       return
     }
@@ -945,7 +966,7 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
 
     // 持久会话轮换（§15.1）：旧令牌立即失效、TTL 重置；临时会话回 400
     if (path === '/api/auth/refresh' && req.method === 'POST') {
-      const rateKey = sourceKeyOf(req)
+      const rateKey = sourceKeyOf(req, options.trustProxy === true)
       if (limiters.refresh.exceeded(rateKey)) {
         sendJson(res, 429, { error: RATE_LIMITED_ERROR })
         return
@@ -1230,7 +1251,7 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
         sendJson(res, 200, {
           mode: 'relay',
           maxBytes: limit,
-          uploadUrl: `/api/transfer/upload?clientId=${encodeURIComponent(clientId)}`,
+          uploadUrl: publicUrl.url(`/api/transfer/upload?clientId=${encodeURIComponent(clientId)}`),
         })
         return
       }
@@ -1814,6 +1835,10 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
 
   async function serveStatic(res: ServerResponse, path: string, webDir: string): Promise<void> {
     const relative = normalize(path === '/' ? 'index.html' : path.slice(1))
+    if (relative === 'index.html') {
+      await serveIndex(res, webDir)
+      return
+    }
     const target = relative.startsWith('..') ? undefined : join(webDir, relative)
     if (target !== undefined) {
       try {
@@ -1838,13 +1863,19 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
         /* 落到下面的 SPA 回退 */
       }
     }
+    await serveIndex(res, webDir)
+  }
+
+  /** index 需要按当前部署公网前缀注入运行期配置，因此不能直接走静态文件流。 */
+  async function serveIndex(res: ServerResponse, webDir: string): Promise<void> {
     try {
       const index = await fs.readFile(join(webDir, 'index.html'))
+      const body = Buffer.from(publicUrl.injectIndex(index.toString('utf8')))
       res.writeHead(200, {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-cache',
       })
-      res.end(index)
+      res.end(body)
     } catch {
       sendJson(res, 404, { error: 'E_NOT_FOUND' })
     }
@@ -1962,12 +1993,19 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
 // ─────────────── 工具 ───────────────
 
 /** 网页确认页地址：`http(s)://<Host>/#/device?code=<userCode>`（x-forwarded-proto 优先） */
-function verifyUrlOf(req: IncomingMessage, userCode: string): string {
+function verifyUrlOf(
+  req: IncomingMessage,
+  userCode: string,
+  publicUrl: ReturnType<typeof createCenterPublicUrl>,
+): string {
+  if (publicUrl.baseUrl !== undefined) {
+    return publicUrl.webUrl(`#/device?code=${encodeURIComponent(userCode)}`)
+  }
   const hostHeader = req.headers['host']
   const host = (Array.isArray(hostHeader) ? hostHeader[0] : hostHeader) ?? 'localhost'
   const fwd = req.headers['x-forwarded-proto']
   const proto = (Array.isArray(fwd) ? fwd[0] : fwd) === 'https' ? 'https' : 'http'
-  return `${proto}://${host}/#/device?code=${encodeURIComponent(userCode)}`
+  return `${proto}://${host}${publicUrl.webUrl(`#/device?code=${encodeURIComponent(userCode)}`)}`
 }
 
 /** 索引条目 → 网页端文件信息（协议 FileEntryInfo；uploadedAt 即内部记录的 at） */

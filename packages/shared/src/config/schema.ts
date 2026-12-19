@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 
-export const CONFIG_VERSION = 49 as const
+export const CONFIG_VERSION = 50 as const
 
 /**
  * 模式展示 / 装配顺序：**ClassRoom 在前**（v1 首发且唯一完整实现）。
@@ -1207,10 +1207,10 @@ export type CenterOfficialModels = z.infer<typeof CenterOfficialModelsSchema>
  * 桌面端连接的 Aurora Center 固定地址（v47）。
  *
  * 设置页不再提供地址输入：登录、保存与连接统一使用该常量。自托管 Center 需要
- * 修改这里并重新构建客户端；存量配置的 `serverUrl` 不做迁移（避免静默切走自托管用户），
- * 用户在下一次保存或登录时才会被规范到固定地址。
+ * 修改这里并重新构建客户端。v50 只迁移精确匹配旧官方地址的配置，自托管地址原样保留；
+ * 登录、保存与连接仍统一使用该常量。
  */
-export const CENTER_SERVER_URL = 'http://120.24.223.65:8787'
+export const CENTER_SERVER_URL = 'https://120.24.223.65/center'
 
 export const CenterSchema = z.object({
   /** 总开关；false 时不连接 Center，`center_*` 工具也不注册（未配置不注册，与 STT/TTS 同口径）。 */

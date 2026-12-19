@@ -11,7 +11,7 @@ v0.3.3：§4/§5 追加 `ask.request` / `ask.resolve`（提问中转）、§6.1 
 文件互传改为**强制双模式**（Center 中转 / 局域网直传，不再自动回落），并开放
 文件传输 REST API（§15.8，供鸿蒙 App 适配）：中转按账号角色限额（普通用户 500 MB、
 管理员 1 GB），局域网直传不限大小。
-当前 Center 服务器包版本为 **0.9.1**。）
+当前 Center 服务器包版本为 **0.9.2**。）
 
 Aurora Center 是与 Aurora 桌面客户端配套的**独立服务器 + Web 控制台**：
 
@@ -128,7 +128,8 @@ Center 中转按登录账号的角色限额：**普通用户 500 MB、管理员 
   返回 `429 {"error":"E_RATE_LIMITED"}`（此后连正确密码也一并挡住，直到窗口滚过）；
   `/api/auth/register` 10 次/分钟、`/api/client/device/start` 30 次/分钟（各作用域独立）。
   源 IP 取 socket 地址（`req.socket.remoteAddress`），**不读 `x-forwarded-for`** ——
-  当前是直连部署（无反代），放到反代后面必须先改这一处的取值口径，否则所有请求会共用一个键。
+  默认不信任 `x-forwarded-for`；只有容器监听回环地址、由可信同机反代转发时设置
+  `AURORA_CENTER_TRUST_PROXY=1`，限速才采用代理给出的首个客户端地址，否则所有请求会共用一个键。
   限速只作用于上述认证端点：WS 心跳、`/api/me` 等常规 API 不受影响。参数集中在
   `server.ts` 的 `AUTH_RATE_LIMITS`。
 - **密码校验异步**（v0.2.9）：`scryptSync` → `crypto.scrypt`（线程池），登录 / 注册 / 改密
@@ -695,9 +696,13 @@ interface ClientPluginInfo { id: string; name: string; version: string; panels: 
 Schema / 默认值 / 迁移见 docs/08 §1。要点：
 
 - **固定地址（v47）**：`center.serverUrl` 的默认值与设置页展示都固定为 `CENTER_SERVER_URL`
-  （`http://120.24.223.65:8787`，见 `packages/shared/src/config/schema.ts`），设置页只有一段
-  只读文本，**不提供服务器地址输入**。存量 `serverUrl` **不做迁移**（避免静默切走自托管用户），
-  在下一次保存或登录时规范到固定地址。
+  （当前为 `https://120.24.223.65/center`，见 `packages/shared/src/config/schema.ts`），设置页
+  只有一段只读文本，**不提供服务器地址输入**。v50 只把精确匹配旧官方入口的值迁到新地址，
+  自托管地址保持原样；在下一次保存或登录时规范到固定地址。
+- **公网子路径**：`serverUrl` 可以带 pathname（如 `/center`）。HTTP、WS(S)、文件传输、
+  插件市场、模型服务与更新源都必须从同一基址追加 Center 自己的相对路径，不能只取 origin。
+  服务端用 `AURORA_CENTER_PUBLIC_BASE_URL` 统一生成动态返回地址，并把 pathname 注入 Web
+  `index.html`；反向代理负责剥掉该前缀后转发到内部 `/api/*`，不修改前端 bundle 文本。
 - **设备授权登录（v0.2.2 起，§4.3；v47 起是设置页唯一的登录路径）**：设置页「登录账户」按钮走
   `center:deviceLogin` IPC（带固定地址）→ 主进程 `POST /api/client/device/start` 并
   `shell.openExternal` 打开 Center 网页确认页 → 用户网页确认后轮询拿令牌，落库路径与账号登录
@@ -777,6 +782,8 @@ aurora-center version
 - **Docker 离线部署**：`packages/center/deploy/`（构建机 `pnpm deploy` 打自包含产物 →
   scp → `docker compose up -d --build`，服务器全程无需访问 npm）；步骤、更新与安全
   注意（纯 HTTP 明文风险、反代 / cloudflared 加 TLS）见 `packages/center/deploy/README.md`。
+  公网子路径部署设置 `AURORA_CENTER_PUBLIC_BASE_URL=https://<host>/center`，容器只映射到
+  回环地址，由同机反向代理提供 HTTPS 与 WebSocket Upgrade。
 - **版本线与桌面端独立（2026-10-11 口径）**：Center 的版本号**只以 `packages/center/package.json`
   为准**（`aurora-center version`、握手 `welcome`、部署 `docker-compose.yml` 的
   `image: aurora-center:<ver>` tag 都跟着它），**不必与 Aurora 客户端版本相同**。
@@ -972,12 +979,13 @@ aurora-center version
 ## 11. 安全边界与非目标（v1）
 
 - **没有端到端加密**：Center 可见全部远程会话明文 —— 与"管理员可见所有客户端"的
-  产品语义一致，文档明示；敏感环境应自建 Center 于内网。账号登录的密码与颁发的
-  客户端令牌同样走明文 HTTP，公网部署必须置于 TLS 反代之后（客户端填 `https://` 地址）。
+  产品语义一致，文档明示；敏感环境应自建 Center 于内网。账号登录的密码、客户端令牌与
+  文件正文不会由 Center 应用层再加密，公网部署必须置于 TLS 反代之后，容器只监听回环地址；
+  客户端配置填 `https://<host>/<可选前缀>`。
 - **限速是"防穷举 / 防批量"级别，不是 DDoS 防护**（v0.2.9）：认证端点的计数器在进程内存里、
-  按**源 IP** 计（直连部署下取 socket 地址，不信任 `x-forwarded-for`），分布式源 IP / 代理池
-  仍可绕过；它挡的是单点暴力破解与批量建号，且限速状态**不跨重启保留**。部署到反代后面时
-  必须同时改 `server.ts` 的取值口径（否则所有请求共用一个键 —— 要么误伤所有人，要么形同虚设）。
+  按**源 IP** 计。直连默认不信任 `x-forwarded-for`；可信同机反代部署显式开启
+  `AURORA_CENTER_TRUST_PROXY=1` 后取代理给出的首个客户端地址。分布式源 IP / 代理池仍可绕过；
+  它挡的是单点暴力破解与批量建号，且限速状态**不跨重启保留**。
 - **clientId 是设备标识，不可外泄**：知道他人 clientId 的账号无法用账号登录或设备授权抢注
   （`/api/client/login` 与 `device/authorize` 对"clientId 已绑定其他账号的有效令牌"返回
   409 `E_CLIENT_BOUND`，同属主重登放行），但泄露仍有社工与骚扰面。

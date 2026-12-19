@@ -27,6 +27,7 @@ export * from './mode/types.js'
 export * from './mode/windowState.js'
 export * from './agent/types.js'
 export * from './center/protocol.js'
+export * from './center/url.js'
 
 // 插件契约（docs/14）：清单 schema、权限、RPC、标识、声明式 UI 与主题令牌
 export * from './plugin/ids.js'

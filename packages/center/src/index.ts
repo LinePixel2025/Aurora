@@ -5,6 +5,7 @@
  * 这里导出可编程使用面：服务器装配、鉴权 / 客户端 / 文件存储与版本检查。
  */
 export { createCenterServer, type CenterServerOptions, type RunningCenterServer } from './server.js'
+export { createCenterPublicUrl, type CenterPublicUrl } from './public-url.js'
 export {
   AuthStore,
   AuthError,

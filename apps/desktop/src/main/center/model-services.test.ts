@@ -15,10 +15,10 @@ const catalog: CenterOfficialModelCatalog = {
   },
 }
 
-function settingsOf(): Settings {
+function settingsOf(serverUrl = 'http://center.test:8787'): Settings {
   const settings = createDefaultSettings()
   settings.center.enabled = true
-  settings.center.serverUrl = 'http://center.test:8787'
+  settings.center.serverUrl = serverUrl
   return settings
 }
 
@@ -49,6 +49,40 @@ const rejectFetch = (async () => {
 }) as unknown as typeof fetch
 
 describe('CenterModelServices · 目录快照', () => {
+  it('公网子路径同时保留在目录请求与官方模型网关基址中', async () => {
+    const settings = settingsOf('https://center.example/center/')
+    let updated: Record<string, unknown> | undefined
+    let requested = ''
+    const services = new CenterModelServices({
+      settings: {
+        get: () => settings,
+        update: (patch) => {
+          updated = patch
+          return settings
+        },
+      },
+      logger: createMemoryLogger(),
+      fetchImpl: () =>
+        (async (url: string) => {
+          requested = url
+          return new Response(JSON.stringify(catalog), { status: 200 })
+        }) as unknown as typeof fetch,
+      config: () => ({
+        enabled: true,
+        serverUrl: settings.center.serverUrl,
+        token: 'ac-token',
+        clientId: 'client-1',
+      }),
+      cache: { read: () => null, write: () => undefined },
+    })
+    await services.refresh()
+    expect(requested).toBe('https://center.example/center/api/client/model-services/catalog')
+    const llm = updated?.['llm'] as Settings['llm'] | undefined
+    expect(llm?.providers[CENTER_OFFICIAL_PROVIDER_IDS.llm]?.baseUrl).toBe(
+      'https://center.example/center/api/model-gateway/llm',
+    )
+  })
+
   it('启动时用本机缓存把目录置为已就绪（首个请求不会误判官方不可用）', () => {
     const services = servicesOf(rejectFetch, {
       read: (serverUrl) => (serverUrl === 'http://center.test:8787' ? catalog : null),
