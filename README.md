@@ -19,11 +19,10 @@
 
 **Aurora** 是一款常驻 Windows 系统托盘的**系统级 AI Agent**。它把「AI 对话」做成系统的一部分：屏幕右缘一条 8px 的提示条负责随取随用，三栏工作台负责把活真正干完——读文件、跑命令、操作 Office、开浏览器、执行自动化、操作桌面；敏感动作按权限档确认，写文件前有快照，关键操作可回滚。
 
-> **当前桌面发布 [v0.9.3](docs/release-notes/v0.9.3.md)**（Windows x64）。客户端更新统一走
-> Aurora Center，新增独立「关于 Aurora」页与启动自动检查开关；设置页重构并加入搜索，
-> 主界面简化为两行输入卡，列表与横向控件加入边缘渐变模糊。已发布 v0.9.3 的配置 Schema
-> 为 **v49**，当前工作树为 **v50**（官方 Center 迁到 HTTPS 子路径）；插件 API 为 **v1**，
-> Aurora Center 独立包版本为 **0.9.2**。
+> **当前桌面发布 [v0.9.4](docs/release-notes/v0.9.4.md)**（Windows x64）。官方 Aurora Center
+> 迁到 `https://120.24.223.65/center` HTTPS 子路径，桌面端经配置 **v50** 自动迁移旧官方地址，
+> 保留现有令牌、客户端标识和自托管地址；文件传输、插件市场、模型服务与更新源统一保留子路径。
+> 插件 API 为 **v1**，Aurora Center 独立包版本为 **0.9.2**。
 > 发布说明与安装包见 [Releases](https://github.com/LinePixel2025/Aurora/releases)。
 
 ---
