@@ -9,6 +9,7 @@ import { ref } from 'vue'
 export type RouteName =
   | 'home'
   | 'login'
+  | 'account'
   | 'console'
   | 'usage'
   | 'admin'
@@ -32,6 +33,7 @@ function parse(): Route {
   const known: RouteName[] = [
     'home',
     'login',
+    'account',
     'console',
     'usage',
     'admin',

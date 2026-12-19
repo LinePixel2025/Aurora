@@ -6,8 +6,10 @@
  * 注册成功即登录（服务器返回与 login 同形状）；注册关闭时服务器回 403 + 提示码，
  * 这里翻译成一句人话。
  */
-import { ref } from 'vue'
-import { login, register } from '../state'
+import { computed, onMounted, ref } from 'vue'
+import { bindWithLineWeb, login, loginWithLineWeb, register } from '../state'
+import { ApiError, api } from '../lib/api'
+import { navigate, route } from '../router'
 import { ArrowRight, BookOpenText, MonitorSmartphone, ShieldCheck } from '@aurora/shared/browser'
 
 const props = defineProps<{ embedded?: boolean }>()
@@ -18,6 +20,19 @@ const password = ref('')
 const confirm = ref('')
 const error = ref('')
 const busy = ref(false)
+const lineWebEnabled = ref(false)
+const quickBinding = ref(false)
+const cardKicker = computed(() => (quickBinding.value ? 'Connect account' : 'Welcome back'))
+const cardTitle = computed(() => (quickBinding.value ? '绑定已有账号' : '登录控制台'))
+const formSubtitle = computed(() => {
+  if (quickBinding.value) return 'LineWeb 身份已验证。输入原 Center 账号和密码，绑定后将直接登录。'
+  return mode.value === 'login' ? '使用 Center 账号继续。' : '创建一个新的 Aurora Center 账户。'
+})
+const submitLabel = computed(() => {
+  if (busy.value) return quickBinding.value ? '正在绑定…' : '请稍候…'
+  if (quickBinding.value) return '绑定并登录'
+  return mode.value === 'login' ? '登录' : '注册并登录'
+})
 
 function describeError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err)
@@ -29,6 +44,18 @@ async function submit(): Promise<void> {
   if (busy.value) return
   if (username.value.trim() === '' || password.value === '') {
     error.value = '请输入用户名与密码'
+    return
+  }
+  if (quickBinding.value) {
+    busy.value = true
+    error.value = ''
+    try {
+      await bindWithLineWeb(username.value.trim(), password.value)
+    } catch (err) {
+      error.value = describeError(err)
+    } finally {
+      busy.value = false
+    }
     return
   }
   if (mode.value === 'register') {
@@ -56,8 +83,58 @@ async function submit(): Promise<void> {
   }
 }
 
+async function startLineWeb(): Promise<void> {
+  busy.value = true
+  error.value = ''
+  try {
+    const deviceCode = props.embedded ? (route.value.query.get('code') ?? undefined) : undefined
+    const { url } = await api.startLineWeb({
+      kind: 'login',
+      ...(deviceCode === undefined ? {} : { deviceCode }),
+    })
+    window.location.assign(url)
+  } catch (err) {
+    error.value = describeError(err)
+    busy.value = false
+  }
+}
+
+onMounted(async () => {
+  const outcome = route.value.query.get('lineweb')
+  if (outcome !== null) {
+    const code = route.value.query.get('code')
+    navigate(route.value.name, code === null ? undefined : { code })
+    if (outcome === 'complete') {
+      busy.value = true
+      try {
+        await loginWithLineWeb()
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'E_LINEWEB_UNBOUND') {
+          mode.value = 'login'
+          quickBinding.value = true
+          error.value = ''
+        } else {
+          error.value = describeError(err)
+        }
+      } finally {
+        busy.value = false
+      }
+    } else {
+      error.value = 'LineWeb 授权已失效，请重新发起'
+    }
+  }
+  lineWebEnabled.value = (await api.lineWebStatus().catch(() => undefined))?.enabled === true
+})
+
 function switchMode(): void {
   mode.value = mode.value === 'login' ? 'register' : 'login'
+  error.value = ''
+}
+
+function cancelBinding(): void {
+  quickBinding.value = false
+  username.value = ''
+  password.value = ''
   error.value = ''
 }
 </script>
@@ -104,14 +181,12 @@ function switchMode(): void {
       </div>
     </section>
 
-    <form class="login-card" @submit.prevent="submit">
+    <form class="login-card" :data-mode="quickBinding ? 'binding' : mode" @submit.prevent="submit">
       <template v-if="!props.embedded">
-        <p class="login-card-kicker ed-eyebrow">Welcome back</p>
-        <h2 class="login-title">登录控制台</h2>
+        <p class="login-card-kicker ed-eyebrow">{{ cardKicker }}</p>
+        <h2 class="login-title">{{ cardTitle }}</h2>
       </template>
-      <p class="login-sub">
-        {{ mode === 'login' ? '使用 Center 账号继续。' : '创建一个新的 Aurora Center 账户。' }}
-      </p>
+      <p class="login-sub" data-field="login.sub">{{ formSubtitle }}</p>
 
       <label class="field">
         <span class="field-label">用户名</span>
@@ -131,13 +206,13 @@ function switchMode(): void {
           v-model="password"
           class="input"
           type="password"
-          :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-          :placeholder="mode === 'login' ? '密码' : '密码（至少 6 位）'"
+          :autocomplete="mode === 'login' || quickBinding ? 'current-password' : 'new-password'"
+          :placeholder="mode === 'login' || quickBinding ? '密码' : '密码（至少 6 位）'"
           data-field="login.password"
         />
       </label>
 
-      <label v-if="mode === 'register'" class="field">
+      <label v-if="mode === 'register' && !quickBinding" class="field">
         <span class="field-label">确认密码</span>
         <input
           v-model="confirm"
@@ -151,12 +226,46 @@ function switchMode(): void {
 
       <p v-if="error" class="login-error" data-field="login.error">{{ error }}</p>
 
-      <button class="btn-primary" type="submit" :disabled="busy" data-action="login.submit">
-        {{ busy ? '请稍候…' : mode === 'login' ? '登录' : '注册并登录' }}
+      <button
+        class="btn-primary"
+        type="submit"
+        :disabled="busy"
+        :data-action="quickBinding ? 'login.quick-bind' : 'login.submit'"
+      >
+        {{ submitLabel }}
       </button>
 
-      <button class="btn-mode" type="button" data-action="login.switch-mode" @click="switchMode">
+      <button
+        v-if="lineWebEnabled && mode === 'login' && !quickBinding"
+        class="btn-mode btn-lineweb"
+        type="button"
+        :disabled="busy"
+        data-action="login.lineweb"
+        @click="startLineWeb"
+      >
+        使用 LineWeb 登录
+      </button>
+
+      <button
+        v-if="!quickBinding"
+        class="btn-mode"
+        type="button"
+        data-action="login.switch-mode"
+        :disabled="busy"
+        @click="switchMode"
+      >
         {{ mode === 'login' ? '没有账户？注册一个' : '已有账户？返回登录' }}
+      </button>
+
+      <button
+        v-if="quickBinding"
+        class="btn-mode"
+        type="button"
+        data-action="login.cancel-bind"
+        :disabled="busy"
+        @click="cancelBinding"
+      >
+        返回其他登录方式
       </button>
 
       <p v-if="!props.embedded" class="login-folio ed-folio">Aurora Center · Windows</p>
@@ -383,6 +492,12 @@ function switchMode(): void {
 .btn-primary:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+.btn-lineweb.btn-mode {
+  min-height: var(--control-h-md);
+  border: 1px solid var(--ed-rule-strong);
+  color: var(--text-primary);
 }
 
 .btn-mode {

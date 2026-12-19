@@ -111,10 +111,17 @@ function folio(index: number): string {
       <div class="account-avatar" aria-hidden="true">
         {{ (props.user?.username ?? '?').slice(0, 1).toUpperCase() }}
       </div>
-      <div class="account-copy">
+      <button
+        type="button"
+        class="account-copy"
+        data-action="nav.account"
+        aria-label="账号设置"
+        :aria-current="props.routeName === 'account' ? 'page' : undefined"
+        @click="emit('navigate', 'account')"
+      >
         <strong>{{ props.user?.username ?? '' }}</strong>
         <span>{{ props.user?.role === 'admin' ? '管理员' : '用户' }}</span>
-      </div>
+      </button>
       <button
         type="button"
         class="account-logout"
@@ -349,6 +356,16 @@ function folio(index: number): string {
 .account-copy {
   display: grid;
   min-width: 0;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+
+.account-copy:hover strong,
+.account-copy[aria-current='page'] strong {
+  text-decoration: underline;
 }
 
 .account-copy strong {

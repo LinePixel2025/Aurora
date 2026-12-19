@@ -873,6 +873,20 @@ export async function login(username: string, password: string): Promise<void> {
   connectSocket()
 }
 
+export async function loginWithLineWeb(): Promise<void> {
+  const result = await api.completeLineWeb<Awaited<ReturnType<typeof api.login>>>()
+  saveAuth(result.token, result.user)
+  state.user = result.user
+  connectSocket()
+}
+
+export async function bindWithLineWeb(username: string, password: string): Promise<void> {
+  const result = await api.bindLineWeb(username, password)
+  saveAuth(result.token, result.user)
+  state.user = result.user
+  connectSocket()
+}
+
 /** 自助注册：成功即登录（响应与 login 同形状），调用方进入控制台 */
 export async function register(username: string, password: string): Promise<void> {
   const result = await api.register(username, password)
@@ -882,6 +896,7 @@ export async function register(username: string, password: string): Promise<void
 }
 
 export function logout(): void {
+  if (getToken() !== null) void api.logout().catch(() => undefined)
   socket.close()
   rejectAllCommands(new Error('已退出登录'))
   showNotice('')

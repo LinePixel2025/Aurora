@@ -1,6 +1,6 @@
 # Aurora Center 服务器部署（Docker）
 
-`packages/center` 是纯 Node 程序（运行时依赖 `ws` 与 `fflate`，另带 `@aurora/shared` 的两个常量），
+`packages/center` 是纯 Node 程序（运行时依赖 `ws`、`fflate` 与 `openid-client`，另带 `@aurora/shared` 的两个常量），
 本目录提供**离线容器化部署**方案：构建机打出自包含产物 → 上传服务器 → docker compose 启动，
 服务器全程不需要访问 npm（适合国内云主机）。
 
@@ -12,7 +12,7 @@
 > 就是网页包旧了。
 >
 > `docker-compose.yml` 的 `image:` tag 跟 **Center 自己的版本号**（`packages/center/package.json`，
-> 当前 `0.9.2`，**不必与桌面端版本号相同**）走：更新 Center 先升那个版本号、同步换 tag，
+> 当前 `0.9.4`，**不必与桌面端版本号相同**）走：更新 Center 先升那个版本号、同步换 tag，
 > 别在同一 tag 上反复覆盖，否则排障时说不清线上跑的是哪一版。
 
 ## 0. Center 自身的更新口径（版本线独立）
@@ -73,6 +73,18 @@ docker compose up -d
 docker compose exec -T aurora-center node bin/aurora-center.js init \
   --data /data --admin-user admin --admin-password '<强密码>'
 ```
+
+LineWeb 统一登录为可选功能。在 LineWeb 管理面板注册机密客户端，回调填写
+`<AURORA_CENTER_PUBLIC_BASE_URL>/api/auth/lineweb/callback`，例如
+`https://120.24.223.65/center/api/auth/lineweb/callback`。门户入口可填
+`https://120.24.223.65/center/#/login`。为 Center 服务配置以下环境变量后重建容器：
+
+- `AURORA_CENTER_LINEWEB_ISSUER`：LineWeb 面板提供的签发方，如 `https://120.24.223.65/oidc`。
+- `AURORA_CENTER_LINEWEB_CLIENT_ID`：登记得到的客户端 ID。
+- `AURORA_CENTER_LINEWEB_CLIENT_SECRET`：存入部署环境的服务端密钥。
+
+绑定记录保存在 Center 数据目录的 `lineweb-links.json`，与 `users.json` 一起备份。
+用户用 Center 原账号登录后，在工作台「账号」中输入当前密码并绑定。
 
 Web 控制台：`https://<Center>/center/`（SPA hash 路由，`#/login` 登录 / 注册）。
 迁移期旧端口只保留 HTTPS 跳转，不再作为 API / WebSocket 入口。

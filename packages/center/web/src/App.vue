@@ -26,6 +26,7 @@ import { ROUTE_LOADERS, preloadRoute } from './lib/route-loaders'
 
 const LandingView = defineAsyncComponent(ROUTE_LOADERS.home)
 const LoginView = defineAsyncComponent(ROUTE_LOADERS.login)
+const AccountView = defineAsyncComponent(ROUTE_LOADERS.account)
 const DeviceView = defineAsyncComponent(ROUTE_LOADERS.device)
 const ConsoleView = defineAsyncComponent(ROUTE_LOADERS.console)
 const UsageView = defineAsyncComponent(ROUTE_LOADERS.usage)
@@ -86,6 +87,7 @@ const activeView = computed(() => {
     if (route.value.name === 'login') return LoginView
     return LandingView
   }
+  if (route.value.name === 'account') return AccountView
   if (route.value.name === 'plugin') return PluginPanelView
   if (route.value.name === 'usage') return UsageView
   if (route.value.name === 'automations') return AutomationsView
@@ -174,6 +176,7 @@ const pageTitle = computed(() => {
     pluginsAdmin: '插件管理',
     files: '文件',
     admin: '管理',
+    account: '账号',
   }
   return titles[route.value.name] ?? 'Aurora Center'
 })

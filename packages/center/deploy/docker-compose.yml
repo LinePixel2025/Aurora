@@ -1,7 +1,7 @@
 services:
   aurora-center:
     build: .
-    image: aurora-center:0.9.2
+    image: aurora-center:0.9.4
     container_name: aurora-center
     restart: unless-stopped
     ports:
@@ -11,6 +11,9 @@ services:
       - AURORA_CENTER_SECRET=${AURORA_CENTER_SECRET:-}
       - AURORA_CENTER_PUBLIC_BASE_URL=${AURORA_CENTER_PUBLIC_BASE_URL:-https://120.24.223.65/center}
       - AURORA_CENTER_TRUST_PROXY=1
+      - AURORA_CENTER_LINEWEB_ISSUER=${AURORA_CENTER_LINEWEB_ISSUER:-}
+      - AURORA_CENTER_LINEWEB_CLIENT_ID=${AURORA_CENTER_LINEWEB_CLIENT_ID:-}
+      - AURORA_CENTER_LINEWEB_CLIENT_SECRET=${AURORA_CENTER_LINEWEB_CLIENT_SECRET:-}
     volumes:
       - ./data:/data
     healthcheck:

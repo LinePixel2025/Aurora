@@ -15,7 +15,7 @@
 **桌面最新发布 [v0.9.4](./release-notes/v0.9.4.md)**（2026-12-19）。官方 Aurora Center 迁到
 HTTPS 子路径，桌面端、文件传输、插件市场、模型服务与更新源统一保留 `/center`；配置 Schema
 升至 **v50**，仅迁移精确匹配旧官方入口的值并保留现有凭据与自托管地址。插件 API 仍为 **v1**；
-[Aurora Center](./12-aurora-center.md) 独立包版本为 **0.9.2**。
+[Aurora Center](./12-aurora-center.md) 独立包版本为 **0.9.4**。
 使用方法见[用户指南](./10-user-guide.md)，交互与截图验收见[界面规格](./07-ui-spec.md)。
 
 **上一发布 [v0.9.3](./release-notes/v0.9.3.md)**：客户端更新统一走 Aurora Center，

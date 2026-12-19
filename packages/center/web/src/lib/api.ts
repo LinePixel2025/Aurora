@@ -44,11 +44,13 @@ export interface AdminUser {
 /** REST 错误（带 HTTP 状态码；401 触发登出、409 展示服务器原因） */
 export class ApiError extends Error {
   readonly status: number
+  readonly code?: string
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -90,14 +92,17 @@ export function fileUrl(fileId: string): string {
   )
 }
 
-/** 读错误体：优先 message（人话），其次 error（错误码），最后 HTTP 状态码 */
-async function readErrorMessage(response: Response): Promise<string> {
-  const fallback = `HTTP ${response.status}`
+/** 读错误体：message 用于展示，error 保留稳定错误码供流程分支判断 */
+async function readError(response: Response): Promise<{ message: string; code?: string }> {
+  const fallback = { message: `HTTP ${response.status}` }
   try {
     const data = (await response.json()) as { error?: unknown; message?: unknown }
-    if (typeof data.message === 'string' && data.message !== '') return data.message
-    if (typeof data.error === 'string' && data.error !== '') return data.error
-    return fallback
+    const code = typeof data.error === 'string' && data.error !== '' ? data.error : undefined
+    const message =
+      typeof data.message === 'string' && data.message !== ''
+        ? data.message
+        : (code ?? fallback.message)
+    return { message, ...(code === undefined ? {} : { code }) }
   } catch {
     return fallback
   }
@@ -113,7 +118,10 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  if (!response.ok) throw new ApiError(await readErrorMessage(response), response.status)
+  if (!response.ok) {
+    const error = await readError(response)
+    throw new ApiError(error.message, response.status, error.code)
+  }
   return (await response.json()) as T
 }
 
@@ -187,6 +195,23 @@ export const api = {
   },
   login(username: string, password: string): Promise<LoginResponse> {
     return request('/api/auth/login', 'POST', { username, password })
+  },
+  logout(): Promise<{ ok: true }> {
+    return request('/api/auth/logout', 'POST')
+  },
+  lineWebStatus(): Promise<{ enabled: boolean; linked: boolean }> {
+    return request('/api/auth/lineweb')
+  },
+  startLineWeb(
+    action: { kind: 'login'; deviceCode?: string } | { kind: 'bind'; password: string },
+  ): Promise<{ url: string }> {
+    return request('/api/auth/lineweb/start', 'POST', action)
+  },
+  completeLineWeb<T extends LoginResponse | { linked: true }>(): Promise<T> {
+    return request('/api/auth/lineweb/complete', 'POST', {})
+  },
+  bindLineWeb(username: string, password: string): Promise<LoginResponse> {
+    return request('/api/auth/lineweb/bind', 'POST', { username, password })
   },
   /** 自助注册：成功返回与 login 相同形状（直接进入登录态）；409 重名 / 403 注册关闭 */
   register(username: string, password: string): Promise<LoginResponse> {
@@ -271,7 +296,10 @@ export const api = {
         body: JSON.stringify({ clientId, fileId }),
         signal: controller.signal,
       })
-      if (!response.ok) throw new ApiError(await readErrorMessage(response), response.status)
+      if (!response.ok) {
+        const error = await readError(response)
+        throw new ApiError(error.message, response.status, error.code)
+      }
       return (await response.json()) as CenterTransferSendResult
     } catch (error) {
       if (error instanceof ApiError) throw error

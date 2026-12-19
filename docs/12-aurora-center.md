@@ -11,7 +11,7 @@ v0.3.3：§4/§5 追加 `ask.request` / `ask.resolve`（提问中转）、§6.1 
 文件互传改为**强制双模式**（Center 中转 / 局域网直传，不再自动回落），并开放
 文件传输 REST API（§15.8，供鸿蒙 App 适配）：中转按账号角色限额（普通用户 500 MB、
 管理员 1 GB），局域网直传不限大小。
-当前 Center 服务器包版本为 **0.9.2**。）
+当前 Center 服务器包版本为 **0.9.4**。）
 
 Aurora Center 是与 Aurora 桌面客户端配套的**独立服务器 + Web 控制台**：
 
@@ -139,6 +139,24 @@ Center 中转按登录账号的角色限额：**普通用户 500 MB、管理员 
   设备被释放（令牌吊销）后由另一账号登录即可接管归属；属主未释放前，登录（409
   `E_CLIENT_BOUND`）与设备授权确认都会拒绝抢注。
 - Web 会话令牌与客户端令牌都只存哈希，泄露数据库不等于泄露凭据。
+
+### 3.1 LineWeb 统一登录
+
+- Center 配置 `AURORA_CENTER_LINEWEB_ISSUER`、`AURORA_CENTER_LINEWEB_CLIENT_ID` 与
+  `AURORA_CENTER_LINEWEB_CLIENT_SECRET` 后启用。使用 `AURORA_CENTER_PUBLIC_BASE_URL` 生成
+  精确回调地址 `<公网基址>/api/auth/lineweb/callback`，生产使用 HTTPS。
+- 首次用 Center 原账号登录，在工作台「账号」输入当前密码，再到 LineWeb 授权。Center
+  在开始和完成绑定时校验同一份本地会话，并持久化 `(iss, sub)` 与本地账号 ID 的一对一关联。
+  一个签发方下每个账号只可关联一个身份。关联冲突保留原记录。
+- 登录页与设备授权页提供「使用 LineWeb 登录」。已绑定且仍存在的 Center 账号可直接登录；
+  未绑定的身份不创建账号，而是当场切换为「绑定已有账号」表单。用户输入原 Center 用户名和
+  密码后完成绑定并直接登录，无需先进入「账号」页。已有密码登录与「账号」页主动绑定保留。
+- 快捷绑定复用当前经 OIDC 验证的身份事务，有效期五分钟且只消费一次。密码错误不丢失事务，
+  可继续重试并共用登录失败限速；身份或 Center 账号已有其他关联时整次失败并保留原记录。
+  登录成功后继续使用原 Center 账号的角色、设备和数据。
+- 授权事务以短期 HttpOnly Cookie 关联浏览器，校验 state、nonce、PKCE S256、ID Token
+  和 UserInfo。回调消费一次事务，网页同源 POST 提取结果。凭据与令牌不进入重定向地址。
+  Center 退出只销毁 Center 会话。
 
 ## 4. 协议（`packages/shared/src/center/protocol.ts`）
 

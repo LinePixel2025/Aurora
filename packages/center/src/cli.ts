@@ -430,7 +430,13 @@ async function runStart(
   const webDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist-web')
   // 服务器日志直落 stdout/stderr（docker logs 可观测）：此前未传 logger，全局异常
   // 兜底（500 E_INTERNAL）完全不可见——真实事故排查时只能靠猜（2026-09-27）。
+  const issuer = process.env['AURORA_CENTER_LINEWEB_ISSUER']?.trim() ?? ''
+  const clientId = process.env['AURORA_CENTER_LINEWEB_CLIENT_ID']?.trim() ?? ''
+  const clientSecret = process.env['AURORA_CENTER_LINEWEB_CLIENT_SECRET'] ?? ''
+  const lineWeb =
+    issuer || clientId || clientSecret ? { issuer, clientId, clientSecret } : undefined
   const server = createCenterServer({
+    lineWeb,
     dataDir,
     webDir: existsSync(webDir) ? webDir : undefined,
     publicBaseUrl: process.env['AURORA_CENTER_PUBLIC_BASE_URL'],

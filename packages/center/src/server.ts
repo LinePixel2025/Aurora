@@ -29,7 +29,13 @@ import {
   CENTER_TRANSFER_RELAY_ADMIN_MAX_BYTES,
   centerRelayMaxBytes,
 } from '@aurora/shared'
-import { AuthError, AuthStore, type UserRecord } from './auth.js'
+import { AuthError, AuthStore, hashToken, type UserRecord } from './auth.js'
+import {
+  createLineWebAuth,
+  LINEWEB_PATH,
+  type LineWebAction,
+  type LineWebOptions,
+} from './lineweb-auth.js'
 import { ClientRegistry } from './clients.js'
 import { DeviceAuthStore } from './device.js'
 import { FILE_PRUNE_INTERVAL_MS, FileStore, FileTooLargeError, formatFileLimit } from './files.js'
@@ -54,6 +60,7 @@ export interface CenterServerOptions {
    * 未配置时保持根路径与按请求 Host / X-Forwarded-* 推导的旧行为。
    */
   publicBaseUrl?: string
+  lineWeb?: LineWebOptions | undefined
   /**
    * 服务器绝对单文件上限（字节，默认 1 GB）。实际额度按登录账号角色再收窄：
    * 普通用户 500 MB、管理员 1 GB（docs/12 §1 / §15.8）。
@@ -292,6 +299,7 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
     ...(publicUrl.baseUrl === undefined ? {} : { publicUrl: (path) => publicUrl.url(path) }),
   })
   // 数据目录 config.json 的服务器自身开关（缺省放行）；init() 时读取一次
+  let lineWeb: Awaited<ReturnType<typeof createLineWebAuth>> | undefined
   let allowRegistration = true
   let pruneTimer: NodeJS.Timeout | undefined
   let lockTimer: NodeJS.Timeout | undefined
@@ -301,6 +309,7 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
     register: new SlidingWindowLimiter(AUTH_RATE_LIMITS.register),
     deviceStart: new SlidingWindowLimiter(AUTH_RATE_LIMITS.deviceStart),
     refresh: new SlidingWindowLimiter(AUTH_RATE_LIMITS.refresh),
+    lineWebStart: new SlidingWindowLimiter(AUTH_RATE_LIMITS.deviceStart),
   }
   const hub = new Hub({
     clients,
@@ -600,9 +609,244 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
 
   // ─────────────── REST ───────────────
 
+  async function handleLineWeb(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    const session = bearerOf(req)
+    const user = auth.verifyWebSession(session)
+    if (url.pathname === LINEWEB_PATH && req.method === 'GET') {
+      sendJson(res, 200, {
+        enabled: lineWeb !== undefined,
+        linked: user !== undefined && lineWeb?.isLinked(user.id) === true,
+      })
+      return
+    }
+    if (lineWeb === undefined) {
+      sendJson(res, 404, { error: 'E_NOT_FOUND' })
+      return
+    }
+
+    const key = lineWeb.browserKey(req.headers.cookie)
+    if (url.pathname === LINEWEB_PATH + '/callback' && req.method === 'GET') {
+      const result = await lineWeb.callback(key, url.searchParams)
+      let target = '#/login?lineweb=failed'
+      if (result !== undefined) {
+        res.setHeader('Set-Cookie', result.cookie)
+        const action = result.action
+        target = action.kind === 'bind' ? '#/account?lineweb=complete' : '#/login?lineweb=complete'
+        if (action.kind === 'login' && action.deviceCode !== undefined) {
+          target = '#/device?lineweb=complete&code=' + encodeURIComponent(action.deviceCode)
+        }
+      }
+      res.writeHead(303, { Location: publicUrl.webUrl(target) })
+      res.end()
+      return
+    }
+    if (req.method !== 'POST' || req.headers.origin !== lineWeb.origin) {
+      sendJson(res, 403, { error: 'E_LINEWEB_ORIGIN' })
+      return
+    }
+    if (url.pathname === LINEWEB_PATH + '/start') {
+      const rateKey = sourceKeyOf(req, options.trustProxy === true)
+      if (limiters.lineWebStart.exceeded(rateKey)) {
+        sendJson(res, 429, { error: '操作过于频繁，请稍后重试' })
+        return
+      }
+      limiters.lineWebStart.record(rateKey)
+      const body = await readJsonBody(req)
+      let action: LineWebAction = { kind: 'login' }
+      if (body['kind'] === 'bind') {
+        if (user === undefined) {
+          sendJson(res, 401, { error: '请先登录 Center' })
+          return
+        }
+        if (limiters.login.exceeded(rateKey)) {
+          sendJson(res, 429, { error: '密码验证过于频繁，请稍后重试' })
+          return
+        }
+        const hash = user.passHash
+        const salt = user.passSalt
+        const verified = await auth
+          .verifyPassword(user.username, String(body['password'] ?? ''))
+          .catch(() => undefined)
+        if (verified?.id !== user.id || user.passHash !== hash || user.passSalt !== salt) {
+          limiters.login.record(rateKey)
+          sendJson(res, 401, { error: 'Center 密码不正确，请重试' })
+          return
+        }
+        action = {
+          kind: 'bind',
+          userId: user.id,
+          sessionHash: hashToken(session),
+          passwordHash: hash,
+          passwordSalt: salt,
+        }
+      } else if (body['kind'] === 'login') {
+        const code = body['deviceCode']
+        if (typeof code === 'string' && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(code))
+          action.deviceCode = code
+      } else {
+        sendJson(res, 400, { error: 'E_INVALID_ARGUMENT' })
+        return
+      }
+      try {
+        const start = await lineWeb.start(key, action)
+        res.setHeader('Set-Cookie', start.cookie)
+        sendJson(res, 200, { url: start.url })
+      } catch {
+        logger?.warn('LineWeb 统一登录暂不可用')
+        sendJson(res, 502, { error: '暂时无法连接 LineWeb，请稍后重试' })
+      }
+      return
+    }
+    if (url.pathname === LINEWEB_PATH + '/bind' && req.method === 'POST') {
+      const pending = lineWeb.inspect(key)
+      if (pending?.identity === undefined || pending.action.kind !== 'login') {
+        res.setHeader('Set-Cookie', lineWeb.cookie())
+        sendJson(res, 403, {
+          error: 'E_LINEWEB_TRANSACTION',
+          message: 'LineWeb 授权已失效，请重新发起登录',
+        })
+        return
+      }
+      const rateKey = sourceKeyOf(req, options.trustProxy === true)
+      if (limiters.login.exceeded(rateKey)) {
+        sendJson(res, 429, { error: '密码验证过于频繁，请稍后重试' })
+        return
+      }
+      const body = await readJsonBody(req)
+      const username = String(body['username'] ?? '').trim()
+      const verified = await auth
+        .verifyPassword(username, String(body['password'] ?? ''))
+        .catch(() => undefined)
+      if (verified === undefined) {
+        limiters.login.record(rateKey)
+        logger?.warn('LineWeb 快捷绑定失败（账号或密码不正确）', { source: rateKey })
+        sendJson(res, 401, {
+          error: 'E_LINEWEB_BAD_CREDENTIALS',
+          message: 'Center 账号或密码不正确，请重试',
+        })
+        return
+      }
+
+      const claimed = lineWeb.consume(key)
+      res.setHeader('Set-Cookie', lineWeb.cookie())
+      if (
+        claimed?.identity === undefined ||
+        claimed.action.kind !== 'login' ||
+        claimed.identity.issuer !== pending.identity.issuer ||
+        claimed.identity.subject !== pending.identity.subject
+      ) {
+        sendJson(res, 403, {
+          error: 'E_LINEWEB_TRANSACTION',
+          message: 'LineWeb 绑定已失效，请重新发起登录',
+        })
+        return
+      }
+      const current = auth.getUser(verified.id)
+      if (
+        current === undefined ||
+        current.passHash !== verified.passHash ||
+        current.passSalt !== verified.passSalt
+      ) {
+        sendJson(res, 403, {
+          error: 'E_LINEWEB_TRANSACTION',
+          message: 'Center 账号已变更，请重新发起登录',
+        })
+        return
+      }
+      const outcome = await lineWeb
+        .bindVerified(claimed.identity, current.id)
+        .catch(() => 'unavailable')
+      if (outcome === 'conflict') {
+        sendJson(res, 409, {
+          error: 'E_LINEWEB_CONFLICT',
+          message: '此 LineWeb 身份或 Center 账号已关联其他账号，请登录后在「账号」页查看',
+        })
+      } else if (outcome === 'expired') {
+        sendJson(res, 403, {
+          error: 'E_LINEWEB_TRANSACTION',
+          message: 'Center 账号已变更，请重新发起登录',
+        })
+      } else if (outcome === 'unavailable') {
+        sendJson(res, 500, {
+          error: 'E_LINEWEB_UNAVAILABLE',
+          message: '账号绑定保存失败，请稍后重试',
+        })
+      } else {
+        auth.dropWebSession(session)
+        sendJson(res, 200, {
+          token: auth.createWebSession(current.id),
+          user: { id: current.id, username: current.username, role: current.role },
+        })
+      }
+      return
+    }
+
+    if (url.pathname !== LINEWEB_PATH + '/complete') {
+      sendJson(res, 404, { error: 'E_NOT_FOUND' })
+      return
+    }
+
+    const result = lineWeb.inspect(key)
+    if (result?.identity === undefined) {
+      lineWeb.consume(key)
+      res.setHeader('Set-Cookie', lineWeb.cookie())
+      sendJson(res, 403, { error: 'LineWeb 授权未完成，请重新发起' })
+      return
+    }
+    const action = result.action
+    if (action.kind === 'bind') {
+      const consumed = lineWeb.consume(key)
+      res.setHeader('Set-Cookie', lineWeb.cookie())
+      if (consumed?.identity === undefined) {
+        sendJson(res, 403, { error: 'LineWeb 授权未完成，请重新发起' })
+        return
+      }
+      if (action.sessionHash !== hashToken(session)) {
+        sendJson(res, 403, { error: 'Center 登录已变更，请重新发起绑定' })
+        return
+      }
+      const outcome = await lineWeb
+        .bind(consumed.identity, action, session)
+        .catch(() => 'unavailable')
+      if (outcome === 'conflict') {
+        sendJson(res, 409, { error: '此 LineWeb 身份或 Center 账号已关联其他账号' })
+      } else if (outcome === 'expired') {
+        sendJson(res, 403, { error: 'Center 登录已变更，请重新发起绑定' })
+      } else if (outcome === 'unavailable') {
+        sendJson(res, 500, { error: '账号绑定保存失败，请稍后重试' })
+      } else {
+        sendJson(res, 200, { linked: true })
+      }
+      return
+    }
+    const linked = lineWeb.userFor(result.identity)
+    if (linked === undefined) {
+      // Keep the verified OIDC result so this login page can complete quick binding.
+      sendJson(res, 403, {
+        error: 'E_LINEWEB_UNBOUND',
+        message: '此 LineWeb 账号尚未绑定 Center 账号，请输入原 Center 账号和密码完成绑定',
+      })
+      return
+    }
+    lineWeb.consume(key)
+    res.setHeader('Set-Cookie', lineWeb.cookie())
+    auth.dropWebSession(session)
+    sendJson(res, 200, {
+      token: auth.createWebSession(linked.id),
+      user: { id: linked.id, username: linked.username, role: linked.role },
+    })
+  }
+
   async function dispatch(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const path = url.pathname
+
+    if (path === LINEWEB_PATH || path.startsWith(LINEWEB_PATH + '/')) {
+      await handleLineWeb(req, res, url)
+      return
+    }
 
     if (path === '/api/auth/login' && req.method === 'POST') {
       const rateKey = sourceKeyOf(req, options.trustProxy === true)
@@ -1924,6 +2168,9 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
 
   async function init(): Promise<void> {
     await auth.init()
+    if (options.lineWeb !== undefined) {
+      lineWeb = await createLineWebAuth(options.lineWeb, publicUrl, options.dataDir, auth)
+    }
     await clients.init()
     await files.init()
     await modelServices.init()

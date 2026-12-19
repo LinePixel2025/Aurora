@@ -7,6 +7,7 @@ import type { RouteName } from '../router'
 export const ROUTE_LOADERS = {
   home: () => import('../views/LandingView.vue'),
   login: () => import('../views/LoginView.vue'),
+  account: () => import('../views/AccountView.vue'),
   device: () => import('../views/DeviceView.vue'),
   console: () => import('../views/ConsoleView.vue'),
   usage: () => import('../views/UsageView.vue'),
