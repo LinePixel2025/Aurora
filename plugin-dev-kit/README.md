@@ -1,4 +1,4 @@
-# Aurora 插件开发工具包（v0.9.4）
+# Aurora 插件开发工具包（v0.9.5）
 
 这是一个**可整体拷走**的插件开发工具包：把整个目录复制到任意工作目录，让编码 Agent
 先读 [AGENTS.md](./AGENTS.md) 与 [PROMPT.md](./PROMPT.md)，再以 [template/](./template) 为起点开发即可，
@@ -93,7 +93,7 @@ node scripts/verify-plugin.mjs <插件目录|zip>
 `tools/pack-plugin.mjs` 默认先跑校验，不通过就不产出 zip；`--no-check` 可跳过（不推荐）。
 产物可直接走「安装插件包」，或上传到 Aurora Center 插件市场（同版本不可覆盖，重发先下架旧版本）。
 
-## 更新工具包（→ v0.9.4）
+## 更新工具包（→ v0.9.5）
 
 工具包是 Aurora 仓库的**整目录快照**，不要只拷贝其中一两个文件；升级时整体替换：
 
@@ -101,7 +101,7 @@ node scripts/verify-plugin.mjs <插件目录|zip>
 
 ```powershell
 # 在 Aurora 源码仓库根目录
-git archive v0.9.4 plugin-dev-kit | tar -x -C <你的工作目录>
+git archive v0.9.5 plugin-dev-kit | tar -x -C <你的工作目录>
 # 或直接复制当前工作树（注意不要覆盖你自己的插件目录）
 Copy-Item -Recurse plugin-dev-kit <你的工作目录>\plugin-dev-kit
 ```
@@ -134,6 +134,6 @@ node <Aurora>/scripts/verify-plugin.mjs <插件目录或 zip>
 
 ## 版本
 
-本工具包对应 **Aurora v0.9.4 / 插件 API v1 / 配置 Schema v50**。
+本工具包对应 **Aurora v0.9.5 / 插件 API v1 / 配置 Schema v51**。
 Aurora 升级后若 `apiVersion` 变化，以 Aurora 仓库 `docs/14-plugin-system.md` 为准，
 并重新生成本目录的 `docs/` 快照。

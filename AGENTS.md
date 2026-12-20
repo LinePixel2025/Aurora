@@ -33,7 +33,7 @@ docs/                项目文档（SSOT，01–11 分册）
 ```
 
 版本号以各 `package.json` 为准，**根 `README.md` 的版本与状态可能滞后**，当前进度看 `docs/README.md` 与 `docs/04-roadmap.md`。
-当前桌面发布 **v0.9.4**，Aurora Center 独立包版本为 **0.9.2**。
+当前桌面发布 **v0.9.5**，Aurora Center 独立包版本为 **0.9.4**。
 
 ## 常用命令
 
