@@ -15,6 +15,7 @@ import {
   TTS_LANGUAGES,
 } from './schema.js'
 import {
+  DEFAULT_TOOLCHAIN_CONFIG,
   DEFAULT_AGENT_BROWSER,
   DEFAULT_AGENT_SUBAGENTS,
   DEFAULT_AGENT_TOOLS,
@@ -1637,6 +1638,24 @@ const migrateV49ToV50: Migration = {
   },
 }
 
+const migrateV50ToV51: Migration = {
+  from: 50,
+  to: 51,
+  describe: '新增独立的液态玻璃开关',
+  transform(raw) {
+    const appearance = asRecord(raw['appearance'])
+    return {
+      ...raw,
+      version: 51,
+      appearance: {
+        ...DEFAULT_TOOLCHAIN_CONFIG.appearance,
+        ...appearance,
+        liquidGlass: appearance?.['liquidGlass'] ?? true,
+      },
+    }
+  },
+}
+
 export const MIGRATIONS: Migration[] = [
   migrateV0ToV1,
   migrateV1ToV2,
@@ -1688,6 +1707,7 @@ export const MIGRATIONS: Migration[] = [
   migrateV47ToV48,
   migrateV48ToV49,
   migrateV49ToV50,
+  migrateV50ToV51,
 ]
 
 export interface MigrationOutcome {
