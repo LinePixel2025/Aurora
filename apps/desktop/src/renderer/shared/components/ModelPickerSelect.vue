@@ -13,16 +13,16 @@
  * - 现在三者（权限 / 模型 / 思考）统一成同一套 `.composer-flyout` 锚点、宽度与层级令牌，
  *   浮层永远锚在整张 `.composer-box` 上方，不会盖住工具行（docs/07 §2.3「浮层的锚点与层级」）。
  *
- * 结构：两枚 28px 零边框 pill 触发器（`chat.modelSource` / `chat.model`，锚点沿用旧名）+
+ * 结构：单个模型触发器（`chat.model`）+
  * 一张受控菜单（`chat.model-menu`，含来源分段 `chat.model-source-center/local` 与
  * 模型项 `chat.model-option`）。菜单开合由父级 `open` + `update:open` 单点持有 ——
  * 输入区四个浮层（斜杠 / 权限 / 模型 / 思考 / 上下文）必须互斥。
  *
- * 窄宽（`@container composer-bar (max-width: 430px)`）隐藏两枚触发器的文字标签，只留
+ * 窄宽（`@container composer-bar (max-width: 430px)`）隐藏模型触发器的文字标签，只留
  * 图标 + 箭头；**权限档位文案不参与这条规则**（它是闸门状态，必须一直可见）。
  * `title` 悬浮提示在窄宽下承担标签的职责。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Check,
   ChevronDown,
@@ -65,24 +65,15 @@ const SOURCE_FALLBACK_LABEL: Record<ModelPickerSourceId, string> = {
 }
 
 const rootEl = ref<HTMLElement | null>(null)
-/** 这次是点了哪枚触发器打开的（决定箭头朝谁、aria-expanded 挂在谁身上） */
-const activeTrigger = ref<'source' | 'model'>('model')
-const sourceTriggerEl = ref<HTMLElement | null>(null)
 const modelTriggerEl = ref<HTMLElement | null>(null)
-const { left: menuLeft, update: updateMenuLeft } = useComposerFlyoutLeft(
-  () => (activeTrigger.value === 'source' ? sourceTriggerEl.value : modelTriggerEl.value),
+const { left: menuLeft } = useComposerFlyoutLeft(
+  () => modelTriggerEl.value,
   () => props.open,
 )
 
 const currentSource = computed(
   () => props.sources.find((source) => source.id === props.sourceId) ?? null,
 )
-
-/** 触发器上的来源文案 */
-const sourceLabel = computed(() => {
-  const id = props.sourceId
-  return currentSource.value?.label ?? (id === null ? '模型来源' : SOURCE_FALLBACK_LABEL[id])
-})
 
 /** 触发器上的模型文案：先找当前来源里的完整 label（本机带 provider 前缀），找不到就用裸 id */
 const modelLabel = computed(() => {
@@ -103,11 +94,6 @@ const hoverTitle = computed(() => {
   return props.title === '' ? full : `${full}｜${props.title}`
 })
 
-const sourceTitle = computed(() => {
-  const base = '模型来源：Center 官方 / 用户模型（选择只写入本会话）'
-  return props.title === '' ? base : `${base}｜${props.title}`
-})
-
 function sourceOf(id: ModelPickerSourceId): ModelPickerSource | undefined {
   return props.sources.find((source) => source.id === id)
 }
@@ -123,18 +109,6 @@ function isSelected(option: ModelPickerOption): boolean {
     selection.providerId === option.providerId &&
     selection.model === option.model
   )
-}
-
-function toggle(which: 'source' | 'model'): void {
-  if (props.disabled) return
-  if (props.open && activeTrigger.value === which) {
-    emit('update:open', false)
-    return
-  }
-  activeTrigger.value = which
-  emit('update:open', true)
-  // 同一组件里两枚触发器：从「来源」切到「模型」时浮层还开着，必须手动重算 left
-  if (props.open) void nextTick(updateMenuLeft)
 }
 
 /**
@@ -166,12 +140,6 @@ function onKeydown(event: KeyboardEvent): void {
   emit('update:open', false)
 }
 
-/*
- * 注意：**不要**用 watcher 在 `open` 变 true 时重置 `activeTrigger` —— 点来源那枚触发器时
- * `toggle()` 先把 activeTrigger 设成 'source' 再 emit，父级回写 `open` 会触发 watcher 把它
- * 重置成 'model'，箭头与 aria-expanded 就永远指在模型那一枚上。
- */
-
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown)
   document.addEventListener('keydown', onKeydown)
@@ -186,24 +154,6 @@ onBeforeUnmount(() => {
 <template>
   <div ref="rootEl" class="model-picker-group" :class="{ open }">
     <button
-      ref="sourceTriggerEl"
-      type="button"
-      class="picker-trigger picker-source"
-      data-field="chat.modelSource"
-      :data-source-id="sourceId ?? ''"
-      aria-label="模型来源"
-      aria-haspopup="menu"
-      :aria-expanded="open && activeTrigger === 'source'"
-      :disabled="disabled || sources.length <= 1"
-      :title="sourceTitle"
-      @click="toggle('source')"
-    >
-      <MonitorSmartphone class="picker-icon" :size="13" :stroke-width="1.8" aria-hidden="true" />
-      <span class="picker-label">{{ sourceLabel }}</span>
-      <ChevronDown class="picker-chevron" :size="12" :stroke-width="2" aria-hidden="true" />
-    </button>
-
-    <button
       ref="modelTriggerEl"
       type="button"
       class="picker-trigger picker-model"
@@ -212,10 +162,10 @@ onBeforeUnmount(() => {
       :data-model-key="selection === null ? '' : modelChoiceKey(selection)"
       aria-label="模型"
       aria-haspopup="menu"
-      :aria-expanded="open && activeTrigger === 'model'"
-      :disabled="disabled || currentSource === null"
+      :aria-expanded="open"
+      :disabled="disabled || sources.length === 0"
       :title="hoverTitle"
-      @click="toggle('model')"
+      @click="emit('update:open', !open)"
     >
       <Cpu class="picker-icon" :size="13" :stroke-width="1.8" aria-hidden="true" />
       <span class="picker-label">{{ modelLabel }}</span>
@@ -288,11 +238,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/*
- * 一组两枚芯片（来源 + 模型）。不设 `min-width` 下限：窄窗靠隐藏文字标签让位，
- * 而不是把控件压到互相重叠（旧实现写死 `min-width: 140px` 是为了让两枚**原生**下拉
- * 不再溢出 —— 自绘触发器没有「固有宽度 = 最宽 option」这个问题了）。
- */
 .model-picker-group {
   flex: 0 1 auto;
   display: flex;
@@ -330,11 +275,6 @@ onBeforeUnmount(() => {
     color var(--transition-fast);
 }
 
-/* 来源标签最长是「Center 官方」，比模型名短，上限收窄一档 */
-.picker-source {
-  max-width: 128px;
-}
-
 .picker-trigger:hover:not(:disabled) {
   background: var(--fill-2);
   color: var(--text-primary);
@@ -347,7 +287,6 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
 }
 
-/* 无可用 provider / 只有单一来源时保持可见但禁用（藏起来会让「找不到控件」的抱怨复现） */
 .picker-trigger:disabled {
   opacity: 0.5;
   cursor: not-allowed;

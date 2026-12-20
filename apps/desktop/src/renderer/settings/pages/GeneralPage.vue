@@ -87,9 +87,8 @@ async function toggleEdgeBar(): Promise<void> {
   <section v-if="general" :key="revision" class="page general-page">
     <AppToast v-if="error" tone="error" class="save-error">{{ error }}</AppToast>
 
-    <!-- 外观四件套（v21 强调色，v32 加明暗档位与毛玻璃，v33 加流光）：Agent 也可经 set_appearance 调 -->
     <section class="section-card">
-      <h2 class="section-title">外观</h2>
+      <h2 class="section-title">个性化</h2>
 
       <AppearancePicker
         :theme="appearance?.theme"
@@ -101,6 +100,17 @@ async function toggleEdgeBar(): Promise<void> {
         <PreferenceSwitch
           :checked="appearance?.glass"
           @change="commit(() => ({ appearance: { glass: !appearance?.glass } }))"
+        />
+      </PreferenceRow>
+
+      <PreferenceRow
+        data-field="appearance.liquidGlass"
+        label="液态玻璃（实验性）"
+        hint="让聊天输入框折射下方消息，可单独开启。"
+      >
+        <PreferenceSwitch
+          :checked="appearance?.liquidGlass"
+          @change="commit(() => ({ appearance: { liquidGlass: !appearance?.liquidGlass } }))"
         />
       </PreferenceRow>
 

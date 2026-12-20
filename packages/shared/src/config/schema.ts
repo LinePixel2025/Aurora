@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 
-export const CONFIG_VERSION = 50 as const
+export const CONFIG_VERSION = 51 as const
 
 /**
  * 模式展示 / 装配顺序：**ClassRoom 在前**（v1 首发且唯一完整实现）。
@@ -121,6 +121,7 @@ export const AppearanceSchema = z.object({
   theme: AppearanceThemeSchema,
   accent: AppearanceAccentSchema,
   glass: z.boolean(),
+  liquidGlass: z.boolean(),
   /** v33：文件自感知的四周流光总开关。`false` = 分析期间完全不出流光。 */
   awarenessGlow: z.boolean().default(true),
 })

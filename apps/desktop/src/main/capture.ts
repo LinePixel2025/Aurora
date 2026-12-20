@@ -9316,7 +9316,7 @@ export const CHAT_PERMISSION_CHECK = `(async () => {
  *
  * act：把左栏把手拖到夹取上限（`min(520, 视口 − 右栏 − 420)`）。右栏默认展开，因此
  * 主区恰好落在下限 **420px**，也就是这个 bug 唯一能复现的现场。
- * check：量权限 / 来源 / 模型 / 思考 / 发送五枚控件的矩形 —— 两两不相交、都在 `.composer-box` 内、
+ * check：量权限 / 模型 / 思考 / 发送四枚控件的矩形 —— 两两不相交、都在 `.composer-box` 内、
  * 各自不小于文档下限、权限档位文案没被截断；收尾双击把手复位，后续场景仍看到默认栏宽。
  *
  * ⚠️ 必须断言 `compressed`：栏宽没被压到下限时（右栏被收起的场景跑到前面去了），
@@ -9363,7 +9363,6 @@ export const CHAT_COMPOSER_NARROW_CHECK = `(async () => {
     }
     const boxes = {
       permission: rectOf('[data-field="chat.permission"]'),
-      source: rectOf('[data-field="chat.modelSource"]'),
       model: rectOf('[data-field="chat.model"]'),
       effort: rectOf('[data-field="chat.reasoningEffort"]'),
       send: rectOf('[aria-label="发送"]'),
@@ -9391,18 +9390,17 @@ export const CHAT_COMPOSER_NARROW_CHECK = `(async () => {
     const insideCard =
       box !== null && entries.every(([, r]) => r !== null && r.left >= box.left - 1 && r.right <= box.right + 1)
     // 下限与 CSS 同口径（docs/07 §2.3，2026-10-18 自绘芯片后）：权限不参与收缩；
-    // 来源 / 模型 / 思考在容器 <=430px 时只留图标 + 箭头（约 45px），发送键 30px 不收缩。
-    const floors = { permission: 51, source: 40, model: 40, effort: 40, send: 30 }
+    // 模型 / 思考在容器 <=430px 时只留图标 + 箭头（约 45px），发送键 30px 不收缩。
+    const floors = { permission: 51, model: 40, effort: 40, send: 30 }
     const tooNarrow = entries.filter(([key, r]) => r !== null && r.width < floors[key] - 0.5).map(([key]) => key)
     const missing = entries.filter(([, r]) => r === null).map(([key]) => key)
     // 权限档位文案必须完整：它不参与收缩，被截断说明又回到「把自己压没」的老路
     const permEl = pick('[data-field="chat.permission"]')
     const permLabelFull = permEl !== null && permEl.scrollWidth <= permEl.clientWidth + 1
-    // 四枚触发器自己也不能把字画到按钮外（窄宽下标签隐藏，读数应为 scrollWidth <= clientWidth）
+    // 三枚触发器自己也不能把字画到按钮外（窄宽下标签隐藏，读数应为 scrollWidth <= clientWidth）
     const clipped = []
     for (const [key, selector] of [
       ['permission', '[data-field="chat.permission"]'],
-      ['source', '[data-field="chat.modelSource"]'],
       ['model', '[data-field="chat.model"]'],
       ['effort', '[data-field="chat.reasoningEffort"]'],
     ]) {
@@ -9417,8 +9415,9 @@ export const CHAT_COMPOSER_NARROW_CHECK = `(async () => {
     const conditions = {
       /** 真的压到了主区下限 —— 否则「零相交」是恒真的假 PASS */
       compressed: compressed,
-      /** 五枚控件都在（缺一枚就没在量真东西） */
+      /** 四枚控件都在（缺一枚就没在量真东西） */
       boxesPresent: missing.length === 0,
+      singleModelTrigger: pick('[data-field="chat.modelSource"]') === null,
       insideCard: insideCard,
       noOverlap: overlaps === 0,
       floorsKept: tooNarrow.length === 0,
@@ -12184,6 +12183,7 @@ export const SETTINGS_FIELDS_SCRIPT = `(() => {
     // 强调色沿用 v21 的锚点，毛玻璃与流光是后来新增的 —— 四者一起挡住"新控件没接线"这类静默回归。
     const appearanceTheme = count('[data-field="appearance.theme"]')
     const appearanceAccent = count('[data-field="appearance.accent"]')
+    const appearanceLiquidGlass = count('[data-field="appearance.liquidGlass"]')
     const appearanceGlass = count('[data-field="appearance.glass"]')
     const appearanceAwarenessGlow = count('[data-field="appearance.awarenessGlow"]')
     // v13 项目机制（docs/06 §5.1）：项目区组常显，列表可空可非空 —— 只断言"空态或至少一行"，
@@ -12215,6 +12215,7 @@ export const SETTINGS_FIELDS_SCRIPT = `(() => {
       appearanceTheme,
       appearanceAccent,
       appearanceGlass,
+      appearanceLiquidGlass,
       appearanceAwarenessGlow,
       projectsFields,
       projectsRows,
@@ -12235,6 +12236,7 @@ export const SETTINGS_FIELDS_SCRIPT = `(() => {
         appearanceTheme === 1 &&
         appearanceAccent === 1 &&
         appearanceGlass === 1 &&
+        appearanceLiquidGlass === 1 &&
         appearanceAwarenessGlow === 1 &&
         (edgeBarToggle === 0 ? edgeBarDetail === 0 : edgeBarDetail > 0) &&
         projectsFields === 0 &&
@@ -14088,7 +14090,7 @@ export const SETTINGS_ZOOM_CHECK = `(async () => {
  * 对话窗模型选择器探针 · 前半：造本机 + Center 两个来源，依次切 Center / 用户模型。
  * 全局默认为本机时初始来源必须是 local（官方开启不再抢占，2026-10-24）。
  *
- * 双下拉后 [data-field="chat.modelSource"] 管来源，[data-field="chat.model"] 管具体模型。
+ * 模型菜单内切换来源和具体模型。
  * 探针用 reserved id `capture-source` 和 `center-llm`，原值记到 window.__auroraModelProbe，
  * check 阶段完整还原；不依赖会话已经有覆盖。
  */
@@ -14177,8 +14179,8 @@ export const CHAT_MODEL_PICKER_ACT = `(async () => {
       )
     // 2026-10-18：模型来源 / 模型从原生 select 改成自绘浮层。这里走真实交互：
     // 点触发器 → 等 chat.model-menu → 点来源 / 模型项；aria-expanded 是"组件自认为开着"的权威信号。
-    const openMenu = async (which) => {
-      const trigger = triggerOf(which === 'source' ? 'chat.modelSource' : 'chat.model')
+    const openMenu = async () => {
+      const trigger = triggerOf('chat.model')
       if (trigger === null) return false
       if (trigger.getAttribute('aria-expanded') !== 'true') {
         trigger.click()
@@ -14187,7 +14189,7 @@ export const CHAT_MODEL_PICKER_ACT = `(async () => {
       return menuOf() !== null
     }
     const chooseSource = async (id) => {
-      if (!(await openMenu('source'))) return false
+      if (!(await openMenu())) return false
       const node = document.querySelector('[data-field="chat.model-source-' + id + '"]')
       if (node === null) return false
       node.click()
@@ -14195,7 +14197,7 @@ export const CHAT_MODEL_PICKER_ACT = `(async () => {
       return true
     }
     const chooseModel = async (providerId, model) => {
-      if (!(await openMenu('model'))) return false
+      if (!(await openMenu())) return false
       const key = JSON.stringify([providerId, model])
       let node = null
       for (let attempt = 0; attempt < 20 && node === null; attempt += 1) {
@@ -14208,32 +14210,17 @@ export const CHAT_MODEL_PICKER_ACT = `(async () => {
       return true
     }
 
-    let sourceTrigger = null
     let modelTrigger = null
-    for (
-      let attempt = 0;
-      attempt < 12 && (sourceTrigger === null || modelTrigger === null);
-      attempt += 1
-    ) {
-      const sourceCandidate = triggerOf('chat.modelSource')
-      const modelCandidate = triggerOf('chat.model')
-      if (
-        sourceCandidate !== null &&
-        modelCandidate !== null &&
-        sourceCandidate.disabled !== true &&
-        modelCandidate.disabled !== true
-      ) {
-        sourceTrigger = sourceCandidate
-        modelTrigger = modelCandidate
-      } else {
-        await wait(250)
-      }
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      modelTrigger = triggerOf('chat.model')
+      if (modelTrigger !== null && !modelTrigger.disabled) break
+      await wait(250)
     }
-    if (sourceTrigger === null || modelTrigger === null) {
-      return { changed: false, reason: '模型来源 / 模型触发器始终不可用' }
+    if (modelTrigger === null || modelTrigger.disabled) {
+      return { changed: false, reason: '模型触发器始终不可用' }
     }
 
-    if (!(await openMenu('source'))) {
+    if (!(await openMenu())) {
       return { changed: false, reason: '模型菜单没有打开' }
     }
     const sourceValues = ['center', 'local'].filter(
@@ -14242,7 +14229,7 @@ export const CHAT_MODEL_PICKER_ACT = `(async () => {
     if (sourceValues.indexOf('center') === -1 || sourceValues.indexOf('local') === -1) {
       return { changed: false, reason: '双来源没有同时出现', sourceValues }
     }
-    window.__auroraModelProbe.initialSource = sourceTrigger.getAttribute('data-source-id') || ''
+    window.__auroraModelProbe.initialSource = modelTrigger.getAttribute('data-source-id') || ''
 
     if (!(await chooseSource('local'))) {
       return { changed: false, reason: '点不到本机来源' }
@@ -14303,7 +14290,7 @@ export const CHAT_MODEL_PICKER_ACT = `(async () => {
 })()`
 
 /**
- * 对话窗模型选择器探针 · 后半：断言双下拉的会话覆盖、全局不变和来源还原。
+ * 对话窗模型选择器探针 · 后半：断言模型菜单的会话覆盖、全局不变和来源还原。
  */
 export const CHAT_MODEL_PICKER_CHECK = `(async () => {
   try {
@@ -14315,7 +14302,6 @@ export const CHAT_MODEL_PICKER_CHECK = `(async () => {
     const globalModel = globalProvider === undefined ? null : globalProvider.model
 
     const field = document.querySelector('[data-field="chat.model"]')
-    const sourceField = document.querySelector('[data-field="chat.modelSource"]')
     const domKey = field === null ? '' : field.getAttribute('data-model-key') || ''
     let domValue = null
     try {
@@ -14323,7 +14309,7 @@ export const CHAT_MODEL_PICKER_CHECK = `(async () => {
     } catch {
       domValue = null
     }
-    const sourceValue = sourceField === null ? null : sourceField.getAttribute('data-source-id')
+    const sourceValue = field === null ? null : field.getAttribute('data-source-id')
     const probeForOptions = window.__auroraModelProbe
     const optionCount =
       probeForOptions === undefined || probeForOptions === null
@@ -17429,7 +17415,20 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
     {
       name: 'chat',
       file: 'chat-model-picker.png',
-      act: CHAT_MODEL_PICKER_ACT,
+      mainAct: async (win) => {
+        const prior = await win.webContents.executeJavaScript(
+          'window.aurora.center.modelServices()',
+        )
+        try {
+          win.webContents.send(IPC.center.modelServicesChanged, {
+            services: { llm: { models: ['center-a', 'center-b'] } },
+          })
+          const action = await win.webContents.executeJavaScript(CHAT_MODEL_PICKER_ACT, true)
+          return { pass: action.changed === true, action }
+        } finally {
+          win.webContents.send(IPC.center.modelServicesChanged, prior.ok ? prior.value : null)
+        }
+      },
       check: CHAT_MODEL_PICKER_CHECK,
     },
     // 输入区（2026-09 输入框重做）：斜杠命令浮层 + 权限钮 + 上下文条，以及权限下拉的两段式关闭。
@@ -17447,7 +17446,7 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
       check: CHAT_PERMISSION_CHECK,
     },
     // 工具行几何护栏（2026-10-11）：把左栏拖到夹取上限 → 主区压到下限 420px 的现场，
-    // 量五枚控件的矩形。必须排在 chat-collapse 之前（窗口一被 hide，DOM 操作就没了）。
+    // 量四枚控件的矩形。必须排在 chat-collapse 之前（窗口一被 hide，DOM 操作就没了）。
     {
       name: 'chat',
       file: 'chat-composer-narrow.png',
@@ -17552,6 +17551,40 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
     // 必须排在 `chat-subagent-page` / `chat-automation` 之前（它们会把主区切到别的 view，
     // `.thread` 整个不渲染），也必须排在 `chat-collapse` / `chat-drag` 之前（窗口一 hide 就没了）。
     { name: 'chat', file: 'chat.png', check: CHAT_AUTO_SCROLL_SCRIPT },
+    {
+      name: 'chat',
+      file: 'chat-liquid-glass.png',
+      check: `(async () => {
+        const initial = await window.aurora.settings.get()
+        if (!initial.ok) return { pass: false }
+        const { glass, liquidGlass } = initial.value.appearance
+        const states = []
+        const allowed = matchMedia('(prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none)').matches
+        let restored
+        try {
+          for (const patch of [{glass: false}, {liquidGlass: false}, {glass: true}, {liquidGlass: true}]) {
+            const result = await window.aurora.settings.update({ appearance: patch })
+            if (!result.ok) return { pass: false, reason: result.message }
+            await new Promise(resolve => setTimeout(resolve, 250))
+            const lens = document.querySelector('.composer-box .lens')
+            const thread = document.querySelector('.thread').getBoundingClientRect()
+            const card = document.querySelector('.composer-box').getBoundingClientRect()
+            const current = await window.aurora.settings.get()
+            if (!current.ok) return { pass: false }
+            const appearance = current.value.appearance
+            states.push([appearance.glass, appearance.liquidGlass,
+              (lens?.getBoundingClientRect().height ?? 0) > 0, thread.bottom >= card.bottom])
+          }
+        } finally {
+          restored = await window.aurora.settings.update({ appearance: { glass, liquidGlass } })
+        }
+        const expected = [[false, true], [false, false], [true, false], [true, true]]
+        const pass = restored.ok && states.every(([windowGlass, liquid, visible, overlaps], i) =>
+          windowGlass === expected[i][0] && liquid === expected[i][1] &&
+          visible === (allowed && liquid) && overlaps === visible)
+        return { pass, states }
+      })()`,
+    },
     { name: 'chat', file: 'chat-follow-burst.png', check: CHAT_FOLLOW_BURST_SCRIPT },
     { name: 'chat', file: 'chat-follow-wheel-up.png', check: CHAT_FOLLOW_WHEEL_UP_SCRIPT },
     {

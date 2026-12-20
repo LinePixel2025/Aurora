@@ -10,6 +10,18 @@ import { createDefaultSettings } from './defaults.js'
 import { createMemoryLogger } from '../utils/logger.js'
 
 describe('配置迁移链', () => {
+  it('v50 → v51：液态玻璃独立于窗口毛玻璃，保留显式关闭', () => {
+    for (const glass of [false, true]) {
+      const appearance = { ...createDefaultSettings().appearance, glass, liquidGlass: undefined }
+      expect(migrate({ version: 50, appearance }).data['appearance']).toEqual({
+        ...appearance,
+        liquidGlass: true,
+      })
+      const off = { ...appearance, liquidGlass: false }
+      expect(migrate({ version: 50, appearance: off }).data['appearance']).toEqual(off)
+    }
+  })
+
   it('当前版本配置原样通过，不执行迁移', () => {
     const outcome = migrate({ version: CONFIG_VERSION, general: {} })
     expect(outcome.fromVersion).toBe(CONFIG_VERSION)
@@ -1141,6 +1153,7 @@ describe('配置迁移链', () => {
         'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
         'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
         'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
+        'v50 → v51：新增独立的液态玻璃开关',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const agent = outcome.data['agent'] as Record<string, unknown>
@@ -1203,6 +1216,7 @@ describe('配置迁移链', () => {
         'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
         'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
         'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
+        'v50 → v51：新增独立的液态玻璃开关',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       expect(outcome.data['center']).toEqual({
@@ -1645,6 +1659,7 @@ describe('配置迁移链', () => {
         'v47 → v48：v47 → v48：Center 单文件上限默认 64 → 1024（对齐中转 500 MB / 1 GB）',
         'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
         'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
+        'v50 → v51：新增独立的液态玻璃开关',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const provider = outcome.data['stt'] as Record<string, unknown> as Record<string, unknown>
@@ -1957,6 +1972,7 @@ describe('配置迁移链', () => {
         theme: 'system',
         accent: 'violet',
         glass: true,
+        liquidGlass: true,
         awarenessGlow: true,
       })
       // 三条默认值都是「保持 v32 / v33 之前的行为」：主题跟随系统、毛玻璃开着、流光开着
@@ -1975,6 +1991,7 @@ describe('配置迁移链', () => {
         theme: 'dark',
         accent: 'teal',
         glass: false,
+        liquidGlass: true,
         awarenessGlow: true,
       })
 
@@ -1989,6 +2006,7 @@ describe('配置迁移链', () => {
         theme: 'system',
         accent: 'aurora',
         glass: true,
+        liquidGlass: true,
         awarenessGlow: true,
       })
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
@@ -2010,6 +2028,7 @@ describe('配置迁移链', () => {
         theme: 'dark',
         accent: 'teal',
         glass: false,
+        liquidGlass: true,
         awarenessGlow: true,
       })
       // 默认值 = 「保持 v33 之前的行为」：流光一直开着
@@ -2037,6 +2056,7 @@ describe('配置迁移链', () => {
         theme: 'system',
         accent: 'aurora',
         glass: true,
+        liquidGlass: true,
         awarenessGlow: true,
       })
       expect(outcome.data['version']).toBe(CONFIG_VERSION)

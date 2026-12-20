@@ -53,6 +53,7 @@ import ThinkingLevelSelect from '../shared/components/ThinkingLevelSelect.vue'
 import WindowCaption from '../shared/components/WindowCaption.vue'
 import ZoomBadge from '../shared/components/ZoomBadge.vue'
 import ComposerAttachments from './components/ComposerAttachments.vue'
+import ComposerGlass from './components/ComposerGlass.vue'
 import ComposerContextBar from './components/ComposerContextBar.vue'
 import ComposerPermissionSelect from './components/ComposerPermissionSelect.vue'
 import ComputerUseStatusBar from './components/ComputerUseStatusBar.vue'
@@ -1252,7 +1253,7 @@ function onCancelJob(id: string): void {
 /**
  * 这一组控件有两个数据面（docs/06 §3，本轮起）：
  *
- * 1. **会话级模型**（「模型来源 + 模型」双下拉）：写的是**本会话**
+ * 1. **会话级模型**（模型菜单）：写的是**本会话**
  *    `meta.llm = { providerId, model }`（`chat:setSessionModel`）。会话数据不是配置，
  *    不进 `config.json`；旧会话没有覆盖时只展示全局推导值，首次主动选择才固化；
  * 2. **全局默认**（「思考等级」下拉，以及设置页「AI 模型」卡）：写配置
@@ -1272,7 +1273,7 @@ const sessionModelOverride = computed(() => {
   return summary?.llm
 })
 
-/** 模型来源 / 模型双下拉的唯一状态。没有会话覆盖时只展示全局推导值，不写盘。 */
+/** 模型菜单的唯一状态。没有会话覆盖时只展示全局推导值，不写盘。 */
 const modelPicker = computed(() => {
   const settings = settingsStore.settings
   if (!settings) return null
@@ -2340,6 +2341,17 @@ watch(sessionId, () => {
 
 /** 输入卡根节点：斜杠浮层「点击外部关闭」的判定边界（另两个浮层各自管自己的） */
 const composerBoxEl = ref<HTMLElement | null>(null)
+const liquidGlass = computed(() => settingsStore.settings?.appearance.liquidGlass ?? true)
+const composerFooter = ref<HTMLElement | null>(null)
+const composerHeight = ref(0)
+watch(composerFooter, (footer, _, cleanup) => {
+  if (!footer) return
+  const observer = new ResizeObserver(() => {
+    composerHeight.value = footer.offsetHeight
+  })
+  observer.observe(footer, { box: 'border-box' })
+  cleanup(() => observer.disconnect())
+})
 
 /**
  * 点击输入卡外部收起斜杠浮层。
@@ -2602,7 +2614,7 @@ async function markGuideDone(): Promise<void> {
     </aside>
 
     <!-- ── 主区 ── -->
-    <main class="main anim-pane">
+    <main class="main anim-pane" :class="{ 'liquid-glass': liquidGlass }">
       <!--
         顶部居中通知（v0.8.1，docs/07 §2.3）：项目创建 / 计划模式进出 / 计划批准 /
         标签上限 / Computer Use 授权等短回执共用这一条。位置在主区标题栏下方、`<main>`
@@ -2741,6 +2753,7 @@ async function markGuideDone(): Promise<void> {
       <div
         v-if="view === 'chat'"
         class="thread"
+        :style="{ '--composer-height': composerHeight + 'px' }"
         :class="{ dragging, streaming }"
         @dragenter.prevent="dragging = true"
         @dragover.prevent
@@ -2795,7 +2808,7 @@ async function markGuideDone(): Promise<void> {
         />
       </div>
 
-      <footer v-if="view === 'chat'" class="composer">
+      <footer v-if="view === 'chat'" ref="composerFooter" class="composer">
         <div class="composer-inner">
           <!-- Computer Use 实时状态条（v39）：动作 / 步数 / 时长 / 停止 -->
           <ComputerUseStatusBar
@@ -2804,6 +2817,7 @@ async function markGuideDone(): Promise<void> {
             @stop="stopComputerUse"
           />
           <div ref="composerBoxEl" class="composer-box glass-surface-strong" :class="{ streaming }">
+            <ComposerGlass v-if="liquidGlass" v-show="!streaming" />
             <!--
               附件条（2026-10-18，docs/07 §2.3）：在**输入卡内部**、textarea 上方。
               此前挂在整张卡片外面 —— 拖进一张图会把消息列顶下一行，缩略图看起来不属于输入框。
@@ -3701,6 +3715,7 @@ body.col-resizing .nav {
 
 /* ── 输入区 ── */
 .composer {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
@@ -3746,6 +3761,55 @@ body.col-resizing .nav {
 .composer-box:focus-within {
   border-color: color-mix(in srgb, var(--text-primary) 38%, transparent);
   box-shadow: 0 2px 12px rgb(0 0 0 / 8%);
+}
+
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  .liquid-glass .thread {
+    animation-name: soften-start, none;
+  }
+  /*
+   * 消息列伸进输入卡下方只服务「内容从透镜背后滑过」这一件事，而流式期间透镜是隐藏的
+   * （见 ComposerGlass 的 v-show），此时让滚动区与输入卡重叠只会白白放大每帧重绘面积。
+   * 滚到底时两种布局下最后一条消息的位置相同，切换不会让内容跳动。
+   */
+  .liquid-glass .thread:not(.streaming) {
+    margin-bottom: calc(-1 * var(--composer-height));
+    padding-bottom: calc(var(--space-3) + var(--composer-height));
+    scroll-padding-bottom: var(--composer-height);
+  }
+  /* The floating lens replaces the bottom overlay from scroll-edges.css. */
+  .liquid-glass .thread.streaming {
+    animation: none;
+    mask-image: none;
+  }
+  .liquid-glass .thread.streaming::before,
+  .liquid-glass .thread::after {
+    content: none;
+  }
+  .liquid-glass .thread > * {
+    flex-shrink: 0;
+  }
+  .liquid-glass .composer {
+    pointer-events: none;
+  }
+  .liquid-glass .composer > * {
+    pointer-events: auto;
+  }
+  .liquid-glass .composer-box {
+    isolation: isolate;
+    background: transparent;
+    backdrop-filter: none;
+    border-color: rgb(255 255 255 / 32%);
+    box-shadow:
+      0 5px 20px rgb(0 0 0 / 9%),
+      0 1px 3px rgb(0 0 0 / 6%);
+  }
+  .liquid-glass .composer-box.streaming {
+    background: var(--bg-overlay);
+  }
+  .liquid-glass .composer-box:focus-within {
+    border-color: color-mix(in srgb, var(--text-primary) 32%, transparent);
+  }
 }
 
 /**
