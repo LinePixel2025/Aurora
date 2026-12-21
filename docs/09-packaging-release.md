@@ -403,17 +403,22 @@ Center 0.9.4 及更早：`POST /api/admin/releases/upload` 把**整个请求体�
   产物用 `rename`（同分区 O(1)，跨设备退回 `copyFile`）搬进 `files/<版本>/`，不再整块读进内存。
 - CLI 新增 `--staged`：产物已在服务器暂存区时只发一个极小的 `publish` 请求（见下）。
 
-处置口径：
+### Center 0.9.7 起的桌面发布流程
 
-1. 上传前先确认服务存活（`GET /api/updates/current` 返回 200），并 SSH 看一眼 `free -m` / `df -h`；
-   可用内存不足安装包体积的 2 倍时，优先走服务器侧暂存。
-2. 先传 `latest.yml` 与 blockmap 探路，确认 200 再传安装包；上传中每分钟探测一次
-   `/api/updates/current`，一旦无响应立即中止客户端并准备重启服务器。
-3. 不要用默认 `fetch` 传安装包（300 秒响应头超时会把「慢链路」变成「客户端中断 + 服务端悬挂」）。
-   `scripts/release.mjs --publish-center` 与带 `--dir` 的 `aurora-center releases publish`
-   目前都还是默认 `fetch` —— 慢链路请走 `--staged`。
-4. 内存吃紧的机器走下面的**服务器侧暂存**，完全绕开大请求体。
-5. 失败后必须重传三个资产并重新 `publish`；只发 GitHub 不算发布完成（§2 硬规则）。
+1. 先按 packages/center/deploy/README.md §0 升级 Center。确认容器内存上限 256 MiB、
+   内存与交换空间合计 384 MiB，检查宿主机 free -m 和 df -h。每次只跑一批发布。
+2. 本地 release.mjs 与 Actions 共用构建后的 Center CLI。登录后，CLI 用 GET /api/admin/releases
+   确认 streamingUpload 为 true。缺少能力声明时停止，不向未知版本发送安装包。
+3. 依次上传 latest.yml、blockmap、安装包。按 64 KiB 分块读取并遵循背压，每个请求核对文件名和
+   字节数。连接连续 2 分钟无进展或单文件超过 2 小时则中止，不自动重试。反向代理也须允许大文件，
+   OpenResty 可在上传路由设置 proxy_request_buffering off，避免代理先攒完整请求。
+4. 全部成功才请求 publish，并校验返回版本。服务端同一时间只处理一个上传或发布请求，
+   重叠操作返回 409。该限制不锁定整批文件，禁止交叉发布。latest.yml 上限 1 MiB。
+5. 失败后先查 GET /api/updates/current 和容器状态，确认未成功再重传同一批三件套。
+   GitHub 已成功时只补 Center，使用下方 CLI 命令，将 --staged 换为 --dir apps/desktop/release。
+   两端版本一致才算完成。使用 `--skip-package` 补发 Center 时，脚本仍会重新编译 CLI，避免误用旧上传逻辑。
+6. Center 0.9.5 / 0.9.6 未声明能力，或链路不适合 HTTP 上传时，用下方服务器侧暂存。
+   更早的服务端发布校验也会整包读入，必须先升级。
 
 服务器侧暂存（v0.9.6 实际采用；Center 容器把宿主机 `./data` 挂成 `/data`）：
 
@@ -433,9 +438,6 @@ aurora-center releases publish --server <Center 地址> --user admin --staged \
 
 `publish` 会读暂存区校验 `latest.yml` 的 version / url / size / sha512 与安装包、blockmap 是否对齐，
 校验不过不会替换当前 latest；成功后产物落到 `releases/files/<版本>/`、暂存区被清空。
-
-> 仍未做：客户端侧的流式 body + 放宽响应头超时（`release.mjs --publish-center` 与带 `--dir` 的 CLI）。
-> 服务端不再吃内存后，这条只剩「慢链路会被 300 秒掐断」，用 `--staged` 可绕开。
 
 ## 11. 插件入口与依赖（v36）
 

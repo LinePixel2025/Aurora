@@ -1,3 +1,5 @@
+import { runCli } from './cli.js'
+import { ReleaseStore } from './releases.js'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
@@ -1683,6 +1685,92 @@ describe('Aurora Center · 公开更新目录', () => {
       body: JSON.stringify({ releaseNotes: 123 }),
     })
     expect(invalid.status).toBe(400)
+  })
+  it('上传期间拒绝重叠发布，失败后释放锁', async () => {
+    let started!: () => void
+    let finish!: () => void
+    const entered = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const stage = vi
+      .spyOn(ReleaseStore.prototype, 'stageStream')
+      .mockImplementationOnce(async () => {
+        started()
+        await pending
+        throw new Error('interrupted')
+      })
+    const post = (action: string) =>
+      fetch(base + '/api/admin/releases/' + action, { method: 'POST', headers: authed(adminToken) })
+    const first = post('upload?name=latest.yml')
+    try {
+      await entered
+      expect((await post('publish')).status).toBe(409)
+      expect((await post('upload?name=latest.yml')).status).toBe(409)
+    } finally {
+      finish()
+      stage.mockRestore()
+    }
+    expect((await first).status).toBe(400)
+    expect((await post('upload?name=invalid')).status).toBe(400)
+  })
+  it('CLI 拒绝未声明能力的服务，支持串行流式发布', async () => {
+    const dir = join(dataDir, 'local-release')
+    await mkdir(dir)
+    const name = 'Aurora-Setup-9.9.10.exe'
+    const installer = Buffer.alloc(1024 * 1024 + 7, 42)
+    const sha = createHash('sha512').update(installer).digest('base64')
+    await writeFile(join(dir, name), installer)
+    await writeFile(join(dir, name + '.blockmap'), 'map')
+    await writeFile(
+      join(dir, 'latest.yml'),
+      [
+        'version: 9.9.10',
+        'files:',
+        '  - url: ' + name,
+        '    sha512: ' + sha,
+        '    size: ' + installer.length,
+      ].join('\n'),
+    )
+    const lines: string[] = []
+    const run = () =>
+      runCli({
+        argv: [
+          'releases',
+          'publish',
+          '--server',
+          base,
+          '--user',
+          ADMIN.username,
+          '--password',
+          ADMIN.password,
+          '--dir',
+          dir,
+        ],
+        stdout: (line) => lines.push(line),
+        stderr: (line) => lines.push(line),
+      })
+    const spy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ token: 'fake' }))
+      .mockResolvedValueOnce(Response.json({ current: null }))
+    try {
+      expect(await run()).toBe(1)
+      expect(lines[0]).toContain('未确认流式')
+      expect(spy).toHaveBeenCalledTimes(2)
+    } finally {
+      spy.mockRestore()
+    }
+    lines.length = 0
+    expect(await run()).toBe(0)
+    expect(lines).toEqual([
+      '已上传 latest.yml',
+      '已上传 ' + name + '.blockmap',
+      '已上传 ' + name,
+      '已发布 v9.9.10',
+    ])
   })
 })
 

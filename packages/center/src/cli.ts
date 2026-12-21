@@ -23,6 +23,8 @@ import { createInterface } from 'node:readline/promises'
 import { zipSync } from 'fflate'
 import { CENTER_RELEASE_NOTES_MAX, CENTER_SERVER_URL, normalizeCenterBaseUrl } from '@aurora/shared'
 import type { Logger } from '@aurora/shared'
+import { uploadReleaseFile } from './release-upload.js'
+import { MAX_MANIFEST_BYTES } from './releases.js'
 import { AuthStore } from './auth.js'
 import { ClientRegistry } from './clients.js'
 import { createCenterServer, inspectServerLock, serverLockPath } from './server.js'
@@ -154,15 +156,26 @@ async function runReleases(
       return 2
     }
   }
+  let expectedVersion: string | undefined
   let names: string[] = []
   if (!staged && dir !== undefined) {
+    if (
+      (await fs.stat(join(dir, 'latest.yml')).then(
+        (stat) => stat.size,
+        () => 0,
+      )) > MAX_MANIFEST_BYTES
+    ) {
+      err('latest.yml 超过 1 MiB')
+      return 2
+    }
     const latest = await fs.readFile(join(dir, 'latest.yml'), 'utf8').catch(() => '')
     const version = /^version:\s*(\S+)\s*$/m.exec(latest)?.[1] ?? ''
     if (!/^\d+\.\d+\.\d+$/.test(version)) {
       err('发布目录缺少合法的 latest.yml（version 字段无效）')
       return 2
     }
-    names = ['latest.yml', `Aurora-Setup-${version}.exe`, `Aurora-Setup-${version}.exe.blockmap`]
+    expectedVersion = version
+    names = ['latest.yml', `Aurora-Setup-${version}.exe.blockmap`, `Aurora-Setup-${version}.exe`]
     for (const name of names) {
       try {
         await fs.access(join(dir, name))
@@ -184,15 +197,22 @@ async function runReleases(
   }
   const auth = { Authorization: `Bearer ${loginBody.token}` }
   if (!staged && dir !== undefined) {
-    for (const name of names) {
-      const body = await fs.readFile(join(dir, name))
-      const response = await fetch(
-        `${server}/api/admin/releases/upload?name=${encodeURIComponent(name)}`,
-        { method: 'POST', headers: { ...auth, 'Content-Type': 'application/octet-stream' }, body },
+    const probe = await fetch(server + '/api/admin/releases', {
+      headers: auth,
+      signal: AbortSignal.timeout(15000),
+    })
+    const capabilities = (await probe.json().catch(() => ({}))) as { streamingUpload?: boolean }
+    if (!probe.ok || capabilities.streamingUpload !== true) {
+      err(
+        '未确认流式上传能力，请检查管理员权限并升级 Center 至 0.9.7+。0.9.5 / 0.9.6 可通过 SCP 暂存后使用 --staged',
       )
-      if (!response.ok) {
-        const detail = (await response.json().catch(() => ({}))) as { error?: string }
-        err(`上传 ${name} 失败：${detail.error ?? `HTTP ${response.status}`}`)
+      return 1
+    }
+    for (const name of names) {
+      try {
+        await uploadReleaseFile(server, loginBody.token, dir, name)
+      } catch (error) {
+        err('上传 ' + name + ' 失败：' + (error instanceof Error ? error.message : String(error)))
         return 1
       }
       out(`已上传 ${name}`)
@@ -207,8 +227,14 @@ async function runReleases(
     current?: { version?: string }
     error?: string
   }
-  if (!publish.ok) {
-    err(`发布失败：${publishBody.error ?? `HTTP ${publish.status}`}`)
+  if (
+    !publish.ok ||
+    !publishBody.current?.version ||
+    (expectedVersion && publishBody.current.version !== expectedVersion)
+  ) {
+    err(
+      `发布失败：${publishBody.error ?? (publish.ok ? '返回版本与本地不一致' : `HTTP ${publish.status}`)}`,
+    )
     return 1
   }
   out(`已发布 v${publishBody.current?.version ?? ''}`)

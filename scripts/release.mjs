@@ -189,6 +189,10 @@ if (!skipPackage) {
   })
 }
 
+if (skipPackage && shouldPublishCenter) {
+  run('pnpm', ['--filter', '@aurora/center', 'exec', 'tsc', '-p', 'tsconfig.json'])
+}
+
 // ── 3. 校验产物（离线可跑） ──
 run('node', [
   'scripts/verify-update.mjs',
@@ -309,50 +313,23 @@ if (shouldPublishCenter) {
     console.error('--publish-center 需要 --center-url 与 AURORA_CENTER_PASSWORD')
     process.exit(2)
   }
-  const login = await fetch(`${centerUrl}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: centerUser, password: centerPassword }),
-  })
-  const loginBody = await login.json().catch(() => ({}))
-  if (!login.ok || typeof loginBody.token !== 'string') {
-    console.error(`Center 登录失败：${loginBody.error ?? `HTTP ${login.status}`}`)
-    process.exit(2)
-  }
-  for (const artifact of artifacts) {
-    const body = await fs.readFile(join(releaseDir, artifact))
-    const response = await fetch(
-      `${centerUrl}/api/admin/releases/upload?name=${encodeURIComponent(artifact)}`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${loginBody.token}`,
-          'Content-Type': 'application/octet-stream',
-        },
-        body,
-      },
-    )
-    if (!response.ok) {
-      const detail = await response.json().catch(() => ({}))
-      console.error(`上传 ${artifact} 到 Center 失败：${detail.error ?? `HTTP ${response.status}`}`)
-      process.exit(2)
-    }
-    console.log(`已上传到 Center：${artifact}`)
-  }
-  const publish = await fetch(`${centerUrl}/api/admin/releases/publish`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${loginBody.token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ releaseNotes: notesText }),
-  })
-  const publishBody = await publish.json().catch(() => ({}))
-  if (!publish.ok) {
-    console.error(`Center 发布失败：${publishBody.error ?? `HTTP ${publish.status}`}`)
-    process.exit(2)
-  }
-  console.log(`Center 已发布 v${publishBody.current?.version ?? version}`)
+  execFileSync(
+    process.execPath,
+    [
+      'packages/center/bin/aurora-center.js',
+      'releases',
+      'publish',
+      '--server',
+      centerUrl,
+      '--user',
+      centerUser,
+      '--dir',
+      releaseDir,
+      '--notes-file',
+      notesFile,
+    ],
+    { cwd: root, stdio: 'inherit' },
+  )
 }
 
 if (!shouldPublish && !shouldPublishCenter) {

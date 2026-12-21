@@ -808,6 +808,8 @@ aurora-center version
   Center 自身的更新 = 升 `packages/center/package.json` → 按 `deploy/README.md` §1 重新打包换装，
   **不创建 git tag、不上传 GitHub Releases、不动 root / apps/desktop 的版本号、不走
   `scripts/release.mjs`** —— docs/09 的「发布 tag / 发布双投」只约束桌面安装包发布；
+  Center 0.9.7 起，管理员 GET `/api/admin/releases` 返回 `streamingUpload: true`，CLI 直传先检查该字段。
+  上传和发布共用单请求互斥保护，冲突返回 409，清单最大 1 MiB。升级顺序与暂存流程见 docs/09 §10。
   往 Center 更新源传安装包（`--publish-center` / `releases publish`）属于桌面发布链路，与此无关。
 
 ## 10. Web UI（官网入口 + 登录后工作台）

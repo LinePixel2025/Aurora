@@ -280,6 +280,7 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
     logger,
   })
   const usage = new UsageStore({ dataDir: options.dataDir, logger })
+  let releaseBusy = false
   const releases = new ReleaseStore({
     dataDir: options.dataDir,
     logger,
@@ -1722,24 +1723,27 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
       return
     }
     if (path === '/api/admin/releases' && req.method === 'GET') {
-      sendJson(res, 200, { current: releases.current() ?? null })
+      sendJson(res, 200, { streamingUpload: true, current: releases.current() ?? null })
       return
     }
-    if (path === '/api/admin/releases/upload' && req.method === 'POST') {
-      const name = url.searchParams.get('name') ?? ''
-      try {
-        // 流式落盘：安装包（数百 MB）不再整块读进内存（docs/09 §10）。
-        const size = await releases.stageStream(name, req)
-        sendJson(res, 200, { ok: true, name, size })
-      } catch (error) {
-        sendJson(res, 400, {
-          error: error instanceof Error ? error.message : 'E_UPLOAD_FAILED',
-        })
+    if (
+      req.method === 'POST' &&
+      (path === '/api/admin/releases/upload' || path === '/api/admin/releases/publish')
+    ) {
+      if (releaseBusy) {
+        res.setHeader('Connection', 'close')
+        sendJson(res, 409, { error: '已有上传或发布请求正在处理' })
+        return
       }
-      return
-    }
-    if (path === '/api/admin/releases/publish' && req.method === 'POST') {
+      releaseBusy = true
       try {
+        if (path === '/api/admin/releases/upload') {
+          const name = url.searchParams.get('name') ?? ''
+          // 流式落盘：安装包（数百 MB）不再整块读进内存（docs/09 §10）。
+          const size = await releases.stageStream(name, req)
+          sendJson(res, 200, { ok: true, name, size })
+          return
+        }
         const body = await readJsonBody(req)
         const rawNotes = body['releaseNotes']
         if (rawNotes !== undefined && typeof rawNotes !== 'string') {
@@ -1753,6 +1757,8 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
         sendJson(res, 400, {
           error: error instanceof Error ? error.message : 'E_RELEASE_INVALID',
         })
+      } finally {
+        releaseBusy = false
       }
       return
     }

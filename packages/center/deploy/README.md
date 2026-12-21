@@ -12,7 +12,7 @@
 > 就是网页包旧了。
 >
 > `docker-compose.yml` 的 `image:` tag 跟 **Center 自己的版本号**（`packages/center/package.json`，
-> 当前 `0.9.4`，**不必与桌面端版本号相同**）走：更新 Center 先升那个版本号、同步换 tag，
+> 当前 `0.9.7`，**不必与桌面端版本号相同**）走：更新 Center 先升那个版本号、同步换 tag，
 > 别在同一 tag 上反复覆盖，否则排障时说不清线上跑的是哪一版。
 
 ## 0. Center 自身的更新口径（版本线独立）
@@ -156,9 +156,13 @@ curl -fsS -r 0-15 -o /dev/null -w '%{http_code}\n' \
 第二个命令应返回 `206`。只上传 GitHub、Center 尚未更新时，客户端无法通过 Center 触发更新，
 本次发布不视为完成。
 
+**部署后核对资源限制**：Compose 中 `mem_limit: 256m`、`memswap_limit: 384m`，后者包含内存，最多额外使用 128 MiB Swap（宿主机需启用）。
+用 `docker inspect -f "{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.State.OOMKilled}}" aurora-center` 核对，预期 `268435456 402653184 false`。
+发布时用 `docker stats aurora-center` 观察占用。发生 OOM 时先停止重试并排查日志和可用内存。
+
 **大文件上传的内存约束（Center 0.9.5 起已修）**：0.9.4 及更早的 `releases/upload` 会把整个请求体
 读进内存，v0.9.6 实测在 1.6 GB 内存的机器上传 220 MB 安装包时 node 进程被 OOM killer 杀掉、
 整机无响应且不自愈。0.9.5 起上传改流式落盘、`publish` 改流式哈希 + rename，不再整块进内存；
-慢链路或内存吃紧时仍可走 docs/09 §10「大文件上传的传输层约束」的**服务器侧暂存**：
+0.9.7 起 CLI 直传要求服务端声明流式能力，先升级服务器再使用新版发布脚本。0.9.5 / 0.9.6 或慢链路可走 docs/09 §10「大文件上传的传输层约束」的**服务器侧暂存**：
 `scp` 三个产物到 `data/releases/.staging/` → `chown 1000:1000` →
 `aurora-center releases publish --server <url> --user admin --staged [--notes-file <说明.md>]`。
