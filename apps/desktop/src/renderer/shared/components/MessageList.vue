@@ -79,6 +79,7 @@ import { ArrowDown, ChevronRight, LoaderCircle, Square, Volume2 } from '@aurora/
 import AgentTrace from './AgentTrace.vue'
 import AgentToolRow from './AgentToolRow.vue'
 import ChangedFilesCard from './ChangedFilesCard.vue'
+import LiquidGlassLens from './LiquidGlassLens.vue'
 import PlanCard from './PlanCard.vue'
 import DisplayImageGallery from './DisplayImageGallery.vue'
 
@@ -1411,11 +1412,18 @@ async function onContentClick(event: MouseEvent): Promise<void> {
       否则被换掉的消息会以「只改透明度、不脱离文档流」的方式占位 250ms，与新消息同时存在。
     -->
     <TransitionGroup name="rise" :css="!swapping">
-      <template v-for="message in messages" :key="message.id">
+      <template v-for="(message, index) in messages" :key="message.id">
         <article
           v-if="!isGroupedWorkMessage(message)"
           class="message"
-          :class="[`r-${message.role}`, { error: message.error, pending: message.pending }]"
+          :class="[
+            `r-${message.role}`,
+            {
+              error: message.error,
+              pending: message.pending,
+              'stream-tail': streaming && index === messages.length - 1,
+            },
+          ]"
         >
           <span class="avatar" aria-hidden="true">
             {{ message.role === 'user' ? '我' : message.role === 'assistant' ? 'A' : 'S' }}
@@ -1633,6 +1641,7 @@ async function onContentClick(event: MouseEvent): Promise<void> {
       既不遮挡最后一条消息，也不改变"自动到底"的默认体验。
     -->
     <button v-if="!following" type="button" class="jump-latest anim-pop" @click="jumpToLatest">
+      <LiquidGlassLens v-if="!streaming" />
       <ArrowDown :size="13" :stroke-width="2" aria-hidden="true" />
       回到最新
     </button>

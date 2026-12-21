@@ -23,6 +23,7 @@
  * `title` 悬浮提示在窄宽下承担标签的职责。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import ComposerFlyout from './ComposerFlyout.vue'
 import {
   Check,
   ChevronDown,
@@ -173,10 +174,10 @@ onBeforeUnmount(() => {
     </button>
 
     <Transition name="pop">
-      <div
+      <ComposerFlyout
         v-if="open"
-        class="model-menu glass-panel composer-flyout"
-        :style="{ left: `${menuLeft}px` }"
+        class="model-menu"
+        :left="menuLeft"
         role="menu"
         data-field="chat.model-menu"
       >
@@ -232,7 +233,7 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           />
         </button>
-      </div>
+      </ComposerFlyout>
     </Transition>
   </div>
 </template>
@@ -333,12 +334,6 @@ onBeforeUnmount(() => {
 }
 
 /* ── 菜单（`.composer-flyout` 提供定位 / 宽度 / 层级 / 材质，这里只管内容排布） ── */
-.model-menu {
-  padding: var(--space-1);
-  /* 祖先 `.composer-bar` 的 nowrap 会继承进来：菜单正文必须复位成可换行 */
-  white-space: normal;
-}
-
 .menu-caption {
   margin: 4px var(--space-2) 2px;
   letter-spacing: 0.02em;

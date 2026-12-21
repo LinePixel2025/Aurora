@@ -14,6 +14,7 @@
 import { computed, ref, watch } from 'vue'
 import type { SlashItem } from '../slashCommands.js'
 import { Blocks, ChevronRight, Command, Puzzle } from '@aurora/shared/browser'
+import ComposerFlyout from '../../shared/components/ComposerFlyout.vue'
 
 const props = defineProps<{
   /** 已过滤 + 排序的候选（空数组时整块不渲染） */
@@ -55,12 +56,7 @@ function indexOf(item: SlashItem): number {
 </script>
 
 <template>
-  <div
-    v-if="items.length > 0"
-    class="slash glass-panel composer-flyout"
-    role="listbox"
-    data-field="chat.slash-menu"
-  >
+  <ComposerFlyout v-if="items.length > 0" class="slash" role="listbox" data-field="chat.slash-menu">
     <div ref="listEl" class="slash-list">
       <template v-if="commands.length > 0">
         <p class="slash-group tiny muted">命令</p>
@@ -137,42 +133,19 @@ function indexOf(item: SlashItem): number {
         </button>
       </template>
     </div>
-    <p class="slash-hint tiny muted">
-      <span class="slash-hint-group"><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
-      <span class="slash-hint-sep" aria-hidden="true">·</span>
-      <span class="slash-hint-group">
-        <kbd>Enter</kbd> 确认<template v-if="commands.length > 0">（命令直接执行）</template>
-      </span>
-      <span class="slash-hint-sep" aria-hidden="true">·</span>
-      <span class="slash-hint-group"><kbd>Esc</kbd> 关闭</span>
-    </p>
-  </div>
+    <template #footer>
+      <p class="slash-hint tiny muted">
+        <span class="slash-hint-group"><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+        <span class="slash-hint-group">
+          <kbd>Enter</kbd> 确认<template v-if="commands.length > 0">（命令直接执行）</template>
+        </span>
+        <span class="slash-hint-group"><kbd>Esc</kbd> 关闭</span>
+      </p>
+    </template>
+  </ComposerFlyout>
 </template>
 
 <style scoped>
-/*
- * 浮层贴在**输入卡**（`.composer-box`，唯一的定位祖先）上方：
- * 输入框在窗口底部，向下弹没有空间。
- * 2026-10-18：定位 / 宽度 / 层级 / 材质来自共享的 `.composer-flyout`（与权限 / 模型 /
- * 思考 / 上下文详解**同一份**锚点与 `--composer-flyout-width`，docs/07 §2.3）。
- * 这里只补一层「卡片内部怎么排」：列表自己滚、键位提示钉在底部（长列表时提示不跟着滚走）。
- * `overflow: hidden` 覆盖 flyout 的纵向 auto —— 滚动交给内层列表，避免双重滚动条。
- */
-.slash {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-/* 列表是唯一的滚动区：高度上限由 `.composer-flyout` 的 max-height 决定，这里只管溢出滚动 */
-.slash-list {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-1);
-}
-
 .slash-group {
   margin: 4px var(--space-2) 2px;
   letter-spacing: 0.02em;
@@ -243,18 +216,21 @@ function indexOf(item: SlashItem): number {
  * 否则中文会在「命令直接执 / 行」这种词中间断开（视觉上像文本被裁了）。
  */
 .slash-hint {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 4px;
+  justify-content: space-between;
+  gap: 2px var(--space-1);
   margin: 0;
-  padding: 5px var(--space-3);
+  padding: 5px var(--space-2);
   border-top: 1px solid var(--border-subtle);
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
   background: var(--fill-1);
 }
 
-.slash-hint-group,
-.slash-hint-sep {
+.slash-hint-group {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -262,7 +238,7 @@ function indexOf(item: SlashItem): number {
 }
 
 .slash-hint kbd {
-  padding: 0 4px;
+  padding: 0 3px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--border-subtle);
   background: var(--fill-2);

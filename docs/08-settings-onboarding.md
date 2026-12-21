@@ -40,7 +40,7 @@
     "accent": "aurora", // 界面强调色：aurora 品牌蓝（默认）| teal | violet | rose | amber
     // v32 新增：界面毛玻璃总开关。false = 原生 Acrylic 与页面内 .glass-* 一起退为实色（见 07 §5.1）
     "glass": true,
-    // v51 新增：主聊天输入框液态玻璃，独立于窗口毛玻璃和原生 Acrylic 支持，迁移默认开启。
+    // v51 新增：桌面各窗口的液态玻璃开关（07 §5.1.1），默认开启，独立于窗口毛玻璃。
     "liquidGlass": true,
     // v33 新增：文件自感知的四周流光总开关。false = 文件分析期间屏幕四周不出流光（见 06 §26）
     "awarenessGlow": true,

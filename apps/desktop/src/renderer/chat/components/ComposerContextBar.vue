@@ -17,6 +17,7 @@
  * 数值全部来自 props，组件只做格式化与配色，不发任何请求。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import ComposerFlyout from '../../shared/components/ComposerFlyout.vue'
 import type { TokenUsage } from '@aurora/shared'
 import { formatExactCount, formatTokenCount } from '@aurora/shared/browser'
 import { Gauge, useComposerFlyoutLeft } from '@aurora/shared/browser'
@@ -136,10 +137,10 @@ const cachedText = computed(() =>
   <div ref="rootEl" class="ctx" :class="[tone, { open }]">
     <!-- 详情卡向上弹：这一条贴着窗口底部，向下弹会被裁掉 -->
     <Transition name="pop">
-      <div
+      <ComposerFlyout
         v-if="open"
-        class="ctx-card glass-panel composer-flyout"
-        :style="{ left: `${cardLeft}px` }"
+        class="ctx-card"
+        :left="cardLeft"
         data-field="chat.context-detail"
       >
         <p class="ctx-card-title tiny muted">
@@ -188,7 +189,7 @@ const cachedText = computed(() =>
               : '「输入」就是这一轮真正送进模型的上下文长度'
           }}
         </p>
-      </div>
+      </ComposerFlyout>
     </Transition>
 
     <button
@@ -273,8 +274,7 @@ const cachedText = computed(() =>
  * 背景 / 描边 / 阴影 —— 四个浮层只保留一份锚点来源，各写一份就会再次漂移。
  */
 .ctx-card {
-  white-space: normal;
-  padding: var(--space-3);
+  --popup-padding: var(--space-3);
 }
 
 .ctx-card-title {

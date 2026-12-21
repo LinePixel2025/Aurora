@@ -17566,22 +17566,29 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
             const result = await window.aurora.settings.update({ appearance: patch })
             if (!result.ok) return { pass: false, reason: result.message }
             await new Promise(resolve => setTimeout(resolve, 250))
-            const lens = document.querySelector('.composer-box .lens')
+            const lens = document.querySelector('.composer-box > .lens')
+            const action = document.querySelector('[data-action="chat.new-session"]')
+            const entry = document.querySelector('.nav-row.active, .quick-item.active')
+            const root = document.documentElement
+            const hasSheen = node => node !== null && node.getBoundingClientRect().width > 0 &&
+              getComputedStyle(node).backgroundImage.includes('linear-gradient')
             const thread = document.querySelector('.thread').getBoundingClientRect()
             const card = document.querySelector('.composer-box').getBoundingClientRect()
             const current = await window.aurora.settings.get()
             if (!current.ok) return { pass: false }
             const appearance = current.value.appearance
             states.push([appearance.glass, appearance.liquidGlass,
-              (lens?.getBoundingClientRect().height ?? 0) > 0, thread.bottom >= card.bottom])
+              (lens?.getBoundingClientRect().height ?? 0) > 0, thread.bottom >= card.bottom,
+              root.dataset.liquidGlass, hasSheen(action), entry && hasSheen(entry)])
           }
         } finally {
           restored = await window.aurora.settings.update({ appearance: { glass, liquidGlass } })
         }
         const expected = [[false, true], [false, false], [true, false], [true, true]]
-        const pass = restored.ok && states.every(([windowGlass, liquid, visible, overlaps], i) =>
+        const pass = restored.ok && states.every(([windowGlass, liquid, visible, overlaps, flag, action, row], i) =>
           windowGlass === expected[i][0] && liquid === expected[i][1] &&
-          visible === (allowed && liquid) && overlaps === visible)
+          visible === (allowed && liquid) && overlaps === visible &&
+          flag === (liquid ? 'on' : 'off') && action === visible && (row === null || row === visible))
         return { pass, states }
       })()`,
     },

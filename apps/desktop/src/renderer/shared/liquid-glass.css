@@ -1,0 +1,246 @@
+/* Theme-relative desktop material. The gradients simulate reflected light. */
+:root[data-liquid-glass='on'] {
+  --liquid-glass-background:
+    linear-gradient(155deg, rgb(255 255 255 / 13%), transparent 45%, rgb(255 255 255 / 5%)),
+    color-mix(in srgb, var(--bg-overlay) 62%, transparent);
+  --liquid-glass-border: rgb(255 255 255 / 32%);
+  --liquid-glass-shadow: 0 5px 20px rgb(0 0 0 / 9%), 0 1px 3px rgb(0 0 0 / 6%);
+  --liquid-glass-rim:
+    inset 0 1px 1px rgb(255 255 255 / 68%), inset 0 -1px 2px rgb(255 255 255 / 25%);
+  --liquid-glass-blur: 2.5px;
+  --liquid-glass-saturation: 145%;
+  --liquid-glass-fallback-blur: 10px;
+  --liquid-glass-secondary: color-mix(in srgb, var(--text-primary) 70%, var(--bg-overlay));
+  --liquid-glass-accent: color-mix(in srgb, var(--aurora-blue) 70%, var(--text-primary));
+  --liquid-glass-trigger-sheen: linear-gradient(155deg, rgb(255 255 255 / 13%), transparent 65%);
+  --liquid-glass-trigger-rim: inset 0 1px 1px rgb(255 255 255 / 34%);
+  /* Static highlights keep long lists out of the backdrop compositing path. */
+  --liquid-glass-light: rgb(255 255 255 / 20%);
+  --liquid-glass-reflection: rgb(255 255 255 / 8%);
+  --liquid-glass-shade: rgb(0 0 0 / 19%);
+  --liquid-glass-wash:
+    radial-gradient(
+      ellipse at 0 0,
+      color-mix(in srgb, var(--aurora-blue) 7%, transparent),
+      transparent 65%
+    ),
+    linear-gradient(155deg, var(--liquid-glass-reflection), transparent 48%, rgb(255 255 255 / 3%));
+  --liquid-glass-edge:
+    inset 0 1px 1px var(--liquid-glass-light), inset 0 -1px 1px var(--liquid-glass-shade);
+  --liquid-glass-control:
+    linear-gradient(165deg, var(--liquid-glass-light), transparent 52%),
+    linear-gradient(to top, var(--liquid-glass-reflection), transparent 38%);
+  --liquid-glass-bevel:
+    var(--liquid-glass-edge), inset 0 0 0 1px var(--liquid-glass-reflection),
+    0 1px 3px var(--liquid-glass-shade);
+  --liquid-glass-pressed:
+    inset 0 1px 3px var(--liquid-glass-shade), inset 0 -1px 1px var(--liquid-glass-light);
+  --liquid-glass-selection:
+    linear-gradient(
+      115deg,
+      color-mix(in srgb, var(--aurora-blue) 16%, transparent),
+      transparent 82%
+    ),
+    var(--liquid-glass-control);
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-liquid-glass='on'] {
+    --liquid-glass-light: rgb(255 255 255 / 78%);
+    --liquid-glass-reflection: rgb(255 255 255 / 35%);
+    --liquid-glass-shade: rgb(19 38 66 / 10%);
+  }
+}
+
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  :root[data-liquid-glass='on'] {
+    /* Only the floating button needs a live lens outside the composer. */
+    & .jump-latest:has(.lens) {
+      --liquid-lens-display: block;
+      isolation: isolate;
+      background: transparent;
+      border-color: var(--liquid-glass-border);
+      box-shadow: var(--liquid-glass-shadow);
+      color: var(--text-primary);
+    }
+
+    /* Retain each window's own opacity, native fallback and status color. */
+    & :is(.rail-surface, .glass-bar, .widget-head, .dialog-head, .dialog-foot) {
+      background-image: var(--liquid-glass-wash);
+    }
+    &
+      :is(
+        .glass-panel:not(.composer-popup),
+        .panel.glass,
+        .dialog-card,
+        .dial-popover,
+        .modal,
+        .toast
+      ) {
+      background-image: var(--liquid-glass-wash);
+      box-shadow: var(--liquid-glass-edge), var(--liquid-glass-shadow);
+    }
+    & :is(.widget-card, .computer-use-hud, .banner-card) {
+      box-shadow: var(--liquid-glass-edge), var(--shadow-2);
+    }
+    &
+      :is(
+        .surface-card,
+        .section-card,
+        .card,
+        .mode-card,
+        .ctx-inner .ctx-card,
+        .job-item,
+        .run-card,
+        .plan-card,
+        .tool-card,
+        .fp-infocard,
+        .plugin-item,
+        .changed-files,
+        .cu-status,
+        .r-user .bubble,
+        .message.error .bubble
+      ) {
+      background-image: var(--liquid-glass-wash);
+      box-shadow: var(--liquid-glass-edge), var(--shadow-hairline);
+    }
+
+    /* A single raised surface for each action, including icon-only buttons. */
+    &
+      :is(
+        .aurora-button:not(.v-ghost),
+        .pref-action:not([data-tone='ghost']),
+        .new-session .aurora-button,
+        .background-pill,
+        .back-btn,
+        .fp-card-btn,
+        .example-chip,
+        .filter-pill,
+        .preset-chip,
+        .attached-chip,
+        .plan-chip,
+        .subagent-chip,
+        .pref-switch,
+        .switch .track
+      ):not(:disabled) {
+      background-image: var(--liquid-glass-control);
+      box-shadow: var(--liquid-glass-bevel);
+    }
+    /* Limit the white reflection on saturated fills to keep white labels legible. */
+    &
+      :is(
+        .aurora-button.v-primary,
+        .pref-action[data-tone='primary'],
+        .pref-switch:checked,
+        .switch input:checked + .track
+      ) {
+      background-image: var(--liquid-glass-trigger-sheen);
+    }
+    &
+      :is(
+        .badge,
+        .count-badge,
+        .item-tag,
+        .mode-chip,
+        .perm-chip,
+        .chip,
+        .panel-chip,
+        .avatar,
+        .slash-hint kbd
+      ) {
+      box-shadow: var(--liquid-glass-edge);
+    }
+
+    /* Keep native arrows, range tracks, check marks and focus rings intact. */
+    &
+      :is(
+        .search-box,
+        .segments,
+        .pref-segments,
+        .fp-viewswitch,
+        input:not([type]),
+        input:is(
+          [type='text'],
+          [type='number'],
+          [type='search'],
+          [type='url'],
+          [type='password'],
+          [type='email']
+        ),
+        textarea:not(.composer-input),
+        select
+      ):not(:focus, :disabled, .search-box input) {
+      box-shadow: var(--liquid-glass-pressed);
+    }
+
+    /* Highlight the row once, even when it contains several independent actions. */
+    &
+      :is(
+        .nav-row,
+        .quick-item,
+        .sidebar .nav-item,
+        .ctx-tab,
+        .ctx-menu-item,
+        .note-row,
+        .fp-row,
+        .fp-recent-item,
+        .transfer-row,
+        .lesson,
+        .snapshot-row,
+        .plugin-item,
+        .model-row,
+        .provider-row,
+        .server-row,
+        .subagent-row,
+        .project-row,
+        .session-row,
+        .suggestion-item,
+        .insight-row,
+        .run-item,
+        .step-item,
+        .option,
+        .tab,
+        .segment,
+        [role='tab'],
+        [role='option'],
+        [role='menuitemradio'],
+        .pref-segments > button
+      ):not(:disabled, [aria-disabled='true']) {
+      &:hover {
+        background-image: var(--liquid-glass-trigger-sheen);
+        box-shadow: var(--liquid-glass-edge);
+      }
+      &:is(.active, .selected, .current, [aria-selected='true'], [aria-checked='true']):not(
+          .danger
+        ) {
+        background-image: var(--liquid-glass-selection);
+        box-shadow: var(--liquid-glass-bevel);
+      }
+    }
+    &
+      button:enabled:not(
+        .nav-row .nav-item,
+        .swatch,
+        .jump-latest,
+        .caption-btn,
+        [role='menuitemradio'],
+        [role='option'],
+        [role='tab'],
+        .quick-item,
+        .nav-item,
+        .transfer-row,
+        .fp-row,
+        .note-row,
+        .pref-segments > button,
+        .segment,
+        .tab,
+        .ctx-tab
+      ):hover {
+      background-image: var(--liquid-glass-trigger-sheen);
+      box-shadow: var(--liquid-glass-bevel);
+    }
+    & button:enabled:active:not(.swatch, .caption-btn, .nav-row .nav-item) {
+      box-shadow: var(--liquid-glass-pressed);
+    }
+  }
+}

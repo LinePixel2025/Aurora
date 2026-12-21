@@ -65,8 +65,7 @@
     .detail,
     .ledger .list,
     .trace-scroll,
-    .slash-list,
-    .composer-flyout:not(.slash)
+    .composer-popup-scroll
   ) {
     --edge-gap: 0px;
     --edge-size: 16px;
@@ -74,13 +73,16 @@
     --edge-bottom: var(--edge-top);
 
     /* Sticky offsets start inside the scroll container's padding. */
-    &:is(.composer-flyout, .slash-list, .trace-scroll) {
+    &.trace-scroll {
       --edge-top: var(--space-1);
+    }
+    &.composer-popup-scroll {
+      --edge-top: var(--popup-padding, var(--space-1));
     }
     &:is(.transfer-list, .page-body, .preview-body) {
       --edge-top: var(--space-2);
     }
-    &:is(.thread, .ctx-inner, .ctx-card) {
+    &:is(.thread, .ctx-inner) {
       --edge-top: var(--space-3);
     }
     &:is(.auto-page, .modal-body, .tool-shortcuts, .transfer-page, .detail) {

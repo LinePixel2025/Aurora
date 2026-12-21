@@ -15,6 +15,8 @@
  * - **明暗档位**：**不经过这里** —— 主进程把它写到 `nativeTheme.themeSource`，
  *   渲染层照旧只读 `prefers-color-scheme`（没有 `data-theme` 属性，别引入第二套口径）。
  */
+import './liquid-glass.css'
+
 const ACCENT_PRESETS = {
   aurora: '#0a84ff',
   teal: '#14b8a6',
@@ -25,10 +27,11 @@ const ACCENT_PRESETS = {
 
 export type AccentKey = keyof typeof ACCENT_PRESETS
 
-/** 与 `AppearanceSchema` 同形的宽松入参：只取本模块关心的两个字段，允许缺省。 */
+/** Only fields consumed by the renderer are needed here. */
 export interface AppearanceInput {
   accent?: string | undefined
   glass?: boolean | undefined
+  liquidGlass?: boolean | undefined
 }
 
 /**
@@ -54,4 +57,8 @@ export function applyAppearance(appearance: AppearanceInput | undefined): void {
   // 原生材质不可用（Win10）时同样压成 'off'：窗口没有 DWM 模糊，面板必须走实色令牌。
   const glassOff = appearance?.glass === false || !nativeGlassAvailable()
   document.documentElement.setAttribute('data-glass', glassOff ? 'off' : 'on')
+  document.documentElement.setAttribute(
+    'data-liquid-glass',
+    appearance?.liquidGlass === false ? 'off' : 'on',
+  )
 }

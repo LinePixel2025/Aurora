@@ -106,7 +106,7 @@ async function toggleEdgeBar(): Promise<void> {
       <PreferenceRow
         data-field="appearance.liquidGlass"
         label="液态玻璃（实验性）"
-        hint="让聊天输入框折射下方消息，可单独开启。"
+        hint="为输入框和浮层添加折射，为按钮、列表与卡片添加玻璃高光。"
       >
         <PreferenceSwitch
           :checked="appearance?.liquidGlass"

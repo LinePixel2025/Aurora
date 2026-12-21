@@ -45,6 +45,7 @@ import {
 import AppButton from '../shared/components/AppButton.vue'
 import AppToast from '../shared/components/AppToast.vue'
 import AskUserCard from '../shared/components/AskUserCard.vue'
+import LiquidGlassLens from '../shared/components/LiquidGlassLens.vue'
 import MessageList from '../shared/components/MessageList.vue'
 import ModelPickerSelect from '../shared/components/ModelPickerSelect.vue'
 import SensitiveToolCard from '../shared/components/SensitiveToolCard.vue'
@@ -53,7 +54,6 @@ import ThinkingLevelSelect from '../shared/components/ThinkingLevelSelect.vue'
 import WindowCaption from '../shared/components/WindowCaption.vue'
 import ZoomBadge from '../shared/components/ZoomBadge.vue'
 import ComposerAttachments from './components/ComposerAttachments.vue'
-import ComposerGlass from './components/ComposerGlass.vue'
 import ComposerContextBar from './components/ComposerContextBar.vue'
 import ComposerPermissionSelect from './components/ComposerPermissionSelect.vue'
 import ComputerUseStatusBar from './components/ComputerUseStatusBar.vue'
@@ -2817,7 +2817,7 @@ async function markGuideDone(): Promise<void> {
             @stop="stopComputerUse"
           />
           <div ref="composerBoxEl" class="composer-box glass-surface-strong" :class="{ streaming }">
-            <ComposerGlass v-if="liquidGlass" v-show="!streaming" />
+            <LiquidGlassLens v-if="liquidGlass" />
             <!--
               附件条（2026-10-18，docs/07 §2.3）：在**输入卡内部**、textarea 上方。
               此前挂在整张卡片外面 —— 拖进一张图会把消息列顶下一行，缩略图看起来不属于输入框。
@@ -3688,7 +3688,8 @@ body.col-resizing .nav {
  * 用父级 `.streaming` + `::after` 实现，不碰 MessageList 的 props，也不会在每条 delta
  * 上重放整段进场动画（`.rise-*` 只在插入新消息时生效）。
  */
-.thread.streaming :deep(.message.r-assistant:last-of-type .md > :last-child)::after {
+/* TransitionGroup inserts temporary siblings while measuring moves. */
+.thread.streaming :deep(.message.r-assistant.stream-tail .md > :last-child)::after {
   content: '';
   display: inline-block;
   width: 2px;
@@ -3709,7 +3710,7 @@ body.col-resizing .nav {
  * 用一层跟随内容增长的遮罩，既有"还在写"的观感，又零额外开销、不误伤已读内容。
  * 流式结束（`.streaming` 摘掉）遮罩一并消失，正文回到全清晰。
  */
-.thread.streaming :deep(.message.r-assistant:last-of-type .md) {
+.thread.streaming :deep(.message.r-assistant.stream-tail .md) {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 1.4em), rgba(0, 0, 0, 0.45));
 }
 
@@ -3768,8 +3769,8 @@ body.col-resizing .nav {
     animation-name: soften-start, none;
   }
   /*
-   * 消息列伸进输入卡下方只服务「内容从透镜背后滑过」这一件事，而流式期间透镜是隐藏的
-   * （见 ComposerGlass 的 v-show），此时让滚动区与输入卡重叠只会白白放大每帧重绘面积。
+   * 消息列伸进输入卡下方只服务「内容从透镜背后滑过」这一件事，而流式期间透镜是隐藏的，
+   * 此时让滚动区与输入卡重叠只会白白放大每帧重绘面积。
    * 滚到底时两种布局下最后一条消息的位置相同，切换不会让内容跳动。
    */
   .liquid-glass .thread:not(.streaming) {
@@ -3795,17 +3796,41 @@ body.col-resizing .nav {
   .liquid-glass .composer > * {
     pointer-events: auto;
   }
-  .liquid-glass .composer-box {
+  .liquid-glass .composer-box,
+  .liquid-glass .composer-box :deep(.composer-popup) {
     isolation: isolate;
     background: transparent;
     backdrop-filter: none;
-    border-color: rgb(255 255 255 / 32%);
-    box-shadow:
-      0 5px 20px rgb(0 0 0 / 9%),
-      0 1px 3px rgb(0 0 0 / 6%);
+    border-color: var(--liquid-glass-border);
+    box-shadow: var(--liquid-glass-shadow);
   }
-  .liquid-glass .composer-box.streaming {
+  .liquid-glass .composer-box:not(.streaming) {
+    --liquid-lens-display: block;
+  }
+  .liquid-glass .composer-box:not(.streaming) :deep(.composer-popup) {
+    --text-secondary: var(--liquid-glass-secondary);
+    --text-muted: var(--text-secondary);
+    --accent-text: var(--liquid-glass-accent);
+  }
+  .liquid-glass .composer-box.streaming,
+  .liquid-glass .composer-box.streaming :deep(.composer-popup) {
     background: var(--bg-overlay);
+  }
+  .liquid-glass
+    .composer-box:not(.streaming)
+    :deep(
+      :is(.perm-btn, .picker-model, .thinking-trigger, .ctx-bar):enabled:is(
+          :hover,
+          [aria-expanded='true']
+        )
+    ) {
+    background-image: var(--liquid-glass-trigger-sheen);
+    box-shadow: var(--liquid-glass-trigger-rim);
+  }
+  .liquid-glass
+    .composer-box:not(.streaming)
+    :deep(.composer-bar button[aria-expanded='true']:not(.danger)) {
+    background-color: var(--fill-2);
   }
   .liquid-glass .composer-box:focus-within {
     border-color: color-mix(in srgb, var(--text-primary) 32%, transparent);

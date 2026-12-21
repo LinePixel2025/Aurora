@@ -21,6 +21,7 @@
  * 完整解释在每一项的第二行与触发器的 `title` 里，窄宽下不丢信息。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import ComposerFlyout from './ComposerFlyout.vue'
 import {
   Check,
   ChevronDown,
@@ -129,10 +130,10 @@ onBeforeUnmount(() => {
     </button>
 
     <Transition name="pop">
-      <div
+      <ComposerFlyout
         v-if="open"
-        class="effort-menu glass-panel composer-flyout"
-        :style="{ left: `${menuLeft}px` }"
+        class="effort-menu"
+        :left="menuLeft"
         role="menu"
         data-field="chat.effort-menu"
       >
@@ -160,7 +161,7 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           />
         </button>
-      </div>
+      </ComposerFlyout>
     </Transition>
   </div>
 </template>
@@ -255,12 +256,6 @@ onBeforeUnmount(() => {
 }
 
 /* ── 菜单（定位 / 宽度 / 层级 / 材质来自 `.composer-flyout`） ── */
-.effort-menu {
-  padding: var(--space-1);
-  /* 祖先 `.composer-bar` 的 nowrap 会继承进来：菜单正文必须复位成可换行 */
-  white-space: normal;
-}
-
 .effort-option {
   display: flex;
   align-items: center;

@@ -41,6 +41,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { PermissionMode } from '@aurora/shared'
 import { ChevronDown, ShieldCheck, ShieldOff, useComposerFlyoutLeft } from '@aurora/shared/browser'
+import ComposerFlyout from '../../shared/components/ComposerFlyout.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -174,10 +175,10 @@ onBeforeUnmount(() => {
     </button>
 
     <Transition name="pop">
-      <div
+      <ComposerFlyout
         v-if="open"
-        class="perm-menu glass-panel composer-flyout"
-        :style="{ left: `${menuLeft}px` }"
+        class="perm-menu"
+        :left="menuLeft"
         role="menu"
         data-field="chat.permission-menu"
       >
@@ -246,7 +247,7 @@ onBeforeUnmount(() => {
             </template>
           </span>
         </button>
-      </div>
+      </ComposerFlyout>
     </Transition>
   </div>
 </template>
@@ -363,7 +364,6 @@ onBeforeUnmount(() => {
  * 输入区四个浮层必须共用同一份锚点，各写一份就是互相遮挡的来源（docs/07 §2.3）。
  */
 .perm-menu {
-  padding: var(--space-1);
   /* 兜住极端窄窗 / 高 DPI：长串（模型 id、路径）在词内也能断 */
   word-break: break-word;
 }
