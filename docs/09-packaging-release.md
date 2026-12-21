@@ -376,6 +376,55 @@ size 与 sha512 在两端必须一致。Center 发布完成后至少验证
 > 只升 `packages/center/package.json` 并按 `packages/center/deploy/README.md` 换装即可
 > （docs/12 §9「版本线与桌面端独立」）。
 
+### 大文件上传的传输层约束（v0.9.6 实测）
+
+`POST /api/admin/releases/upload` 会把**整个请求体读进内存**（`readRawBody`，上限 2 GB）再写暂存区，
+所以安装包（≈210 MB）是发布链路里唯一的大请求，也是 Center 侧内存峰值最高的一步。
+
+2026-12-21 v0.9.6 双投实测踩到三件事：
+
+- **默认 `fetch` 会在 300 秒等不到响应头时中断**（undici `headersTimeout`）：
+  `release.mjs --publish-center` 上传安装包时抛 `HeadersTimeoutError` 退出，客户端以为失败，
+  服务端仍在收 body。
+- **上传把服务器拖死**：Center 宿主机只有 1.6 GB 内存（可用约 400 MB），收 220 MB body 时 node 进程
+  被 OOM killer 杀掉（`dmesg` 两次 `Out of memory: Killed process … (node)`），随后 443 / 80 / 8787
+  只握手不回数据、SSH 握手同样超时，**中止客户端后也不自愈，只能重启服务器**。
+- 重启后改用流式 + 取消响应头超时的客户端重传，仍在同一处拖死服务器 —— 卡点在服务端内存，
+  不在客户端写法。
+
+处置口径：
+
+1. 上传前先确认服务存活（`GET /api/updates/current` 返回 200），并 SSH 看一眼 `free -m` / `df -h`；
+   可用内存不足安装包体积的 2 倍时，不要走 HTTP 上传。
+2. 先传 `latest.yml` 与 blockmap 探路，确认 200 再传安装包；上传中每分钟探测一次
+   `/api/updates/current`，一旦无响应立即中止客户端并准备重启服务器。
+3. 不要用默认 `fetch` 传安装包（300 秒响应头超时会把「慢链路」变成「客户端中断 + 服务端悬挂」）。
+   `scripts/release.mjs --publish-center` 与 `aurora-center releases publish` 目前都还是默认 `fetch`。
+4. 内存吃紧的机器走下面的**服务器侧暂存**，完全绕开大请求体。
+5. 失败后必须重传三个资产并重新 `publish`；只发 GitHub 不算发布完成（§2 硬规则）。
+
+服务器侧暂存（v0.9.6 实际采用，Center 容器把宿主机 `./data` 挂成 `/data`）：
+
+```bash
+# 本机：把同一次打包的三个产物 scp 到 Center 数据目录的暂存区
+scp apps/desktop/release/Aurora-Setup-<版本>.exe \
+    apps/desktop/release/Aurora-Setup-<版本>.exe.blockmap \
+    apps/desktop/release/latest.yml \
+    <ssh 主机>:/opt/aurora-center/data/releases/.staging/
+ssh <ssh 主机> 'cd /opt/aurora-center/data/releases/.staging && chown 1000:1000 *'
+
+# 本机：登录取令牌后只发一个极小的 publish 请求（正文带 releaseNotes）
+# POST <Center>/api/admin/releases/publish  {"releaseNotes": "<发布说明正文>"}
+```
+
+`publish` 会读暂存区校验 `latest.yml` 的 version / url / size / sha512 与安装包、blockmap 是否对齐，
+校验不过不会替换当前 latest；成功后产物落到 `releases/files/<版本>/`、暂存区被清空。
+注意 `publish` 自己仍会把安装包整块读进内存算 sha512，内存吃紧时同样要盯着 `free -m` 与容器状态。
+
+> 后续待办：把 `releases/upload` 改成**流式落盘**（不再全量读进内存），并让
+> `release.mjs --publish-center` 与 CLI 用流式 body + 放宽响应头超时，
+> 才能让三条发布入口在小内存机器上都安全。
+
 ## 11. 插件入口与依赖（v36）
 
 - `electron.vite.config.ts` 新增两个入口：
