@@ -18,4 +18,20 @@ if (!existsSync(candidate)) {
 }
 
 const { runCli } = await import(pathToFileURL(candidate).href)
-runCli({ argv: process.argv.slice(2) }).then((code) => process.exit(code))
+
+/**
+ * 退出方式：先让事件循环自然收尾，只设 `process.exitCode`。
+ *
+ * 直接 `process.exit(code)` 会在 undici（`fetch`）的句柄还没关完时强退，Windows 上触发
+ * libuv 断言 `!(handle->flags & UV_HANDLE_CLOSING)`、退出码变成 0xC0000409 ——
+ * 命令明明已经成功（结果已打印 / 发布已生效）却被判成失败（Center 0.9.5 实测）。
+ *
+ * 兜底：`start` 关服后若还有残留句柄，500ms 后强制退出，避免进程（或容器）挂住。
+ */
+runCli({ argv: process.argv.slice(2) }).then((code) => {
+  process.exitCode = code
+  const timer = setTimeout(() => {
+    process.exit(code)
+  }, 500)
+  timer.unref()
+})
