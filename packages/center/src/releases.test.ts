@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CENTER_RELEASE_NOTES_MAX } from '@aurora/shared'
 import { ReleaseStore } from './releases.js'
@@ -103,4 +104,81 @@ describe('Center Release 存储', () => {
     ).rejects.toThrow(/上限/)
     expect(store.current()?.version).toBe('1.2.4')
   }, 20_000)
+})
+
+/**
+ * 流式暂存（docs/09 §10「大文件上传的传输层约束」）：安装包不再整块读进内存，
+ * 半截文件（`.part-*`）不能被 `publish` 看见，超限要在写盘途中截断并清场。
+ */
+describe('Center Release 存储 · 流式暂存', () => {
+  async function makeStreamStore(maxBytes?: number) {
+    const dir = await mkdtemp(join(tmpdir(), 'aurora-center-release-stream-'))
+    dirs.push(dir)
+    const store = new ReleaseStore({
+      dataDir: dir,
+      ...(maxBytes === undefined ? {} : { maxBytes }),
+    })
+    await store.init()
+    return { store, staging: join(dir, 'releases', '.staging') }
+  }
+
+  /** 分片吐出，模拟网络流（而不是一次性给整块 Buffer） */
+  function chunked(body: Buffer): Readable {
+    return Readable.from([body.subarray(0, 3), body.subarray(3)])
+  }
+
+  it('分片流式暂存后照常发布，产物哈希与 size 正确', async () => {
+    const { store, staging } = await makeStreamStore()
+    const installer = Buffer.from('stream-installer-payload')
+    const blockmap = Buffer.from('stream-blockmap-payload')
+    const sha512 = createHash('sha512').update(installer).digest('base64')
+    const manifest = [
+      'version: 2.0.0',
+      'files:',
+      '  - url: Aurora-Setup-2.0.0.exe',
+      `    sha512: ${sha512}`,
+      `    size: ${installer.byteLength}`,
+      '',
+    ].join('\n')
+
+    expect(await store.stageStream('Aurora-Setup-2.0.0.exe', chunked(installer))).toBe(
+      installer.byteLength,
+    )
+    await store.stageStream('Aurora-Setup-2.0.0.exe.blockmap', chunked(blockmap))
+    await store.stageStream('latest.yml', chunked(Buffer.from(manifest)))
+
+    const current = await store.publish()
+    expect(current.version).toBe('2.0.0')
+    const installerInfo = current.files.find((file) => file.kind === 'installer')
+    expect(installerInfo?.sha512).toBe(sha512)
+    expect(installerInfo?.size).toBe(installer.byteLength)
+    // 发布后暂存区清空（含任何残留的临时文件）
+    expect(await readdir(staging)).toEqual([])
+  })
+
+  it('超限在写盘途中截断，不留半截文件', async () => {
+    const { store, staging } = await makeStreamStore(8)
+    await expect(
+      store.stageStream('latest.yml', Readable.from([Buffer.from('0123456789')])),
+    ).rejects.toThrow(/上限/)
+    expect(await readdir(staging)).toEqual([])
+    expect(store.current()).toBeUndefined()
+  })
+
+  it('非法文件名直接拒绝', async () => {
+    const { store, staging } = await makeStreamStore()
+    await expect(store.stageStream('../evil', Readable.from([Buffer.from('x')]))).rejects.toThrow(
+      /不允许/,
+    )
+    expect(await readdir(staging)).toEqual([])
+  })
+
+  it('暂存区里残留的 .part 半截文件不会被 publish 误认', async () => {
+    const { store, staging } = await makeStreamStore()
+    await stageRelease(store, '1.2.3')
+    await writeFile(join(staging, 'Aurora-Setup-1.2.3.exe.part-abcd'), 'partial')
+    const current = await store.publish()
+    expect(current.version).toBe('1.2.3')
+    expect(store.assetPath('Aurora-Setup-1.2.3.exe.part-abcd')).toBeUndefined()
+  })
 })
