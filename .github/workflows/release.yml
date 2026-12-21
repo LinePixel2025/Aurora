@@ -93,6 +93,8 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($env:AURORA_CENTER_PASSWORD)) {
             throw '缺少 secrets.AURORA_CENTER_PASSWORD，不能完成 GitHub + Center 双投发布'
           }
+          $version = (Get-Content apps/desktop/package.json | ConvertFrom-Json).version
+          $tag = "v$version"
           node packages/center/bin/aurora-center.js releases publish `
             --server $env:AURORA_CENTER_URL `
             --user admin `

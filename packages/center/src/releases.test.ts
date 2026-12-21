@@ -34,6 +34,16 @@ async function stageRelease(store: ReleaseStore, version: string, tag = version)
   await store.stage('latest.yml', Buffer.from(manifest))
 }
 
+it('限制上传和外部暂存的清单大小', async () => {
+  const store = await makeStore()
+  const large = Buffer.alloc(1024 * 1024 + 1)
+  await expect(store.stage('latest.yml', large)).rejects.toThrow('上限')
+  await stageRelease(store, '1.2.3')
+  await writeFile(join(dirs[0]!, 'releases', '.staging', 'latest.yml'), large)
+  await expect(store.publish()).rejects.toThrow('1 MiB')
+  expect(store.current()).toBeUndefined()
+})
+
 afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })

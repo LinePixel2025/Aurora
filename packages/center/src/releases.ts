@@ -32,6 +32,7 @@ export interface ReleaseStoreOptions {
   maxBytes?: number
 }
 
+export const MAX_MANIFEST_BYTES = 1024 * 1024
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024 * 1024
 
 export class ReleaseStore {
@@ -78,9 +79,12 @@ export class ReleaseStore {
     const target = join(this.stagingRoot, name)
     const temp = `${target}.part-${randomBytes(4).toString('hex')}`
     let size = 0
-    const limiter = new ByteLimit(this.maxBytes, (count) => {
-      size = count
-    })
+    const limiter = new ByteLimit(
+      name === 'latest.yml' ? Math.min(this.maxBytes, MAX_MANIFEST_BYTES) : this.maxBytes,
+      (count) => {
+        size = count
+      },
+    )
     try {
       await pipeline(content, limiter, createWriteStream(temp))
       await fs.rename(temp, target)
@@ -114,6 +118,8 @@ export class ReleaseStore {
     const installerPath = join(this.stagingRoot, installerName)
     const blockmapPath = join(this.stagingRoot, blockmapName)
 
+    if ((await fs.stat(manifestPath)).size > MAX_MANIFEST_BYTES)
+      throw new Error('latest.yml 超过 1 MiB')
     const manifest = await fs.readFile(manifestPath, 'utf8')
     const version = yamlScalar(manifest, 'version')
     const entry = yamlFileEntry(manifest)
