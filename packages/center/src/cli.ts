@@ -52,6 +52,8 @@ const USAGE = `aurora-center —— Aurora Center 控制中心（docs/12）
                         # 写命令（add / passwd / remove）需先停服，见 docs/12 §9
   aurora-center status  [--data <dir>]
   aurora-center releases publish --server <url> --user <名> [--password <密码>] --dir <目录> [--notes-file <说明.md>]
+                        # --staged：产物已在服务器暂存区（scp 等），只发 publish 请求、不再上传
+  aurora-center releases publish --server <url> --user <名> [--password <密码>] --staged [--notes-file <说明.md>]
   aurora-center plugins list   --server <url> --user <名> [--password <密码>]
   aurora-center plugins publish --server <url> --user <名> [--password <密码>] --dir <插件目录> [--changelog <说明>]
   aurora-center plugins unpublish --server <url> --user <名> --id <插件 id> --version <版本>
@@ -104,20 +106,34 @@ async function runReleases(
 ): Promise<number> {
   if (positional(argv, 0) !== 'publish') {
     err(
-      '用法：aurora-center releases publish --server <url> --user <名> --dir <目录> [--notes-file <说明.md>]',
+      '用法：aurora-center releases publish --server <url> --user <名> --dir <目录> [--notes-file <说明.md>]\n' +
+        '      aurora-center releases publish --server <url> --user <名> --staged [--notes-file <说明.md>]',
     )
     return 2
   }
   const rest = argv.slice(1)
   const server = centerServerBaseOf(flagOf(rest, '--server') ?? '')
   const username = flagOf(rest, '--user') ?? 'admin'
-  const password =
-    flagOf(rest, '--password') ?? process.env['AURORA_CENTER_PASSWORD'] ?? (await promptPassword())
+  /**
+   * `--staged`：产物已经由别的方式放进服务器暂存区（scp / 镜像分发等），这里只发
+   * 一个极小的 publish 请求，不再走大 body 上传（docs/09 §10「服务器侧暂存」）。
+   */
+  const staged = hasFlag(rest, '--staged')
   const dir = flagOf(rest, '--dir')
-  if (server === '' || dir === undefined) {
-    err('缺少 --server 或 --dir')
+  if (server === '') {
+    err('缺少 --server')
     return 2
   }
+  if (staged && dir !== undefined) {
+    err('--staged 与 --dir 互斥：暂存区已有产物时只发布，不再上传')
+    return 2
+  }
+  if (!staged && dir === undefined) {
+    err('缺少 --dir（或用 --staged 发布服务器暂存区里已有的产物）')
+    return 2
+  }
+  const password =
+    flagOf(rest, '--password') ?? process.env['AURORA_CENTER_PASSWORD'] ?? (await promptPassword())
   const notesFile = flagOf(rest, '--notes-file')
   if (rest.includes('--notes-file') && notesFile === undefined) {
     err('--notes-file 缺少文件路径')
@@ -138,23 +154,22 @@ async function runReleases(
       return 2
     }
   }
-  const latest = await fs.readFile(join(dir, 'latest.yml'), 'utf8').catch(() => '')
-  const version = /^version:\s*(\S+)\s*$/m.exec(latest)?.[1] ?? ''
-  if (!/^\d+\.\d+\.\d+$/.test(version)) {
-    err('发布目录缺少合法的 latest.yml（version 字段无效）')
-    return 2
-  }
-  const names = [
-    'latest.yml',
-    `Aurora-Setup-${version}.exe`,
-    `Aurora-Setup-${version}.exe.blockmap`,
-  ]
-  for (const name of names) {
-    try {
-      await fs.access(join(dir, name))
-    } catch {
-      err(`发布目录缺少 ${name}`)
+  let names: string[] = []
+  if (!staged && dir !== undefined) {
+    const latest = await fs.readFile(join(dir, 'latest.yml'), 'utf8').catch(() => '')
+    const version = /^version:\s*(\S+)\s*$/m.exec(latest)?.[1] ?? ''
+    if (!/^\d+\.\d+\.\d+$/.test(version)) {
+      err('发布目录缺少合法的 latest.yml（version 字段无效）')
       return 2
+    }
+    names = ['latest.yml', `Aurora-Setup-${version}.exe`, `Aurora-Setup-${version}.exe.blockmap`]
+    for (const name of names) {
+      try {
+        await fs.access(join(dir, name))
+      } catch {
+        err(`发布目录缺少 ${name}`)
+        return 2
+      }
     }
   }
   const login = await fetch(`${server}/api/auth/login`, {
@@ -168,18 +183,20 @@ async function runReleases(
     return 1
   }
   const auth = { Authorization: `Bearer ${loginBody.token}` }
-  for (const name of names) {
-    const body = await fs.readFile(join(dir, name))
-    const response = await fetch(
-      `${server}/api/admin/releases/upload?name=${encodeURIComponent(name)}`,
-      { method: 'POST', headers: { ...auth, 'Content-Type': 'application/octet-stream' }, body },
-    )
-    if (!response.ok) {
-      const detail = (await response.json().catch(() => ({}))) as { error?: string }
-      err(`上传 ${name} 失败：${detail.error ?? `HTTP ${response.status}`}`)
-      return 1
+  if (!staged && dir !== undefined) {
+    for (const name of names) {
+      const body = await fs.readFile(join(dir, name))
+      const response = await fetch(
+        `${server}/api/admin/releases/upload?name=${encodeURIComponent(name)}`,
+        { method: 'POST', headers: { ...auth, 'Content-Type': 'application/octet-stream' }, body },
+      )
+      if (!response.ok) {
+        const detail = (await response.json().catch(() => ({}))) as { error?: string }
+        err(`上传 ${name} 失败：${detail.error ?? `HTTP ${response.status}`}`)
+        return 1
+      }
+      out(`已上传 ${name}`)
     }
-    out(`已上传 ${name}`)
   }
   const publish = await fetch(`${server}/api/admin/releases/publish`, {
     method: 'POST',

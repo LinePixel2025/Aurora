@@ -1728,9 +1728,9 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
     if (path === '/api/admin/releases/upload' && req.method === 'POST') {
       const name = url.searchParams.get('name') ?? ''
       try {
-        const body = await readRawBody(req, MAX_RELEASE_UPLOAD_BYTES)
-        await releases.stage(name, body)
-        sendJson(res, 200, { ok: true, name, size: body.byteLength })
+        // 流式落盘：安装包（数百 MB）不再整块读进内存（docs/09 §10）。
+        const size = await releases.stageStream(name, req)
+        sendJson(res, 200, { ok: true, name, size })
       } catch (error) {
         sendJson(res, 400, {
           error: error instanceof Error ? error.message : 'E_UPLOAD_FAILED',
