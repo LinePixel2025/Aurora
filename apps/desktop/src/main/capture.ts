@@ -18537,6 +18537,9 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
     name: 'settings',
     file: 'settings-scroll-fade.png',
     query: { page: 'general' },
+    // 设置窗口自本轮起整体不再使用背景模糊（index.html 挂 data-flat-controls、settings.css 把
+    // --glass-filter 系列压成 none、App.vue 的 .fade 也摘掉了 backdrop-filter），因此探针不再
+    // 断言渐隐层带 blur，只断言它仍然可见、贴顶、不拦指针且用渐变遮罩。
     act: `(async () => {
       const wait = () => new Promise(resolve => setTimeout(resolve, 250))
       const main = document.querySelector('main.content')
@@ -18564,7 +18567,7 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
       const pass = main.scrollTop > 200 && document.querySelector('.page-title').textContent === '通用' &&
         Math.abs(bounds.top - main.getBoundingClientRect().top) < 1 && bounds.height >= 24 &&
         style.pointerEvents === 'none' && Number(style.opacity) > 0.9 &&
-        style.maskImage.includes('gradient') && style.backdropFilter.includes('blur')
+        style.maskImage.includes('gradient')
       return { pass, scrollTop: main.scrollTop, height: bounds.height }
     })()`,
   })
