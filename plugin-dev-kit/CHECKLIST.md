@@ -14,7 +14,8 @@
 - [ ] 小组件 ≤ 4，`slot` 正确；提示条只有 `schema`、没有 `defaultSize`
 - [ ] 临时对话框 ≤ 4，`schema` / `entry` 二选一，引用文件存在；`defaultSize` 在 320–900 × 160–800 之间
 - [ ] 桌面小组件若声明窗口层级 / 材质：`windowLevel` 取 `floating`（默认）/ `normal` / `desktop`，
-      `windowMaterial` 取 `none`（默认）/ `acrylic`（兼容旧清单，宿主忽略；卡片始终不透明）；提示条不得声明非默认值
+      `windowMaterial` 取 `none`（默认）/ `acrylic`（兼容旧清单，宿主忽略；外观跟随 `appearance.liquidGlass`）；
+      提示条不得声明非默认值
 - [ ] `hideCloseButton` 必须是布尔值；提示条不得声明 `true`
 - [ ] 用到 `windowLevel` / `windowMaterial` / `hideCloseButton` 时，`minAuroraVersion` 已设为支持它们的宿主版本
 - [ ] 图标在 `PLUGIN_PANEL_ICONS` 白名单内（不在白名单会**安装失败**，不是回落）
@@ -61,6 +62,7 @@
 - [ ] （在 Aurora 源码环境）`node scripts/verify-plugin.mjs <目录|zip>` 通过
 - [ ] `node <工具包>/tools/pack-plugin.mjs <插件目录>` 成功产出 zip（包根是 `manifest.json`）
 - [ ] 真机安装：设置 → 插件 → 开发 / 安装插件包，状态为「运行中」
-- [ ] 面板、桌面小组件、提示条小组件、推送刷新各试一次；桌面 widget 的层级 / 固定 / 缩放正常，且外观毛玻璃开关切换后仍是不透明卡片
+- [ ] 面板、桌面小组件、提示条小组件、推送刷新各试一次；桌面 widget 的层级 / 固定 / 缩放正常，`appearance.glass` 不影响小组件，`appearance.liquidGlass` 能切换玻璃 / 实色
+- [ ] 页面型桌面 widget 的页面根背景透明，开启液态玻璃时宿主透镜可见，关闭后恢复宿主实色卡片
 - [ ] 临时对话框：声明式能键入文字并「确定」拿到 values；页面型能提交并关闭；取消 / × 后窗口消失，插件不保存数据
 - [ ] 停用 / 卸载后对应小组件窗口与面板正确关闭

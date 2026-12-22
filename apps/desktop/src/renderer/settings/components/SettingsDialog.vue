@@ -108,7 +108,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
   justify-content: center;
   padding: var(--space-4);
   background: color-mix(in srgb, #000 46%, transparent);
-  backdrop-filter: blur(2px);
 }
 
 .dialog-card {

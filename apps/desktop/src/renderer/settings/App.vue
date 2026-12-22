@@ -553,7 +553,6 @@ nav > :first-child {
 .fade {
   height: 26px;
   background: linear-gradient(to bottom, var(--glass-bar), transparent);
-  backdrop-filter: blur(7px);
   mask-image: linear-gradient(black, transparent);
   pointer-events: none;
   opacity: 0;

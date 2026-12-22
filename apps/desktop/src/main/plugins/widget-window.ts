@@ -9,7 +9,7 @@ export function resolveWidgetWindowLevel(
   return override ?? declared
 }
 
-/** 兼容旧清单字段；桌面小组件运行时一律使用不透明材质。 */
+/** 兼容旧清单字段；桌面小组件不使用原生窗口材质。 */
 export function resolveWidgetWindowMaterial(
   _declared: PluginWidgetWindowMaterial,
 ): PluginWidgetWindowMaterial {

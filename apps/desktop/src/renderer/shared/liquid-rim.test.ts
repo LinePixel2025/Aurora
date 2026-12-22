@@ -2,6 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { fillRim, rimGeometry } from './liquid-rim'
 
 describe('liquid glass displacement', () => {
+  it('bends the outer band strongly and returns smoothly to a clear center', () => {
+    const shape = rimGeometry(600, 720, 20)
+    const { cols, rows, scale } = shape
+    const bytes = new Uint8ClampedArray(cols * rows * 4)
+    fillRim(bytes, shape)
+    const shift = (x: number) =>
+      ((bytes[(Math.floor(rows / 2) * cols + x) * 4]! - 128) * scale) / 255
+    expect(shift(0)).toBeGreaterThan(32)
+    expect(shift(0) - shift(1)).toBeGreaterThan(shift(7) - shift(8))
+    expect(shift(9)).toBeLessThan(0.5)
+    expect(shift(10)).toBe(0)
+    expect(Math.abs(shift(0) + shift(cols - 1))).toBeLessThan(0.5)
+  })
+
   it.each([
     [800, 120, 20],
     [42, 42, 999],
@@ -11,6 +25,7 @@ describe('liquid glass displacement', () => {
   ])('bounds the texture for %i x %i', (w, h, r) => {
     const shape = rimGeometry(w, h, r)
     const { cols, rows } = shape
+    expect(shape.scale / 2).toBeLessThanOrEqual(Math.min(w, h) * 0.4)
     expect(Math.max(cols, rows)).toBeLessThanOrEqual(512)
     const bytes = new Uint8ClampedArray(cols * rows * 4)
     fillRim(bytes, shape)

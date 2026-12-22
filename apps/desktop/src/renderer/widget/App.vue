@@ -18,6 +18,8 @@ import type {
   PluginUiNode,
   PluginWidgetInfo,
 } from '@aurora/shared'
+import LiquidGlassLens from '../shared/components/LiquidGlassLens.vue'
+import { useWidgetGlass } from './useWidgetGlass.js'
 import { Pin, deepClone } from '@aurora/shared/browser'
 import AppToast from '../shared/components/AppToast.vue'
 import PluginPageFrame from '../plugins/PluginPageFrame.vue'
@@ -27,6 +29,14 @@ import { validatePanelSchema } from '../plugins/pluginSchema.js'
 const params = new URLSearchParams(window.location.search)
 const pluginId = params.get('pluginId') ?? ''
 const widgetId = params.get('widgetId') ?? ''
+const { liquid, backdrop, live, tiles, header, headStyle, bodyStyle, pageStyle } = useWidgetGlass(
+  pluginId,
+  widgetId,
+)
+const lens = ref<InstanceType<typeof LiquidGlassLens>>()
+function illuminate(x: number, y: number) {
+  lens.value?.illuminate(x, y)
+}
 /** 建窗查询参数先给出首帧；插件摘要加载后再以清单值为准（开发态改清单可即时生效）。 */
 const hideCloseButton = ref(params.get('hideCloseButton') === '1')
 
@@ -253,8 +263,21 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="widget-card" :data-plugin-id="pluginId" :data-widget-id="widgetId">
-    <header class="widget-head">
+  <div
+    class="widget-card"
+    :class="{ liquid, live }"
+    :data-plugin-id="pluginId"
+    :data-widget-id="widgetId"
+  >
+    <div
+      v-if="liquid"
+      ref="backdrop"
+      class="widget-backdrop"
+      :style="tiles"
+      aria-hidden="true"
+    ></div>
+    <LiquidGlassLens v-if="liquid" ref="lens" class="widget-lens" />
+    <header ref="header" class="widget-head" :style="headStyle">
       <span class="widget-title">{{ title }}</span>
       <span v-if="statusHint !== ''" class="widget-status">{{ statusHint }}</span>
       <button
@@ -281,13 +304,17 @@ onBeforeUnmount(() => {
       </button>
     </header>
 
-    <div class="widget-body">
+    <div class="widget-body" :style="bodyStyle">
       <PluginPageFrame
         v-if="isPage && info?.entry !== undefined"
         :plugin-id="pluginId"
         :widget-id="widgetId"
         :entry="info.entry"
         :title="title"
+        :liquid="liquid"
+        :ink-css="pageStyle"
+        @glint="illuminate"
+        @glint-end="lens?.reset()"
       />
       <template v-else>
         <AppToast v-if="error" tone="error" class="widget-message">{{ error }}</AppToast>
@@ -329,11 +356,80 @@ onBeforeUnmount(() => {
   font-size: var(--text-sm);
 }
 
-/* 页面根背景是不透明表面，避免透明窗口的卡片圆角露出桌面。 */
-:global(html:has(body.transparent)),
-:global(body.transparent) {
+/* The root must also be transparent for the desktop to show through. */
+:global(html:has(.widget-card:not(.liquid))),
+:global(body.transparent:has(.widget-card:not(.liquid))) {
   background: var(--bg-raised);
-  background-image: none;
+}
+
+/* Leave room for the same ambient shadow as the composer. */
+.widget-card.liquid {
+  --gutter: clamp(3px, 2vmin, 10px);
+  position: relative;
+  inset: var(--gutter);
+  width: calc(100% - 2 * var(--gutter));
+  height: calc(100% - 2 * var(--gutter));
+  border-radius: 20px;
+  --text-secondary: var(--liquid-glass-secondary);
+  --text-muted: color-mix(in srgb, var(--text-primary) 85%, var(--bg-overlay));
+}
+
+/* The shared lens samples this sibling just as it samples the chat thread. */
+.widget-backdrop {
+  position: absolute;
+  z-index: -2;
+  inset: calc(-1px - var(--gutter));
+  pointer-events: none;
+}
+.widget-backdrop :deep(.widget-refraction) {
+  position: absolute;
+  max-width: none;
+  max-height: none;
+}
+.widget-card.liquid:has(.widget-refraction) {
+  --liquid-glass-blur: 0.8px;
+}
+.widget-card.liquid :is(.widget-head, .widget-body) {
+  color: var(--text-primary);
+}
+
+.widget-card.liquid .widget-head {
+  background: transparent;
+  border: none;
+  height: clamp(28px, 12vh, 40px);
+  padding: 2px 12px 0 16px;
+}
+.widget-card.liquid .widget-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.widget-card.liquid :is(.widget-pin, .widget-hide) {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background-color: var(--fill-1);
+  box-shadow: var(--liquid-glass-bevel);
+}
+.widget-card.liquid :is(.widget-pin, .widget-hide):hover {
+  background-color: var(--fill-2);
+}
+.widget-card.liquid .widget-body {
+  padding: 4px clamp(8px, 4vw, 16px) 14px;
+}
+
+@media (max-height: 140px), (max-width: 200px) {
+  .widget-card.liquid {
+    --gutter: 3px;
+    border-radius: 16px;
+  }
+  .widget-card.liquid .widget-head {
+    gap: 2px;
+    padding: 0 5px 0 9px;
+  }
+  .widget-card.liquid .widget-body {
+    padding: 2px 8px 6px;
+  }
 }
 
 .widget-head {

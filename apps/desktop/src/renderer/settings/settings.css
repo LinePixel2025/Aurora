@@ -4,7 +4,14 @@
   --pref-pad: 16px;
   --pref-height: 48px;
   --pref-line: color-mix(in srgb, var(--text-primary) 9%, transparent);
-  --pref-surface: color-mix(in srgb, var(--bg-raised) 72%, var(--glass-surface));
+  --pref-surface: var(--bg-raised);
+  --glass-filter: none;
+  --glass-filter-thin: none;
+  --glass-filter-thick: none;
+  --glass-surface: var(--bg-raised);
+  --glass-surface-strong: var(--bg-overlay);
+  --glass-input: var(--bg-raised);
+  --glass-panel: var(--bg-raised);
   --pref-tint: color-mix(in srgb, var(--aurora-blue) 11%, transparent);
   --pref-corner: 10px;
 }

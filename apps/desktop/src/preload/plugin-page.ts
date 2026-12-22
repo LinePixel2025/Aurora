@@ -9,6 +9,64 @@
  */
 import { contextBridge, ipcRenderer } from 'electron'
 
+// Only declare the isolated world's surface here. The main process has no DOM lib.
+interface GuestPointer {
+  isTrusted: boolean
+  pointerType: string
+  clientX: number
+  clientY: number
+  relatedTarget: unknown
+}
+declare const window: {
+  location: { search: string }
+  innerWidth: number
+  innerHeight: number
+  matchMedia(query: string): { matches: boolean }
+  requestAnimationFrame(callback: () => void): number
+  cancelAnimationFrame(frame: number): void
+  addEventListener(name: string, handler: (event: GuestPointer) => void, capture: boolean): void
+  removeEventListener(name: string, handler: (event: GuestPointer) => void, capture: boolean): void
+}
+
+// Guest pointer events do not bubble to the host. Keep this outside the plugin API.
+if (new URLSearchParams(window.location.search).has('widget')) {
+  const motion = window.matchMedia('(prefers-reduced-motion: no-preference)')
+  let frame = 0
+  let x = 0
+  let y = 0
+  const move = (event: GuestPointer) => {
+    if (!event.isTrusted || event.pointerType === 'touch' || !motion.matches) return
+    x = event.clientX
+    y = event.clientY
+    if (frame) return
+    frame = window.requestAnimationFrame(() => {
+      frame = 0
+      const { innerWidth, innerHeight } = window
+      if (innerWidth && innerHeight && motion.matches) {
+        ipcRenderer.sendToHost('aurora:glint', x / innerWidth, y / innerHeight)
+      }
+    })
+  }
+  const leave = (event: GuestPointer) => {
+    if (!event.isTrusted || event.pointerType === 'touch' || event.relatedTarget || !motion.matches)
+      return
+    window.cancelAnimationFrame(frame)
+    frame = 0
+    ipcRenderer.sendToHost('aurora:glint')
+  }
+  ipcRenderer.on('aurora:glass', (_event, active: unknown) => {
+    if (active === true) {
+      window.addEventListener('pointermove', move, true)
+      window.addEventListener('pointerout', leave, true)
+    } else {
+      window.removeEventListener('pointermove', move, true)
+      window.removeEventListener('pointerout', leave, true)
+      window.cancelAnimationFrame(frame)
+      frame = 0
+    }
+  })
+}
+
 interface PendingCall {
   resolve(value: unknown): void
   reject(error: Error): void

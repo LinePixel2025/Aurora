@@ -17576,6 +17576,11 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
         const liquidGlass = window.__captureLiquid
         delete window.__captureLiquid
         const lit = Boolean(document.querySelector('.composer-box > .lens.lit'))
+        const jump = document.querySelector('.jump-latest')
+        const jumpLens = jump?.querySelector('.lens.ready')
+        const jumpGlass = Boolean(jumpLens && jumpLens.getBoundingClientRect().width > 0 &&
+          getComputedStyle(jumpLens).backdropFilter.includes('url(') && jump.dataset.lensInk)
+        const ink = document.querySelector('.composer-box')?.dataset.lensInk
         document.querySelector('.jump-latest')?.click()
         document.querySelector('.thread').scrollTop = window.__captureThreadTop
         delete window.__captureThreadTop
@@ -17587,6 +17592,11 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
             const result = await window.aurora.settings.update({ appearance: patch })
             if (!result.ok) return { pass: false, reason: result.message }
             await new Promise(resolve => setTimeout(resolve, 250))
+            if (allowed && patch.liquidGlass) {
+              for (let i = 0; i < 20 && !document.querySelector('.composer-box > .lens.ready'); i++) {
+                await new Promise(resolve => setTimeout(resolve, 50))
+              }
+            }
             const lens = document.querySelector('.composer-box > .lens')
             const action = document.querySelector('[data-action="chat.new-session"]')
             const entry = document.querySelector('.nav-row.active, .quick-item.active')
@@ -17611,7 +17621,7 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
           windowGlass === expected[i][0] && liquid === expected[i][1] &&
           visible === (allowed && liquid) && overlaps === visible &&
           flag === (liquid ? 'on' : 'off') && action === visible && (row === null || row === visible))
-        return { pass, states, lit }
+        return { pass: pass && jumpGlass === allowed && Boolean(ink) === allowed, states, lit, jumpGlass, ink }
       })()`,
     },
     { name: 'chat', file: 'chat-follow-burst.png', check: CHAT_FOLLOW_BURST_SCRIPT },
@@ -17762,6 +17772,94 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
       check: WIDGET_DESKTOP_PLUGIN_CHECK,
       settleMs: 600,
     },
+    {
+      name: 'widget',
+      file: 'widget-liquid-glass.png',
+      widget: { pluginId: 'com.example.hello', widgetId: 'duty-week' },
+      act: `(async () => {
+        const initial = await window.aurora.settings.get()
+        if (!initial.ok) throw Error('Missing settings')
+        window.__widgetLiquid = initial.value.appearance.liquidGlass
+        const result = await window.aurora.settings.update({appearance:{liquidGlass:true}})
+        if (!result.ok) throw Error('Update failed')
+        const allowed = matchMedia('(prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none)').matches
+        if (allowed) {
+          for (let i = 0; i < 50 && !document.querySelector('.widget-lens.ready'); i++) {
+            await new Promise(resolve => setTimeout(resolve, 100))
+          }
+          for (let i = 0; i < 10 && !document.querySelector('.widget-refraction'); i++) {
+            await new Promise(resolve => setTimeout(resolve, 100))
+          }
+        }
+        const card = document.querySelector('.widget-card')
+        card.dispatchEvent(new PointerEvent('pointermove',{clientX:90,clientY:36}))
+      })()`,
+      mainAct: async (win) => {
+        const before = win.getBounds()
+        const position = () =>
+          win.webContents.executeJavaScript(
+            "document.querySelector('.widget-refraction')?.style.left ?? ''",
+          ) as Promise<string>
+        const start = await position()
+        if (!start) {
+          const live = await win.webContents.executeJavaScript(
+            "Boolean(document.querySelector('.widget-card.live'))",
+          )
+          return { pass: true, wallpaper: live ? 'live' : 'unavailable' }
+        }
+        try {
+          const area = screen.getDisplayMatching(before).workArea
+          const step = Math.max(1, Math.floor(28 / screen.getDisplayMatching(before).scaleFactor))
+          const delta = before.x > area.x + step ? -step : step
+          win.setPosition(before.x + delta, before.y)
+          await wait(250)
+          const offset = win.getBounds().x - before.x
+          const end = await position()
+          const drift = Math.abs(parseFloat(end) - parseFloat(start) + offset)
+          return { pass: offset !== 0 && drift < 1, offset, drift }
+        } finally {
+          win.setBounds(before)
+        }
+      },
+      settleMs: 450,
+      check: `(async () => {
+        const initial = window.__widgetLiquid
+        delete window.__widgetLiquid
+        const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+        try {
+          const allowed = matchMedia('(prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none)').matches
+          const motion = matchMedia('(prefers-reduced-motion: no-preference)').matches
+          const card = document.querySelector('.widget-card')
+          const lens = card.querySelector('.widget-lens.ready')
+          const texture = card.querySelector('.widget-refraction')
+          const live = card.classList.contains('live')
+          const width = lens?.getBoundingClientRect().width ?? 0
+          const lit = Boolean(lens?.classList.contains('lit'))
+          const transparent = [document.documentElement,document.body,card].every(el => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)')
+          const pixels = texture && [texture.naturalWidth, texture.naturalHeight]
+          const sampled = Boolean(texture && texture.naturalWidth && (texture.hidden || texture.getBoundingClientRect().width > 0) && texture.parentElement.nextElementSibling === lens && texture.src.startsWith('data:image/jpeg'))
+          const contrast = ['.widget-head','.widget-body'].every(s=>getComputedStyle(card.querySelector(s)).textShadow !== 'none')
+          const filter = lens ? getComputedStyle(lens).backdropFilter : ''
+          const sharedLens = !lens || (filter.includes('url(') && filter.includes('blur(') && filter.includes('saturate('))
+          const singlePass = !texture || (getComputedStyle(texture).filter === 'none' && getComputedStyle(texture).opacity === '1')
+          const edge = lens?.querySelector('.caustic .horizontal')
+          const balance = () => edge ? Number(getComputedStyle(edge, '::before').opacity) - Number(getComputedStyle(edge, '::after').opacity) : 0
+          const top = balance()
+          const bounds = card.getBoundingClientRect()
+          card.dispatchEvent(new PointerEvent('pointermove', {clientX:bounds.right - 40,clientY:bounds.bottom - 20}))
+          await wait(280)
+          const glint = top > 0 && balance() < 0
+          const disabled = await window.aurora.settings.update({appearance:{liquidGlass:false}})
+          await wait(300)
+          const opaque = getComputedStyle(card).backgroundColor.startsWith('rgb(') && !card.querySelector('.widget-lens')
+          return {pass: disabled.ok && opaque && sharedLens && singlePass && glint === lit && contrast === allowed && transparent === allowed &&
+            (width > 0) === allowed && lit === (allowed && motion) && (!texture || sampled),
+            width, lit, glint, transparent, sampled, pixels, contrast, live, sharedLens, singlePass, opaque}
+        } finally {
+          await window.aurora.settings.update({appearance:{liquidGlass:initial}})
+        }
+      })()`,
+    },
     // 无标签页时的右栏工具快捷入口（2026-10-03，docs/07 §2.3）：prepare reload 回
     // 初始四标签 → act 走真实 ✕ 关掉全部（截图停在这里：右栏四张卡片）→
     // check 验证卡片矩形 / 命中，并点"文件"卡片把标签开回来。
@@ -17903,6 +18001,27 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
   // ⚠️ 原生材质那半走 "mainAct"（在截图之前、还原之前跑），**不能**用 "nativeCheck" ——
   // 后者的执行点在渲染层 "check" **之后**，而 check 收尾已经把 glass 改回 true，
   // 那样只会读到"已经还原"的假结果（判据看似通过，实际什么都没证明）。
+  plan.push({
+    name: 'settings',
+    file: 'settings-flat-controls.png',
+    query: { page: 'general' },
+    act: `(async () => {
+      const initial = await window.aurora.settings.get()
+      window.__oldLiquid = initial.value.appearance.liquidGlass
+      await window.aurora.settings.update({appearance:{liquidGlass:true}})
+    })()`,
+    settleMs: 400,
+    check: `(async () => {
+      try {
+        const cards = [...document.querySelectorAll('.section-card')].filter(el => el.getBoundingClientRect().width > 0)
+        const flat = cards.every(el => getComputedStyle(el).backgroundImage === 'none' && getComputedStyle(el).backdropFilter === 'none')
+        return { pass: document.documentElement.dataset.liquidGlass === 'on' && cards.length > 0 && flat, cards: cards.length, flat }
+      } finally {
+        await window.aurora.settings.update({appearance:{liquidGlass:window.__oldLiquid}})
+        delete window.__oldLiquid
+      }
+    })()`,
+  })
   plan.push({
     name: 'settings',
     file: 'settings-appearance-glass-off.png',
@@ -18418,6 +18537,9 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
     name: 'settings',
     file: 'settings-scroll-fade.png',
     query: { page: 'general' },
+    // 设置窗口自本轮起整体不再使用背景模糊（index.html 挂 data-flat-controls、settings.css 把
+    // --glass-filter 系列压成 none、App.vue 的 .fade 也摘掉了 backdrop-filter），因此探针不再
+    // 断言渐隐层带 blur，只断言它仍然可见、贴顶、不拦指针且用渐变遮罩。
     act: `(async () => {
       const wait = () => new Promise(resolve => setTimeout(resolve, 250))
       const main = document.querySelector('main.content')
@@ -18445,7 +18567,7 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
       const pass = main.scrollTop > 200 && document.querySelector('.page-title').textContent === '通用' &&
         Math.abs(bounds.top - main.getBoundingClientRect().top) < 1 && bounds.height >= 24 &&
         style.pointerEvents === 'none' && Number(style.opacity) > 0.9 &&
-        style.maskImage.includes('gradient') && style.backdropFilter.includes('blur')
+        style.maskImage.includes('gradient')
       return { pass, scrollTop: main.scrollTop, height: bounds.height }
     })()`,
   })
