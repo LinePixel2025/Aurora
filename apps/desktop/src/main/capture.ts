@@ -17554,15 +17554,36 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
     {
       name: 'chat',
       file: 'chat-liquid-glass.png',
+      act: `(async () => {
+        const snapshot = await window.aurora.settings.get()
+        if (!snapshot.ok) throw Error('Missing initial appearance')
+        window.__captureLiquid = snapshot.value.appearance.liquidGlass
+        await window.aurora.settings.update({ appearance: { liquidGlass: true } })
+        await new Promise(resolve => setTimeout(resolve, 240))
+        const thread = document.querySelector('.thread')
+        window.__captureThreadTop = thread.scrollTop
+        thread.scrollTop = Math.max(0, thread.scrollTop - 340)
+        thread.dispatchEvent(new WheelEvent('wheel', { deltaY: -340, bubbles: true }))
+        const card = document.querySelector('.composer-box')
+        const rect = card.getBoundingClientRect()
+        card.dispatchEvent(new PointerEvent('pointermove', {clientX: rect.left + rect.width * .65, clientY: rect.top + 8}))
+      })()`,
+      settleMs: 450,
       check: `(async () => {
         const initial = await window.aurora.settings.get()
         if (!initial.ok) return { pass: false }
-        const { glass, liquidGlass } = initial.value.appearance
+        const { glass } = initial.value.appearance
+        const liquidGlass = window.__captureLiquid
+        delete window.__captureLiquid
+        const lit = Boolean(document.querySelector('.composer-box > .lens.lit'))
+        document.querySelector('.jump-latest')?.click()
+        document.querySelector('.thread').scrollTop = window.__captureThreadTop
+        delete window.__captureThreadTop
         const states = []
         const allowed = matchMedia('(prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none)').matches
         let restored
         try {
-          for (const patch of [{glass: false}, {liquidGlass: false}, {glass: true}, {liquidGlass: true}]) {
+          for (const patch of [{glass: false, liquidGlass: true}, {liquidGlass: false}, {glass: true}, {liquidGlass: true}]) {
             const result = await window.aurora.settings.update({ appearance: patch })
             if (!result.ok) return { pass: false, reason: result.message }
             await new Promise(resolve => setTimeout(resolve, 250))
@@ -17578,18 +17599,19 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
             if (!current.ok) return { pass: false }
             const appearance = current.value.appearance
             states.push([appearance.glass, appearance.liquidGlass,
-              (lens?.getBoundingClientRect().height ?? 0) > 0, thread.bottom >= card.bottom,
+              (lens?.getBoundingClientRect().height ?? 0) > 0 && lens.classList.contains('ready'), thread.bottom >= card.bottom,
               root.dataset.liquidGlass, hasSheen(action), entry && hasSheen(entry)])
           }
         } finally {
           restored = await window.aurora.settings.update({ appearance: { glass, liquidGlass } })
         }
         const expected = [[false, true], [false, false], [true, false], [true, true]]
-        const pass = restored.ok && states.every(([windowGlass, liquid, visible, overlaps, flag, action, row], i) =>
+        const motion = matchMedia('(prefers-reduced-motion: no-preference)').matches
+        const pass = lit === (allowed && motion) && restored.ok && states.length === 4 && states.every(([windowGlass, liquid, visible, overlaps, flag, action, row], i) =>
           windowGlass === expected[i][0] && liquid === expected[i][1] &&
           visible === (allowed && liquid) && overlaps === visible &&
           flag === (liquid ? 'on' : 'off') && action === visible && (row === null || row === visible))
-        return { pass, states }
+        return { pass, states, lit }
       })()`,
     },
     { name: 'chat', file: 'chat-follow-burst.png', check: CHAT_FOLLOW_BURST_SCRIPT },

@@ -1650,7 +1650,7 @@ const migrateV50ToV51: Migration = {
       appearance: {
         ...DEFAULT_TOOLCHAIN_CONFIG.appearance,
         ...appearance,
-        liquidGlass: appearance?.['liquidGlass'] ?? true,
+        liquidGlass: appearance?.['liquidGlass'] ?? false,
       },
     }
   },

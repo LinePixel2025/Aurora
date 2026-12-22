@@ -40,8 +40,8 @@
     "accent": "aurora", // 界面强调色：aurora 品牌蓝（默认）| teal | violet | rose | amber
     // v32 新增：界面毛玻璃总开关。false = 原生 Acrylic 与页面内 .glass-* 一起退为实色（见 07 §5.1）
     "glass": true,
-    // v51 新增：桌面各窗口的液态玻璃开关（07 §5.1.1），默认开启，独立于窗口毛玻璃。
-    "liquidGlass": true,
+    // v51 新增：桌面各窗口的液态玻璃开关（07 §5.1.1），默认关闭，独立于窗口毛玻璃。
+    "liquidGlass": false,
     // v33 新增：文件自感知的四周流光总开关。false = 文件分析期间屏幕四周不出流光（见 06 §26）
     "awarenessGlow": true,
   },
@@ -983,7 +983,7 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
   `v49 → v50`（**官方 Center 地址迁移**，见 12 §7：把精确匹配
   `http://120.24.223.65:8787` 或 `ws://120.24.223.65:8787` 的 `center.serverUrl` 改为
   `https://120.24.223.65/center`；令牌、`clientId` 与其他字段原样保留，自托管地址不动）。
-  `v50 → v51`（**液态玻璃**）：补 `appearance.liquidGlass`，默认开启，保留已写入的值。
+  `v50 → v51`（**液态玻璃**）：补 `appearance.liquidGlass`，默认关闭，保留已写入的值。
   五十一条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
   方向是放宽；`v25 → v26` 同样刻意改写，但**只往上抬**；`v33 → v34` 则是刻意**删字段**），
   重复执行结果一致 ——

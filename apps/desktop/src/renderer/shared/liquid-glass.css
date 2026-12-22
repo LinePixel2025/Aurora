@@ -1,14 +1,23 @@
 /* Theme-relative desktop material. The gradients simulate reflected light. */
 :root[data-liquid-glass='on'] {
+  --liquid-glass-glint: rgb(202 230 255 / 14%);
   --liquid-glass-background:
-    linear-gradient(155deg, rgb(255 255 255 / 13%), transparent 45%, rgb(255 255 255 / 5%)),
-    color-mix(in srgb, var(--bg-overlay) 62%, transparent);
-  --liquid-glass-border: rgb(255 255 255 / 32%);
-  --liquid-glass-shadow: 0 5px 20px rgb(0 0 0 / 9%), 0 1px 3px rgb(0 0 0 / 6%);
+    radial-gradient(ellipse 55% 120% at 0 0, rgb(220 241 255 / 15%), transparent 74%),
+    radial-gradient(ellipse 50% 100% at 100% 100%, rgb(194 210 255 / 12%), transparent 78%),
+    linear-gradient(
+      to bottom,
+      transparent,
+      color-mix(in srgb, var(--bg-overlay) 38%, transparent) 16px calc(100% - 16px),
+      transparent
+    ),
+    color-mix(in srgb, var(--bg-overlay) 42%, transparent);
+  --liquid-glass-border: rgb(255 255 255 / 19%);
+  --liquid-glass-shadow: 0 12px 30px -6px rgb(5 15 37 / 21%), 0 2px 5px rgb(0 0 0 / 10%);
   --liquid-glass-rim:
-    inset 0 1px 1px rgb(255 255 255 / 68%), inset 0 -1px 2px rgb(255 255 255 / 25%);
-  --liquid-glass-blur: 2.5px;
-  --liquid-glass-saturation: 145%;
+    inset 0 1.5px 1px rgb(255 255 255 / 60%), inset 0 -2px 3px rgb(255 255 255 / 19%),
+    inset 0 -5px 8px -5px rgb(11 27 59 / 27%), inset 0 0 1px 1px rgb(255 255 255 / 21%);
+  --liquid-glass-blur: 3px;
+  --liquid-glass-saturation: 160%;
   --liquid-glass-fallback-blur: 10px;
   --liquid-glass-secondary: color-mix(in srgb, var(--text-primary) 70%, var(--bg-overlay));
   --liquid-glass-accent: color-mix(in srgb, var(--aurora-blue) 70%, var(--text-primary));
@@ -28,7 +37,7 @@
   --liquid-glass-edge:
     inset 0 1px 1px var(--liquid-glass-light), inset 0 -1px 1px var(--liquid-glass-shade);
   --liquid-glass-control:
-    linear-gradient(165deg, var(--liquid-glass-light), transparent 52%),
+    radial-gradient(ellipse 90% 95% at 24% 0%, var(--liquid-glass-light), transparent 72%),
     linear-gradient(to top, var(--liquid-glass-reflection), transparent 38%);
   --liquid-glass-bevel:
     var(--liquid-glass-edge), inset 0 0 0 1px var(--liquid-glass-reflection),
@@ -46,6 +55,8 @@
 
 @media (prefers-color-scheme: light) {
   :root[data-liquid-glass='on'] {
+    --liquid-glass-glint: rgb(98 184 255 / 17%);
+    --liquid-glass-border: rgb(255 255 255 / 66%);
     --liquid-glass-light: rgb(255 255 255 / 78%);
     --liquid-glass-reflection: rgb(255 255 255 / 35%);
     --liquid-glass-shade: rgb(19 38 66 / 10%);
@@ -54,6 +65,24 @@
 
 @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
   :root[data-liquid-glass='on'] {
+    @media (prefers-reduced-motion: no-preference) {
+      &
+        :is(
+          .composer-box button,
+          .jump-latest,
+          .new-session .aurora-button,
+          .pref-action
+        ):enabled:not([role='option'], [role='menuitemradio'], .composer-popup *) {
+        transition:
+          scale 320ms cubic-bezier(0.22, 1.55, 0.45, 1),
+          box-shadow 160ms ease,
+          background-color 160ms ease;
+        &:active {
+          scale: 0.955;
+          transition-duration: 80ms;
+        }
+      }
+    }
     /* Only the floating button needs a live lens outside the composer. */
     & .jump-latest:has(.lens) {
       --liquid-lens-display: block;
