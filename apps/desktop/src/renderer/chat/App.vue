@@ -2341,7 +2341,7 @@ watch(sessionId, () => {
 
 /** 输入卡根节点：斜杠浮层「点击外部关闭」的判定边界（另两个浮层各自管自己的） */
 const composerBoxEl = ref<HTMLElement | null>(null)
-const liquidGlass = computed(() => settingsStore.settings?.appearance.liquidGlass ?? true)
+const liquidGlass = computed(() => settingsStore.settings?.appearance.liquidGlass ?? false)
 const composerFooter = ref<HTMLElement | null>(null)
 const composerHeight = ref(0)
 watch(composerFooter, (footer, _, cleanup) => {
@@ -3806,6 +3806,10 @@ body.col-resizing .nav {
   }
   .liquid-glass .composer-box:not(.streaming) {
     --liquid-lens-display: block;
+    --text-muted: color-mix(in srgb, var(--text-primary) 85%, var(--bg-overlay));
+  }
+  .liquid-glass .composer-box:not(.streaming) :deep(:is(.picker-model, .thinking-trigger):enabled) {
+    text-shadow: 0 1px 3px var(--bg-overlay);
   }
   .liquid-glass .composer-box:not(.streaming) :deep(.composer-popup) {
     --text-secondary: var(--liquid-glass-secondary);

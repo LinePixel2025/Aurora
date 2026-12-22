@@ -57,8 +57,5 @@ export function applyAppearance(appearance: AppearanceInput | undefined): void {
   // 原生材质不可用（Win10）时同样压成 'off'：窗口没有 DWM 模糊，面板必须走实色令牌。
   const glassOff = appearance?.glass === false || !nativeGlassAvailable()
   document.documentElement.setAttribute('data-glass', glassOff ? 'off' : 'on')
-  document.documentElement.setAttribute(
-    'data-liquid-glass',
-    appearance?.liquidGlass === false ? 'off' : 'on',
-  )
+  document.documentElement.setAttribute('data-liquid-glass', appearance?.liquidGlass ? 'on' : 'off')
 }
