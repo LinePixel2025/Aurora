@@ -1457,6 +1457,7 @@ async function bootstrap(): Promise<void> {
   await pluginManager.init()
   // 桌面小组件（docs/14 §5.3）：按布局文件创建 / 销毁浮动卡片；布局独立于 settings。
   widgetManager = new WidgetManager({
+    liquidGlass: () => settings?.get().appearance.liquidGlass === true,
     userData,
     logger: logger.child('plugin-widget'),
     isDev,
@@ -1467,6 +1468,7 @@ async function bootstrap(): Promise<void> {
     contributions: () => pluginManager?.widgetContributions() ?? [],
   })
   await widgetManager.init()
+  settings.onChange(() => widgetManager?.syncWallpaper())
   // 插件临时对话框（docs/14 §5.8）：按需创建、结算即销毁；`focusable: true` 让用户可以键入文字。
   dialogManager = new PluginDialogManager({
     logger: logger.child('plugin-dialog'),

@@ -15,12 +15,19 @@ const props = defineProps<{
   panelId?: string
   /** 桌面小组件里的页面：与 panelId 二选一，决定 RPC 走 invokeWidget */
   widgetId?: string
+  liquid?: boolean
+  inkCss?: string
   /** 临时对话框里的页面：决定 RPC 走 invokeDialog */
   dialogId?: string
   entry: string
   title?: string
   /** 是否绘制宿主页头（临时对话框自己画标题栏，传 false） */
   showBar?: boolean
+}>()
+
+const emit = defineEmits<{
+  glint: [x: number, y: number]
+  glintEnd: []
 }>()
 
 interface WebviewLike extends HTMLElement {
@@ -30,6 +37,8 @@ interface WebviewLike extends HTMLElement {
   remove(): void
   getWebContentsId(): number
   send(channel: string, ...args: unknown[]): void
+  insertCSS(css: string): Promise<string>
+  removeInsertedCSS(key: string): Promise<void>
 }
 
 interface IpcMessageEvent extends Event {
@@ -83,7 +92,49 @@ function currentGuestId(): number {
   return 0
 }
 
+function syncGlass() {
+  if (!props.widgetId || loading.value || disposed) return
+  try {
+    view?.send('aurora:glass', props.liquid === true)
+  } catch {
+    // The next dom-ready resends the flag after guest replacement.
+  }
+}
+watch(() => props.liquid, syncGlass)
+
+// Keep the previous sheet until its replacement is installed. A navigation
+// discards all old sheets and invalidates pending inserts.
+const documentVersion = ref(0)
+let inkKey: string | undefined
+watch([documentVersion, () => props.inkCss], async ([version, css], _, onCleanup) => {
+  const page = view
+  if (!version || !props.widgetId || !page) return
+  let stale = false
+  onCleanup(() => {
+    stale = true
+  })
+  try {
+    const next = css ? await page.insertCSS(css) : undefined
+    if (!page.isConnected || documentVersion.value !== version) return
+    const remove = stale ? next : inkKey
+    if (!stale) inkKey = next
+    if (remove && remove !== inkKey) await page.removeInsertedCSS(remove)
+  } catch {
+    // A detached guest cannot accept inserts or removals.
+  }
+})
+
 async function onIpcMessage(event: IpcMessageEvent): Promise<void> {
+  if (event.channel === 'aurora:glint' && props.widgetId && props.liquid && view) {
+    const [u, v] = event.args
+    if (typeof u === 'number' && typeof v === 'number' && u >= 0 && u <= 1 && v >= 0 && v <= 1) {
+      const rect = view.getBoundingClientRect()
+      emit('glint', rect.left + u * rect.width, rect.top + v * rect.height)
+    } else {
+      emit('glintEnd')
+    }
+    return
+  }
   if (event.channel !== 'aurora:request') return
   const message = event.args[0]
   if (typeof message !== 'object' || message === null) return
@@ -132,6 +183,9 @@ function mountWebview(): void {
     } catch {
       // 尚未 attach：下一次 dom-ready 再取
     }
+    syncGlass()
+    inkKey = undefined
+    documentVersion.value++
   })
   element.addEventListener('ipc-message', (event) => {
     void onIpcMessage(event as unknown as IpcMessageEvent)

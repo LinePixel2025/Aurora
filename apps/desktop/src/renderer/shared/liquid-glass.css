@@ -1,24 +1,19 @@
 /* Theme-relative desktop material. The gradients simulate reflected light. */
 :root[data-liquid-glass='on'] {
-  --liquid-glass-glint: rgb(202 230 255 / 14%);
+  --liquid-glass-glint: rgb(202 230 255 / 12%);
   --liquid-glass-background:
-    radial-gradient(ellipse 55% 120% at 0 0, rgb(220 241 255 / 15%), transparent 74%),
-    radial-gradient(ellipse 50% 100% at 100% 100%, rgb(194 210 255 / 12%), transparent 78%),
-    linear-gradient(
-      to bottom,
-      transparent,
-      color-mix(in srgb, var(--bg-overlay) 38%, transparent) 16px calc(100% - 16px),
-      transparent
-    ),
-    color-mix(in srgb, var(--bg-overlay) 42%, transparent);
+    radial-gradient(ellipse 55% 120% at 0 0, rgb(220 241 255 / 12%), transparent 74%),
+    radial-gradient(ellipse 50% 100% at 100% 100%, rgb(194 210 255 / 8%), transparent 78%),
+    color-mix(in srgb, var(--bg-overlay) 18%, transparent);
+  --liquid-glass-tint: 50%;
   --liquid-glass-border: rgb(255 255 255 / 19%);
   --liquid-glass-shadow: 0 12px 30px -6px rgb(5 15 37 / 21%), 0 2px 5px rgb(0 0 0 / 10%);
   --liquid-glass-rim:
-    inset 0 1.5px 1px rgb(255 255 255 / 60%), inset 0 -2px 3px rgb(255 255 255 / 19%),
-    inset 0 -5px 8px -5px rgb(11 27 59 / 27%), inset 0 0 1px 1px rgb(255 255 255 / 21%);
-  --liquid-glass-blur: 3px;
-  --liquid-glass-saturation: 160%;
-  --liquid-glass-fallback-blur: 10px;
+    inset 0 1.5px 1px rgb(255 255 255 / 72%), inset 0 -1.5px 1px rgb(255 255 255 / 40%),
+    inset 0 -6px 6px -5px rgb(11 27 59 / 32%), inset 0 0 3px 1px rgb(255 255 255 / 23%);
+  --liquid-glass-blur: 1.5px;
+  --liquid-glass-saturation: 130%;
+  --liquid-glass-fallback-blur: 4px;
   --liquid-glass-secondary: color-mix(in srgb, var(--text-primary) 70%, var(--bg-overlay));
   --liquid-glass-accent: color-mix(in srgb, var(--aurora-blue) 70%, var(--text-primary));
   --liquid-glass-trigger-sheen: linear-gradient(155deg, rgb(255 255 255 / 13%), transparent 65%);
@@ -55,8 +50,8 @@
 
 @media (prefers-color-scheme: light) {
   :root[data-liquid-glass='on'] {
-    --liquid-glass-glint: rgb(98 184 255 / 17%);
-    --liquid-glass-border: rgb(255 255 255 / 66%);
+    --liquid-glass-glint: rgb(156 213 255 / 15%);
+    --liquid-glass-border: rgb(255 255 255 / 42%);
     --liquid-glass-light: rgb(255 255 255 / 78%);
     --liquid-glass-reflection: rgb(255 255 255 / 35%);
     --liquid-glass-shade: rgb(19 38 66 / 10%);
@@ -64,7 +59,7 @@
 }
 
 @media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
-  :root[data-liquid-glass='on'] {
+  :root[data-liquid-glass='on']:not([data-flat-controls]) {
     @media (prefers-reduced-motion: no-preference) {
       &
         :is(
@@ -83,8 +78,8 @@
         }
       }
     }
-    /* Only the floating button needs a live lens outside the composer. */
-    & .jump-latest:has(.lens) {
+    & .jump-latest,
+    & .widget-card.liquid {
       --liquid-lens-display: block;
       isolation: isolate;
       background: transparent;
@@ -93,8 +88,19 @@
       color: var(--text-primary);
     }
 
+    & .jump-latest {
+      --liquid-glass-tint: 38%;
+      --liquid-glass-blur: 1px;
+      box-shadow:
+        var(--liquid-glass-shadow),
+        0 0 0 1px var(--liquid-glass-shade);
+    }
+    & [data-lens-ink] :is(.composer-input, button:not(.danger, .send-btn)) {
+      text-shadow: inherit;
+    }
+
     /* Retain each window's own opacity, native fallback and status color. */
-    & :is(.rail-surface, .glass-bar, .widget-head, .dialog-head, .dialog-foot) {
+    & :is(.rail-surface, .glass-bar, .dialog-head, .dialog-foot) {
       background-image: var(--liquid-glass-wash);
     }
     &
@@ -109,7 +115,7 @@
       background-image: var(--liquid-glass-wash);
       box-shadow: var(--liquid-glass-edge), var(--liquid-glass-shadow);
     }
-    & :is(.widget-card, .computer-use-hud, .banner-card) {
+    & :is(.computer-use-hud, .banner-card) {
       box-shadow: var(--liquid-glass-edge), var(--shadow-2);
     }
     &

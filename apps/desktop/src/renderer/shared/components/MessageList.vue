@@ -1641,7 +1641,7 @@ async function onContentClick(event: MouseEvent): Promise<void> {
       既不遮挡最后一条消息，也不改变"自动到底"的默认体验。
     -->
     <button v-if="!following" type="button" class="jump-latest anim-pop" @click="jumpToLatest">
-      <LiquidGlassLens v-if="!streaming" />
+      <LiquidGlassLens />
       <ArrowDown :size="13" :stroke-width="2" aria-hidden="true" />
       回到最新
     </button>

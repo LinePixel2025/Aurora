@@ -449,8 +449,11 @@ const off = window.auroraPlugin.onEvent((event, payload) => console.log(event, p
   `"desktop"`（不置顶并尽力贴合桌面层，Win+D / Win+M 后仍尽量可见，失败回落 `normal`）。
   `desktop` 是普通窗口 + Win32 owner 亲和 + 最小化恢复守护，不是壁纸嵌入 / 桌面图标层 / 点击穿透；
 - `windowMaterial`：兼容字段，仍接受 `"none"`（默认）/ `"acrylic"`；宿主忽略该声明，
-  小组件始终使用不透明卡片，不启用原生材质、CSS 毛玻璃或玻璃令牌，也不随外观毛玻璃开关变化；
+  原生材质始终关闭；桌面小组件外观跟随 `appearance.liquidGlass`，关闭或系统要求降级时恢复实色，
+  不随 `appearance.glass` 变化；
   新插件可省略此字段或填写 `"none"`；
+- 页面型桌面 widget 的宿主玻璃位于 guest 页面之后；插件需自行让页面根背景透明，宿主只注入
+  常用中性色文字变量和轻微文字阴影，不修改插件自绘背景；
 - 两个字段只对桌面小组件有效：`slot = "edge-bar"` 声明非默认值会在清单校验被拒绝；
 - 用户在设置 → 插件详情可给每个桌面 widget 覆盖层级（跟随插件 / 置顶 / 普通 / 桌面层），
   覆盖值写在 `<userData>/plugin-widget-layout.json` 的 `windowLevelOverride`，不改清单；

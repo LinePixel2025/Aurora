@@ -2,12 +2,14 @@
 export function rimGeometry(width: number, height: number, corner: number) {
   const ratio = Math.min(0.5, 512 / Math.max(width, height))
   const radius = Math.min(width / 2, height / 2, Math.max(0, corner))
-  const depth = Math.min(16, radius, width / 4, height / 4)
+  const depth = Math.min(20, radius, width / 4, height / 4)
   return {
     width,
     height,
     radius,
     depth,
+    // feDisplacementMap uses signed half-scale. Bound the ray inside small controls.
+    scale: Math.min(depth * 3.8, Math.min(width, height) * 0.8),
     cols: Math.max(1, Math.ceil(width * ratio)),
     rows: Math.max(1, Math.ceil(height * ratio)),
   }
@@ -29,7 +31,8 @@ export function fillRim(data: Uint8ClampedArray, geometry: ReturnType<typeof rim
       const length = Math.sqrt(dx * dx + dy * dy)
       if (!length || length <= radius - depth) continue
       const t = Math.max(0, (radius - length) / depth)
-      const gain = (127 * (1 - t * t * (3 - 2 * t))) / length
+      // Steep at grazing incidence, with zero displacement and slope at the inner seam.
+      const gain = (127 * (1 - t) ** 2 * (1 - 0.6 * t)) / length
       const i = (y * cols + x) * 4
       data[i] = 128 + dx * gain
       data[i + 1] = 128 + dy * gain

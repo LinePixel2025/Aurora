@@ -2949,8 +2949,20 @@ export interface PluginSetWidgetLockedRequest {
   locked: boolean
 }
 
-/** 主进程 → 小组件窗口：当前实际可用的原生材质（v37）。 */
+/** 主进程 → 小组件窗口：原生材质状态（恒 none）与可选壁纸帧。 */
 export interface PluginWidgetMaterialEvent {
+  wallpaper?:
+    | {
+        live?: boolean
+        x: number
+        y: number
+        width: number
+        height: number
+        repeat: boolean
+        jpeg?: string
+      }
+    | null
+    | 'live'
   pluginId: string
   widgetId: string
   material: PluginWidgetWindowMaterial

@@ -135,7 +135,7 @@ export type PluginWidgetSlot = (typeof PLUGIN_WIDGET_SLOTS)[number]
 export const PLUGIN_WIDGET_WINDOW_LEVELS = ['floating', 'normal', 'desktop'] as const
 export type PluginWidgetWindowLevel = (typeof PLUGIN_WIDGET_WINDOW_LEVELS)[number]
 
-/** 桌面小组件原生材质：默认 `none`；`acrylic` 需要 Windows 11 22H2+ 且外观毛玻璃开启。 */
+/** 桌面小组件兼容字段：默认 `none`；宿主忽略声明，外观由 appearance.liquidGlass 控制。 */
 export const PLUGIN_WIDGET_WINDOW_MATERIALS = ['none', 'acrylic'] as const
 export type PluginWidgetWindowMaterial = (typeof PLUGIN_WIDGET_WINDOW_MATERIALS)[number]
 

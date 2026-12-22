@@ -189,7 +189,7 @@ v1 不开放图片 / 附件返回值。面板 / 页面返回值见 §5。
   同时打开的对话框窗口总数 ≤ 4，且每个插件同一时刻只允许 1 扇。
 - 桌面小组件窗口：`windowLevel ∈ { "floating", "normal", "desktop" }`（默认 `"floating"`）；
   `windowMaterial ∈ { "none", "acrylic" }`（默认 `"none"`）保留为清单兼容字段，宿主忽略材质声明，
-  桌面小组件统一使用不透明卡片。提示条小组件声明非默认值时**清单校验直接拒绝**；不新增权限 / 宿主 API。
+  桌面小组件跟随 `appearance.liquidGlass`。提示条小组件声明非默认值时**清单校验直接拒绝**；不新增权限 / 宿主 API。
   使用这两个字段时把 `minAuroraVersion` 设为支持它们的宿主版本（旧宿主会静默忽略未知字段）。
 - 主题 ≤ 8；令牌走白名单（§7），颜色只接受 `#rgb/#rrggbb/rgb()/rgba()/hsl()/hsla()`；单主题 ≤ 64 个令牌。
 - `apiVersion` 必须等于宿主 `PLUGIN_API_VERSION = 1`；`minAuroraVersion` 与宿主版本比较。
@@ -382,10 +382,13 @@ window.auroraPlugin = {
 - `"desktop"`：不置顶；宿主把窗口的 Win32 owner 指向桌面 shell 视图（`SHELLDLL_DefView`），
   并带最小化恢复守护，让 Win+D / Win+M 后仍尽量可见；属尽力而为，失败回落 `"normal"`。
   它只是「普通窗口 + owner 亲和 + 恢复守护」，**不是**壁纸层嵌入 / 桌面图标层 / 点击穿透。
-- 桌面小组件统一使用**不透明卡片**，不启用原生材质、CSS 毛玻璃或玻璃令牌；圆角由卡片 CSS 绘制，
-  不使用原生材质的窗口 shape 裁剪。`windowMaterial: "acrylic"` 继续通过清单校验并保留在摘要里，
-  仅用于兼容旧插件；宿主忽略该声明，外观 `appearance.glass` 的开关不改变小组件材质。
-  既有 `plugins:widgetMaterial` / `onWidgetMaterial` 契约保留，实际材质始终为 `"none"`。
+- 桌面小组件跟随 `appearance.liquidGlass`，默认不透明。开启时整窗圆角透明，卡片叠加桌面壁纸折射、
+  指针高光和明暗主题底色；关闭或系统要求减少透明度、强制颜色或提高对比度时恢复实色。
+  减少动态效果时停用指针跟随。`appearance.glass` 不控制小组件。
+- 标题和正文独立适配文字对比度。宿主只对页面型小组件应用常用中性色文字变量和轻微文字阴影，
+  不传入采样像素和亮度数值。页面型小组件要让页面根背景透明，否则 guest 的自绘背景会遮住宿主透镜。
+- 不启用原生材质。旧清单 `windowMaterial: "acrylic"` 仅为兼容，`plugins:widgetMaterial` 的原生材质
+  始终为 `"none"`，可选壁纸数据只发给小组件宿主，不向插件 guest 暴露。
 - 标题栏右上角的「×」由宿主绘制；清单 `hideCloseButton: true`（默认 `false`）可隐藏它，
   只对桌面小组件生效（提示条声明 `true` 会被拒绝）。
 - 标题栏另有一枚**固定按钮**（宿主绘制，不受清单控制）：点击固定 / 取消固定，只锁用户的
@@ -686,7 +689,11 @@ invokeDialog(dialogId, method, params, ctx)
   （失败回落 `normal`），不做壁纸层嵌入 / 桌面图标层 / 点击穿透；
 - 桌面小组件窗口**不可激活**（点击不抢前台），因此卡内文本输入拿不到键盘焦点；
   「固定」只锁拖动 / 缩放，不改变层级；
-- 桌面小组件始终不透明；旧清单的 `windowMaterial: "acrylic"` 只为兼容保留，宿主不再启用毛玻璃；
+- 桌面小组件的透明与折射跟随液态玻璃开关；旧清单的 `windowMaterial: "acrylic"` 只为兼容保留，
+  宿主不再启用毛玻璃；
+- 页面型小组件启用液态玻璃时，宿主用 `aurora:glass` 通知页面专用 preload。仅在允许动效且指针移动时，
+  preload 通过 `aurora:glint` 向宿主回传页面内归一化位置，每帧最多一次，离开时复位。
+  坐标仅供同窗透镜绘制，不经过插件 RPC，不新增页面 API。
 - 临时对话框每个插件同一时刻只允许 1 扇、最长 10 分钟；窗口不可缩放 / 最大化，
   关闭后不保留任何位置或内容（插件需要保留就写自己的存储）；
 - 提示条小组件只支持声明式 schema（并拒绝 `windowLevel` / `windowMaterial` 非默认值）；

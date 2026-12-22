@@ -13,12 +13,13 @@
  * 非目标：壁纸层嵌入、任意全屏画布、点击穿透（见 docs/14 §5.3）。
  */
 import { join } from 'node:path'
-import { screen, BrowserWindow, type Session } from 'electron'
+import { nativeTheme, powerMonitor, screen, BrowserWindow, type Session } from 'electron'
 import {
   IPC,
   PLUGIN_WIDGET_WINDOW_LEVELS,
   type Logger,
   type PluginWidgetInfo,
+  type PluginWidgetMaterialEvent,
   type PluginWidgetLayout,
   type PluginWidgetLayoutEntry,
   type PluginWidgetWindowLevel,
@@ -34,6 +35,12 @@ import {
   WIDGET_MIN_HEIGHT,
   WIDGET_MIN_WIDTH,
 } from './widget-layout.js'
+import {
+  spanWallpaperRect,
+  watchWallpaper,
+  wallpaperRect,
+  type Wallpaper,
+} from './widget-wallpaper.js'
 import { attachDesktopOwner, detachDesktopOwner } from './widget-desktop-layer.js'
 import {
   nativeHandleToNumber,
@@ -45,8 +52,11 @@ import {
 export const PLUGIN_WIDGET_MAX_WINDOWS = 8
 
 const PERSIST_DEBOUNCE_MS = 250
+const WALLPAPER_RETRY_MIN_MS = 1000
+const WALLPAPER_RETRY_MAX_MS = 30_000
 
 export interface WidgetManagerOptions {
+  liquidGlass: () => boolean
   userData: string
   logger: Logger
   isDev: boolean
@@ -83,6 +93,7 @@ interface WidgetRecord {
   desktopGuardFailed: boolean
   /** 最近一次 Show Desktop 恢复尝试时刻（用于限频，避免死循环） */
   restoreAttempts: number[]
+  materialTimer?: NodeJS.Timeout
   persistTimer?: NodeJS.Timeout
   loadTask?: Promise<void>
 }
@@ -112,8 +123,32 @@ export class WidgetManager {
   private readonly records = new Map<string, WidgetRecord>()
   private persistTimer: NodeJS.Timeout | undefined
   private disposed = false
+  private locked = false
+  private suspended = false
+  private readonly lock = () => {
+    this.locked = true
+    this.syncWallpaper()
+  }
+  private readonly unlock = () => {
+    this.locked = false
+    this.syncWallpaper()
+  }
+  private readonly suspend = () => {
+    this.suspended = true
+    this.syncWallpaper()
+  }
+  private readonly resume = () => {
+    this.suspended = false
+    this.syncWallpaper()
+  }
+  private wallpaper: Wallpaper | 'live' | undefined
+  private observer: ReturnType<typeof watchWallpaper> | undefined
+  private wallpaperRetryTimer: NodeJS.Timeout | undefined
+  private wallpaperRetryDelay = WALLPAPER_RETRY_MIN_MS
   private readonly onDisplayChange = (): void => {
     this.clampAllToDisplays()
+    this.updateRegion()
+    for (const record of this.records.values()) this.sendMaterial(record, false)
   }
 
   constructor(options: WidgetManagerOptions) {
@@ -128,6 +163,11 @@ export class WidgetManager {
   async init(): Promise<void> {
     this.layout = await readWidgetLayout(this.options.userData)
     screen.on('display-metrics-changed', this.onDisplayChange)
+    nativeTheme.on('updated', this.syncWallpaper)
+    powerMonitor.on('lock-screen', this.lock)
+    powerMonitor.on('unlock-screen', this.unlock)
+    powerMonitor.on('suspend', this.suspend)
+    powerMonitor.on('resume', this.resume)
     screen.on('display-added', this.onDisplayChange)
     screen.on('display-removed', this.onDisplayChange)
   }
@@ -178,6 +218,7 @@ export class WidgetManager {
       if (existing !== undefined) this.destroyRecord(key, existing)
       this.createRecord(info, entry, signature)
     }
+    this.syncWallpaper()
   }
 
   /** 桌面小组件布局快照（含默认值补齐后的条目）。 */
@@ -311,6 +352,15 @@ export class WidgetManager {
   async dispose(): Promise<void> {
     if (this.disposed) return
     this.disposed = true
+    nativeTheme.removeListener('updated', this.syncWallpaper)
+    powerMonitor.removeListener('lock-screen', this.lock)
+    powerMonitor.removeListener('unlock-screen', this.unlock)
+    powerMonitor.removeListener('suspend', this.suspend)
+    powerMonitor.removeListener('resume', this.resume)
+    this.clearWallpaperRetry(true)
+    this.observer?.stop()
+    this.observer = undefined
+    this.wallpaper = undefined
     screen.removeListener('display-metrics-changed', this.onDisplayChange)
     screen.removeListener('display-added', this.onDisplayChange)
     screen.removeListener('display-removed', this.onDisplayChange)
@@ -465,16 +515,36 @@ export class WidgetManager {
       })
       this.schedulePersist()
     }
+    const reposition = (): void => {
+      if (!this.observer || record.materialTimer) return
+      record.materialTimer = setTimeout(() => {
+        delete record.materialTimer
+        this.updateRegion()
+        if (this.wallpaper && this.wallpaper !== 'live') this.sendMaterial(record, false)
+      }, 16)
+    }
+    win.on('show', () => {
+      this.syncWallpaper()
+      this.sendMaterial(record)
+    })
+    win.on('hide', this.syncWallpaper)
+    win.on('move', reposition)
+    win.on('resize', reposition)
     win.on('move', schedule)
     win.on('resize', schedule)
     // desktop 层：Win+D / Win+M / 任务栏「显示桌面」会最小化普通窗口；这里立即恢复
     win.on('minimize', () => this.onWidgetMinimize(record))
     win.on('closed', () => {
       const current = this.records.get(key)
-      if (current === record) this.records.delete(key)
+      clearTimeout(record.materialTimer)
+      if (current === record) {
+        this.records.delete(key)
+        this.syncWallpaper()
+      }
       if (record.persistTimer !== undefined) clearTimeout(record.persistTimer)
       record.restoreAttempts = []
     })
+    win.webContents.on('will-navigate', (event) => event.preventDefault())
     win.webContents.on('did-finish-load', () => {
       this.sendMaterial(record)
     })
@@ -657,20 +727,132 @@ export class WidgetManager {
     timer.unref?.()
   }
 
-  /** 保留 IPC 契约，但运行时材质固定为 none。 */
-  private sendMaterial(record: WidgetRecord): void {
-    if (record.win.isDestroyed()) return
-    const payload = {
-      pluginId: record.info.pluginId,
-      widgetId: record.info.id,
-      material: resolveWidgetWindowMaterial(record.info.windowMaterial),
+  // Native material stays off. Keep the wallpaper source only while needed.
+  readonly syncWallpaper = (): void => {
+    const active =
+      !this.disposed &&
+      this.platform === 'win32' &&
+      !this.locked &&
+      !this.suspended &&
+      [...this.records.values()].some(({ win }) => !win.isDestroyed() && win.isVisible()) &&
+      this.options.liquidGlass() &&
+      !nativeTheme.prefersReducedTransparency &&
+      !nativeTheme.shouldUseHighContrastColors &&
+      !nativeTheme.inForcedColorsMode
+    if (!active) this.clearWallpaperRetry(true)
+    if (active === Boolean(this.observer)) {
+      if (active) {
+        this.clearWallpaperRetry(false)
+        this.updateRegion()
+      }
+      return
     }
-    const send = (): void => {
-      if (record.win.isDestroyed()) return
-      record.win.webContents.send(IPC.plugins.widgetMaterial, payload)
+    if (active) {
+      this.startWallpaperObserver()
+    } else {
+      this.observer?.stop()
+      this.observer = undefined
+      this.wallpaper = undefined
+      for (const record of this.records.values()) this.sendMaterial(record)
     }
-    if (record.win.webContents.isLoading()) record.win.webContents.once('did-finish-load', send)
-    else send()
+  }
+
+  private startWallpaperObserver(): void {
+    this.clearWallpaperRetry(false)
+    const observer = watchWallpaper(
+      (image) => {
+        if (this.observer !== observer) return
+        this.wallpaperRetryDelay = WALLPAPER_RETRY_MIN_MS
+        this.wallpaper = image
+        if (image === 'live') this.updateRegion()
+        for (const record of this.records.values()) this.sendMaterial(record)
+      },
+      () => {
+        if (this.observer !== observer) return
+        this.observer = undefined
+        this.wallpaper = undefined
+        for (const record of this.records.values()) this.sendMaterial(record)
+        this.scheduleWallpaperRetry()
+      },
+    )
+    this.observer = observer
+  }
+
+  private scheduleWallpaperRetry(): void {
+    if (this.disposed || this.wallpaperRetryTimer !== undefined) return
+    const delay = this.wallpaperRetryDelay
+    this.wallpaperRetryDelay = Math.min(delay * 2, WALLPAPER_RETRY_MAX_MS)
+    this.wallpaperRetryTimer = setTimeout(() => {
+      this.wallpaperRetryTimer = undefined
+      this.syncWallpaper()
+    }, delay)
+    this.wallpaperRetryTimer.unref?.()
+  }
+
+  private clearWallpaperRetry(resetDelay: boolean): void {
+    if (this.wallpaperRetryTimer !== undefined) {
+      clearTimeout(this.wallpaperRetryTimer)
+      this.wallpaperRetryTimer = undefined
+    }
+    if (resetDelay) this.wallpaperRetryDelay = WALLPAPER_RETRY_MIN_MS
+  }
+
+  private updateRegion(): void {
+    if (!this.observer || !this.wallpaper || (this.wallpaper !== 'live' && !this.wallpaper.origin))
+      return
+    // Only desktop coordinates leave the host. Never accept capture bounds from a plugin.
+    const bounds = [...this.records.values()]
+      .filter(({ win }) => !win.isDestroyed() && win.isVisible())
+      .map(({ win }) => screen.dipToScreenRect(win, win.getContentBounds()))
+    this.observer.update(bounds)
+  }
+
+  private sendMaterial(record: WidgetRecord, includeImage = true): void {
+    const { win, info } = record
+    if (win.isDestroyed() || !win.isVisible() || win.webContents.isLoadingMainFrame()) return
+    const payload: PluginWidgetMaterialEvent = {
+      pluginId: info.pluginId,
+      widgetId: info.id,
+      material: resolveWidgetWindowMaterial(info.windowMaterial),
+      wallpaper: null,
+    }
+    if (this.wallpaper === 'live') {
+      payload.wallpaper = 'live'
+    } else if (this.wallpaper) {
+      const bounds = win.getContentBounds()
+      const display = screen.getDisplayMatching(bounds)
+      if (this.wallpaper.style === '22') {
+        const area = screen
+          .getAllDisplays()
+          .map((d) => screen.dipToScreenRect(null, d.bounds))
+          .reduce((a, b) => {
+            const x = Math.min(a.x, b.x)
+            const y = Math.min(a.y, b.y)
+            return {
+              x,
+              y,
+              width: Math.max(a.x + a.width, b.x + b.width) - x,
+              height: Math.max(a.y + a.height, b.y + b.height) - y,
+            }
+          })
+        payload.wallpaper = spanWallpaperRect(
+          this.wallpaper,
+          screen.dipToScreenRect(win, bounds),
+          area,
+          display.scaleFactor,
+        )
+      } else {
+        const frameBounds = this.wallpaper.origin ? screen.dipToScreenRect(win, bounds) : bounds
+        payload.wallpaper = wallpaperRect(
+          this.wallpaper,
+          frameBounds,
+          display.bounds,
+          display.scaleFactor,
+        )
+      }
+      if (includeImage) payload.wallpaper.jpeg = this.wallpaper.jpeg
+    }
+    win.webContents.send(IPC.plugins.widgetMaterial, payload)
   }
 
   /**
