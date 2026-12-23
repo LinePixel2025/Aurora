@@ -204,3 +204,9 @@ OS 级沙箱（AppContainer / 受限令牌 / 作业对象）· Anthropic 原生�
   记录见 `artifacts/04-observability-and-eval.md` 与 `artifacts/04-eval-baseline.json`；
   主树提交 `64e890b`，CI 改动经 `risk/agent-eval-ci` 分支与 PR #35 squash 合入
   （`ab3b81a`），后续阶段从该提交继续。
+- 2026-12-23：阶段 5（T5.1–T5.4）完成实现与验收：工具结果统一数据边界与权限风险说明、
+  图片缓存 64 条 / 32 MiB LRU、会话存储 v8 append-only JSONL（半行恢复、原子 compaction、
+  v7 原位迁移 / 可回滚、2000 条触顶告知）与四块纯搬迁全部落地；
+  相关内核 715 条单测、全量冒烟 317/317、Center Web 116/116、build / typecheck 全绿。
+  JSONL 每消息持久化基准写放大降低 99.29%，阶段记录见 `artifacts/05-safety-and-storage.md`；
+  实现提交止于 `77200fa`，下一阶段 T6 尚未开始。
