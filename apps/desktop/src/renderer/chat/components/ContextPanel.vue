@@ -165,18 +165,28 @@ const foregroundLabel = computed(() => summary.value?.foreground?.app ?? '不可
 let timer: number | null = null
 
 function refreshAll(): void {
+  // 仅供界面显示的轮询：窗口隐藏时不拉系统感知与课堂桥接。
+  if (document.visibilityState !== 'visible' || windowStore.state.visible.chat === false) return
   void perception.refresh()
   void refreshClassisland()
+}
+
+function onVisibilityChange(): void {
+  if (document.visibilityState === 'visible') refreshAll()
 }
 
 onMounted(() => {
   refreshAll()
   timer = window.setInterval(refreshAll, 30_000)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('focus', refreshAll)
 })
 
 onUnmounted(() => {
   if (timer !== null) window.clearInterval(timer)
   timer = null
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  window.removeEventListener('focus', refreshAll)
 })
 
 // 模式 / provider 切换导致卡片出现时立即取一次，不等下一轮轮询

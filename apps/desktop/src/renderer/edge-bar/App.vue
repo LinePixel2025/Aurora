@@ -19,7 +19,7 @@
  * 垂直居中 + 展开态宿主」推导，可见 / 可点区域再由原生 shape 裁切，不参与用户拖动，
  * 因此模板里不挂 `drag-region`（不在 `useWindowDrag` 的清单里，docs/07 §2.2）。
  */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import type {
   FileAwarenessAnalysisStage,
   FileAwarenessNote,
@@ -30,7 +30,8 @@ import type {
 import AppButton from '../shared/components/AppButton.vue'
 import StatusDot from '../shared/components/StatusDot.vue'
 import ZoomBadge from '../shared/components/ZoomBadge.vue'
-import PluginWidgetStrip from '../plugins/PluginWidgetStrip.vue'
+// 首次展开面板时才加载插件小组件（内含面板 schema 校验与渲染器），收起态首屏不预载。
+const PluginWidgetStrip = defineAsyncComponent(() => import('../plugins/PluginWidgetStrip.vue'))
 import {
   BookOpen,
   ChevronDown,
@@ -40,7 +41,7 @@ import {
   MessageSquare,
   SettingsGear,
   X,
-} from '@aurora/shared/browser'
+} from '@aurora/shared/browser/icons'
 import {
   useModeStore,
   usePerceptionStore,

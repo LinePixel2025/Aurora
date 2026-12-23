@@ -21,7 +21,7 @@ import type {
   WindowName,
   WindowState,
 } from '@aurora/shared'
-import { deepClone } from '@aurora/shared/browser'
+import { deepClone } from '@aurora/shared/utils/object'
 import { applyAppearance } from './appearance.js'
 import { createLoadGate } from './load-gate.js'
 

@@ -16,7 +16,19 @@
       "default": "./dist/browser.js"
     },
     "./browser/markdown/md.css": "./dist/browser/markdown/md.css",
-    "./browser/theme.css": "./dist/browser/theme.css"
+    "./browser/theme.css": "./dist/browser/theme.css",
+    "./browser/icons": {
+      "types": "./dist/browser/icons.d.ts",
+      "default": "./dist/browser/icons.js"
+    },
+    "./plugin/themes": {
+      "types": "./dist/plugin/themes.d.ts",
+      "default": "./dist/plugin/themes.js"
+    },
+    "./utils/object": {
+      "types": "./dist/utils/object.d.ts",
+      "default": "./dist/utils/object.js"
+    }
   },
   "files": [
     "dist"

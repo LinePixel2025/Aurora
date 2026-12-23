@@ -4260,7 +4260,10 @@ async function bootstrap(): Promise<void> {
   let gameModeEdgeBarWasVisible = false
   gameMode = new GameModeController({
     enabled: () => settings!.get().general.gameMode.enabled,
-    watcher: new WindowsGameModeWatcher({ logger: logger.child('game-mode') }),
+    watcher: new WindowsGameModeWatcher({
+      logger: logger.child('game-mode'),
+      helperDir: join(app.getPath('userData'), 'native'),
+    }),
     logger: logger.child('game-mode'),
     enter: async () => {
       gameModeEdgeBarWasVisible = windows?.isVisible('edge-bar') === true

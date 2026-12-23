@@ -338,6 +338,7 @@ function openFirst(event: KeyboardEvent) {
               type="button"
               class="nav-item"
               :class="{ active: active === item.id }"
+              :data-page="item.id"
               :aria-current="active === item.id ? 'page' : undefined"
               @click="select(item.id)"
             >

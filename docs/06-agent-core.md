@@ -225,6 +225,13 @@ export interface LlmProvider {
   被淘汰的会话下次 `ensureLoaded` 自动重读；`summaries()` 不再把每个会话的消息都常驻内存 ——
   它先用 `summaryCache` 命中已算过的摘要，未装载的会话按「读盘 → 算摘要 → 立即释放消息」处理，
   因此 `chat:sessions` 的内存占用与磁盘会话总量脱钩。
+- **持久化摘要索引（2026-12-23 性能轮）**：会话文件原子写成功后更新不含 `active` 的摘要索引，
+  经串行队列合并写入 `<dir>/.summary-index`（无 `.json` 后缀的隐藏文件，不进 `listSessions()` 扫描）。
+  写盘期间又有新追加 / 元数据变更（`dirty` 重新点亮）时不回填旧快照。
+  `summaries()` 冷缓存时优先读索引；索引缺失、条目缺失或损坏时走原摘要生成逻辑补建并回写。
+  为保证外部手改 / 并发磁盘变更不被旧索引盖住，索引命中前会核对会话文件 `mtimeMs`（只 stat 不读正文）；
+  列表排序、`active` 附加规则、会话文件格式与逐条读失败隔离语义不变。写索引失败只记告警，
+  不影响会话正文提交，下次列表读取自动重建。
 - 上下文窗口管理：超长自动摘要压缩（P1）；v1 先按 **字符上限（默认 60k）** 截断旧消息并保留系统提示词，
   且截断时保证「assistant(toolCalls) + 其后 tool 结果」成对保留。
 - **工具调用配对修复（2026-11，防服务端 400）**：OpenAI 兼容服务要求
@@ -914,9 +921,12 @@ interface AgentHostDeps {
      覆盖窗口化 / 无边框游戏；
   2. `SHQueryUserNotificationState()` 是否返回 `QUNS_RUNNING_D3D_FULL_SCREEN` ——
      覆盖 Game Bar 被禁用时的独占全屏 D3D 游戏，同时避开 PowerPoint 等普通全屏窗口。
-- 检测在**单条常驻 PowerShell 子进程**里完成（只在这一特性开启且平台为 Windows 时启动）；
-  首次加载 P/Invoke 后按短周期读取进程与系统状态，只在状态翻转时向主进程输出一行，避免每轮
-  新建 PowerShell / 重复 `Add-Type`。检测失败按「不在游戏中」降级，只记 debug 日志。
+- 检测优先在**编译好的轻量 C# 帮助程序**（`userData/native/aurora-game-probe.exe`）里完成
+  （只在特性开启且平台为 Windows 时启动）：用系统 .NET Framework `csc.exe` 首次编译一次，
+  用 Toolhelp 快照查 `GameBarPresenceWriter.exe`、P/Invoke 查 `SHQueryUserNotificationState`，
+  只在状态翻转时输出 `AURORA_GAME|<active>|<reason>`；同时持有主进程 `SYNCHRONIZE` 句柄，
+  主进程退出时等待立即返回并结束探针。没有 `csc.exe`、编译失败或探针异常退出时回退到原
+  PowerShell 常驻探针，输出协议与关闭联动 / 异常降级的语义保持一致。
 - 进入游戏：提示条若当时可见则记住该状态并隐藏；随后调用文件自感知 `suspend()`，停止文件监听、
   最近使用轮询与队列推进，但不删除已排队任务、状态或笔记。正在执行的那一次提取 / 分析允许收尾。
 - 退出游戏：文件自感知 `resume()` 并按当前设置重新监听与扫描；提示条只在进入前确实可见、

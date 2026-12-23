@@ -5,7 +5,8 @@
  * 外观设置负责强调色与毛玻璃，插件只允许覆盖表面 / 文字 / 边框 / 圆角。
  * 切换前先清掉上一组变量，避免插件禁用后残留一份"幽灵主题"。
  */
-import { PLUGIN_THEME_TOKENS, type PluginThemeInfo } from '@aurora/shared/browser'
+import { PLUGIN_THEME_TOKENS } from '@aurora/shared/plugin/themes'
+import type { PluginThemeInfo } from '@aurora/shared/browser'
 
 const TOKEN_SET = new Set<string>(PLUGIN_THEME_TOKENS)
 

@@ -11,6 +11,8 @@ import { dirname, join } from 'node:path'
 export interface FileSystemPort {
   exists(path: string): Promise<boolean>
   readFile(path: string): Promise<string>
+  /** 可选：文件修改时间与大小（会话摘要索引的新鲜度核对用）。 */
+  stat?(path: string): Promise<{ mtimeMs: number; size: number }>
   /** 二进制读；Office 快照与回滚必须走它，不能借 UTF-8 往返。 */
   readFileBytes?(path: string): Promise<Uint8Array>
   /** 原子写：写临时文件后 rename（docs/08 §2）。 */
@@ -34,6 +36,10 @@ export const nodeFileSystem: FileSystemPort = {
   },
   async readFile(path) {
     return fs.readFile(path, 'utf8')
+  },
+  async stat(path) {
+    const info = await fs.stat(path)
+    return { mtimeMs: info.mtimeMs, size: info.size }
   },
   async readFileBytes(path) {
     return fs.readFile(path)

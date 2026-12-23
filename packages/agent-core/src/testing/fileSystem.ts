@@ -11,9 +11,14 @@ export class TestFileSystem implements FileSystemPort {
   readonly files = new Map<string, string>()
   readonly writeLog: string[] = []
   failNextWrite = false
+  private clock = 1_700_000_000_000
+  private readonly mtimes = new Map<string, { mtimeMs: number; size: number }>()
 
   constructor(seed: Record<string, string> = {}) {
-    for (const [path, content] of Object.entries(seed)) this.files.set(path, content)
+    for (const [path, content] of Object.entries(seed)) {
+      this.files.set(path, content)
+      this.mtimes.set(path, { mtimeMs: this.clock++, size: content.length })
+    }
   }
 
   exists(path: string): Promise<boolean> {
@@ -26,6 +31,16 @@ export class TestFileSystem implements FileSystemPort {
     return Promise.resolve(content)
   }
 
+  stat(path: string): Promise<{ mtimeMs: number; size: number }> {
+    const info = this.mtimes.get(path)
+    if (info === undefined) return Promise.reject(new Error(`ENOENT: ${path}`))
+    return Promise.resolve({ ...info })
+  }
+
+  private recordStat(path: string, content: string): void {
+    this.mtimes.set(path, { mtimeMs: this.clock++, size: content.length })
+  }
+
   writeFileAtomic(path: string, content: string): Promise<void> {
     this.writeLog.push(path)
     if (this.failNextWrite) {
@@ -33,6 +48,7 @@ export class TestFileSystem implements FileSystemPort {
       return Promise.reject(new Error('EACCES: 模拟写盘失败'))
     }
     this.files.set(path, content)
+    this.recordStat(path, content)
     return Promise.resolve()
   }
 
@@ -41,11 +57,14 @@ export class TestFileSystem implements FileSystemPort {
     if (content === undefined) return Promise.reject(new Error(`ENOENT: ${from}`))
     this.files.set(to, content)
     this.files.delete(from)
+    this.mtimes.set(to, this.mtimes.get(from) ?? { mtimeMs: this.clock++, size: content.length })
+    this.mtimes.delete(from)
     return Promise.resolve()
   }
 
   remove(path: string): Promise<void> {
     this.files.delete(path)
+    this.mtimes.delete(path)
     return Promise.resolve()
   }
 

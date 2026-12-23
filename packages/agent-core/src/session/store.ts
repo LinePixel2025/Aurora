@@ -40,6 +40,9 @@ import {
 } from './types.js'
 
 export const SESSION_WRITE_DEBOUNCE_MS = 300
+export const SESSION_SUMMARY_INDEX_FILE = '.summary-index'
+const SUMMARY_INDEX_FLUSH_DEBOUNCE_MS = 200
+const SESSION_SUMMARY_INDEX_VERSION = 1
 const MAX_BACKUPS = 3
 /** 单会话保留的提问留痕条数（有界环）：长会话也不让 `asks` 无限增长 */
 export const MAX_ASK_RECORDS = 50
@@ -114,6 +117,17 @@ export interface SessionStoreOptions {
   onWriteError?: (error: Error) => void
 }
 
+interface SessionSummaryIndexEntry {
+  summary: SessionSummary
+  mtimeMs?: number
+  size?: number
+}
+
+interface SessionSummaryIndexFile {
+  version: number
+  entries: Record<string, SessionSummaryIndexEntry>
+}
+
 /** 会话 id 白名单：只允许 `[A-Za-z0-9_-]`，其余一律归一为 `settings` */
 export function normalizeSessionId(raw: string): string {
   const trimmed = raw.trim()
@@ -166,6 +180,13 @@ export class SessionStore {
    * 意义：`summaries()` 不必为了算标题 / 条数把每个会话的消息常驻内存，也不会重复读盘。
    */
   private readonly summaryCache = new Map<string, SessionSummary>()
+  /** 持久化摘要索引的内存镜像；`summaryIndexLoaded` 前先从磁盘装载。 */
+  private summaryIndex = new Map<string, SessionSummaryIndexEntry>()
+  private summaryIndexLoaded = false
+  private summaryIndexLoading: Promise<void> | undefined
+  private summaryIndexDirty = false
+  private summaryIndexQueue: Promise<void> = Promise.resolve()
+  private summaryIndexTimer: ReturnType<typeof setTimeout> | undefined
   private readonly dirty = new Set<string>()
   private readonly writing = new Map<string, Promise<void>>()
   private readonly timers = new Map<string, NodeJS.Timeout>()
@@ -475,6 +496,10 @@ export class SessionStore {
     this.metaCache.delete(id)
     this.askCache.delete(id)
     this.summaryCache.delete(id)
+    if (this.summaryIndex.delete(id)) {
+      this.summaryIndexDirty = true
+      void this.persistSummaryIndex()
+    }
     this.lastAccess.delete(id)
     this.loaded.delete(id)
     this.loading.delete(id)
@@ -934,11 +959,20 @@ export class SessionStore {
   async summaries(activeId?: string): Promise<SessionSummary[]> {
     const normalizedActive = activeId === undefined ? undefined : normalizeSessionId(activeId)
     const items: SessionSummary[] = []
+    await this.ensureSummaryIndexLoaded()
+    let indexChanged = false
     for (const id of await this.listSessions()) {
       // 摘要缓存命中：不读盘、不装载消息（写盘排队时会被 `scheduleWrite` 失效）
       const cached = this.summaryCache.get(id)
       if (cached !== undefined) {
         items.push(this.withActive(cached, normalizedActive))
+        continue
+      }
+      // 持久化摘要索引命中且与会话文件 mtime/size 对齐：只读一次紧凑索引，不读几十 KiB 正文。
+      const indexed = await this.freshIndexedSummary(id)
+      if (indexed !== undefined) {
+        this.summaryCache.set(id, indexed)
+        items.push(this.withActive(indexed, normalizedActive))
         continue
       }
       // 未装载过的会话只**临时**装载：算完摘要立刻释放消息数组（`metaCache` 保留），
@@ -960,8 +994,11 @@ export class SessionStore {
       const summary = this.buildSummary(id, messages, this.metaCache.get(id) ?? {})
       this.summaryCache.set(id, summary)
       if (!wasLoaded) this.releaseTransient(id)
+      await this.recordSummaryIndex(id, summary)
+      indexChanged = true
       items.push(this.withActive(summary, normalizedActive))
     }
+    if (indexChanged || this.summaryIndexDirty) this.scheduleSummaryIndexPersist(0)
     return items.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
   }
 
@@ -1054,11 +1091,17 @@ export class SessionStore {
       await this.writeNow(id)
     }
     await Promise.all([...this.writing.values()].map((task) => task.catch(() => undefined)))
+    if (this.summaryIndexTimer !== undefined) {
+      clearTimeout(this.summaryIndexTimer)
+      this.summaryIndexTimer = undefined
+    }
+    await this.persistSummaryIndex()
   }
 
   dispose(): void {
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()
+    if (this.summaryIndexTimer !== undefined) clearTimeout(this.summaryIndexTimer)
   }
 
   // ───────────────────────── 内部 ─────────────────────────
@@ -1187,6 +1230,139 @@ export class SessionStore {
     if (this.dirty.has(id) || this.timers.has(id)) return
     if (this.loading.has(id)) return
     this.evictSession(id)
+  }
+
+  // ───────────────────────── 持久化摘要索引 ─────────────────────────
+
+  private summaryIndexPath(): string {
+    return join(this.dir, SESSION_SUMMARY_INDEX_FILE)
+  }
+
+  private ensureSummaryIndexLoaded(): Promise<void> {
+    if (this.summaryIndexLoaded) return Promise.resolve()
+    if (this.summaryIndexLoading !== undefined) return this.summaryIndexLoading
+    this.summaryIndexLoading = (async () => {
+      try {
+        if (!(await this.fs.exists(this.summaryIndexPath()))) return
+        const raw = await this.fs.readFile(this.summaryIndexPath())
+        const parsed: unknown = JSON.parse(raw)
+        const record = parsed as Partial<SessionSummaryIndexFile> | null
+        if (
+          record !== null &&
+          typeof record === 'object' &&
+          record.version === SESSION_SUMMARY_INDEX_VERSION &&
+          typeof record.entries === 'object' &&
+          record.entries !== null &&
+          !Array.isArray(record.entries)
+        ) {
+          const next = new Map<string, SessionSummaryIndexEntry>()
+          for (const [key, entry] of Object.entries(record.entries)) {
+            const normalizedId = normalizeSessionId(key)
+            if (normalizedId !== key || entry === null || typeof entry !== 'object') continue
+            const summary = (entry as SessionSummaryIndexEntry).summary
+            if (!isSessionSummaryShape(summary) || summary.id !== key) continue
+            const clean = sanitizeIndexedSummary(summary)
+            const mtimeMs = (entry as SessionSummaryIndexEntry).mtimeMs
+            const size = (entry as SessionSummaryIndexEntry).size
+            next.set(key, {
+              summary: clean,
+              ...(typeof mtimeMs === 'number' && Number.isFinite(mtimeMs) ? { mtimeMs } : {}),
+              ...(typeof size === 'number' && Number.isFinite(size) ? { size } : {}),
+            })
+          }
+          // 读索引期间内存里新产生的条目比盘上更新，保留内存项。
+          for (const [id, entry] of this.summaryIndex) next.set(id, entry)
+          this.summaryIndex = next
+        } else {
+          this.summaryIndexDirty = true
+        }
+      } catch {
+        this.summaryIndexDirty = true
+      } finally {
+        this.summaryIndexLoaded = true
+        this.summaryIndexLoading = undefined
+      }
+    })()
+    return this.summaryIndexLoading
+  }
+
+  private async freshIndexedSummary(id: string): Promise<SessionSummary | undefined> {
+    if (!this.summaryIndexLoaded) return undefined
+    const entry = this.summaryIndex.get(id)
+    if (entry === undefined) return undefined
+    // 会话正在排队写盘 / 写盘中时以内存快照为准，不用盘上旧索引。
+    if (this.dirty.has(id) || this.timers.has(id)) return undefined
+    if (entry.mtimeMs !== undefined && this.fs.stat !== undefined) {
+      try {
+        const stat = await this.fs.stat(sessionFilePath(this.dir, id))
+        if (stat.mtimeMs !== entry.mtimeMs) return undefined
+        if (entry.size !== undefined && stat.size !== entry.size) return undefined
+      } catch {
+        return undefined
+      }
+    }
+    return { ...entry.summary }
+  }
+
+  private async recordSummaryIndex(id: string, summary: SessionSummary): Promise<void> {
+    const clean = sanitizeIndexedSummary(summary)
+    const { active: _active, ...withoutActive } = clean
+    void _active
+    let stamp: { mtimeMs?: number; size?: number } = {}
+    if (this.fs.stat !== undefined) {
+      try {
+        stamp = await this.fs.stat(sessionFilePath(this.dir, id))
+      } catch {
+        stamp = {}
+      }
+    }
+    this.summaryIndex.set(id, { summary: withoutActive, ...stamp })
+    this.summaryIndexDirty = true
+  }
+
+  private persistSummaryIndex(): Promise<void> {
+    if (this.summaryIndexTimer !== undefined) {
+      clearTimeout(this.summaryIndexTimer)
+      this.summaryIndexTimer = undefined
+    }
+    this.summaryIndexQueue = this.summaryIndexQueue
+      .catch(() => undefined)
+      .then(async () => {
+        if (!this.summaryIndexDirty) return
+        this.summaryIndexDirty = false
+        await this.ensureSummaryIndexLoaded()
+        // 装载索引期间若有新变更，下一次调度会覆盖；这里直接快照当前内存。
+        this.summaryIndexDirty = false
+        const entries: Record<string, SessionSummaryIndexEntry> = {}
+        for (const [id, entry] of this.summaryIndex) entries[id] = entry
+        const payload: SessionSummaryIndexFile = {
+          version: SESSION_SUMMARY_INDEX_VERSION,
+          entries,
+        }
+        try {
+          await this.fs.writeFileAtomic(this.summaryIndexPath(), `${JSON.stringify(payload)}\n`)
+        } catch (error) {
+          this.summaryIndexDirty = true
+          this.logger.warn('会话摘要索引写入失败（不影响会话正文）', {
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
+      })
+    return this.summaryIndexQueue
+  }
+
+  private scheduleSummaryIndexPersist(delayMs = SUMMARY_INDEX_FLUSH_DEBOUNCE_MS): void {
+    if (delayMs <= 0) {
+      void this.persistSummaryIndex()
+      return
+    }
+    if (this.summaryIndexTimer !== undefined) return
+    const timer = setTimeout(() => {
+      this.summaryIndexTimer = undefined
+      void this.persistSummaryIndex()
+    }, delayMs)
+    timer.unref?.()
+    this.summaryIndexTimer = timer
   }
 
   /**
@@ -1349,7 +1525,16 @@ export class SessionStore {
             sessionFilePath(this.dir, id),
             `${JSON.stringify(payload, null, 2)}\n`,
           )
+          // 会话正文原子提交成功后刷新进程内摘要与内存索引（磁盘索引合并去抖落盘）。
+          // 写盘期间又有新 append / meta 变更（dirty 重新点亮）时跳过：保留 scheduleWrite 已失效的结果。
+          if (!this.dirty.has(id)) {
+            const summary = this.buildSummary(id, payload.messages, meta)
+            this.summaryCache.set(id, summary)
+            await this.recordSummaryIndex(id, summary)
+            await this.persistSummaryIndex()
+          }
         } catch (error) {
+          this.summaryCache.delete(id)
           const wrapped = error instanceof Error ? error : new Error(String(error))
           // 只在**会话还在缓存里**时重新点亮脏标记：写盘失败与 `remove()` 并发时，
           // `remove()` 已经清过 dirty 并删了文件 —— 无脑 `add` 会让退出前的 `flush()`
@@ -1394,6 +1579,27 @@ function isStoredMessage(value: unknown): value is StoredMessage {
     typeof candidate['createdAt'] === 'string' &&
     (role === 'user' || role === 'assistant' || role === 'tool' || role === 'system')
   )
+}
+
+function isSessionSummaryShape(value: unknown): value is SessionSummary {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const item = value as Partial<SessionSummary>
+  return (
+    typeof item.id === 'string' &&
+    item.id.length > 0 &&
+    typeof item.title === 'string' &&
+    typeof item.updatedAt === 'string' &&
+    typeof item.messageCount === 'number' &&
+    Number.isFinite(item.messageCount) &&
+    item.messageCount >= 0
+  )
+}
+
+/** 索引里去掉当次调用的 `active` 标记，避免串台。 */
+function sanitizeIndexedSummary(summary: SessionSummary): SessionSummary {
+  const { active: _active, ...rest } = summary
+  void _active
+  return { ...rest }
 }
 
 /**

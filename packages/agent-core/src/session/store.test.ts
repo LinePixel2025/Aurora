@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { createMemoryLogger } from '@aurora/shared'
-import { SessionStore, normalizeSessionId, sessionFilePath } from './store.js'
+import {
+  SESSION_SUMMARY_INDEX_FILE,
+  SessionStore,
+  normalizeSessionId,
+  sessionFilePath,
+} from './store.js'
+import { join } from 'node:path'
 import { SESSION_DIR, TestFileSystem } from '../testing/fileSystem.js'
 import type { StoredMessage } from './types.js'
 
@@ -798,6 +804,62 @@ describe('SessionStore · 读盘错误两态（P2-01）与删除竞态（P2-02�
     expect(fs.readCount).toBe(readsAfterFirst)
   })
 
+  it('持久化摘要索引：重启后冷缓存直接从索引生成列表，损坏或过期时回退重建', async () => {
+    const fs = new CountingFileSystem({})
+    const first = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0, maxMessages: 5 })
+    await first.append('alpha', { role: 'user', content: '第一条问题' })
+    await first.append('alpha', { role: 'assistant', content: '回答' })
+    await first.append('beta', { role: 'user', content: '第二个会话' })
+    await first.setArchived('beta', true)
+    await first.flush()
+    expect(fs.files.has(join(SESSION_DIR, SESSION_SUMMARY_INDEX_FILE))).toBe(true)
+    // 索引不是 `.json` 结尾的会话 id 文件，不会混进 listSessions
+    expect(await first.listSessions()).toEqual(['alpha', 'beta'])
+
+    // 冷缓存重启：除索引外不读任何会话正文文件
+    const readPaths: string[] = []
+    const origRead = fs.readFile.bind(fs)
+    fs.readFile = (path: string) => {
+      readPaths.push(path)
+      return origRead(path)
+    }
+    const second = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0, maxMessages: 5 })
+    const summaries = await second.summaries()
+    expect(summaries.find((s) => s.id === 'alpha')).toMatchObject({
+      title: '第一条问题',
+      messageCount: 2,
+    })
+    expect(summaries.find((s) => s.id === 'beta')?.archived).toBe(true)
+    expect(readPaths.filter((p) => !p.endsWith(SESSION_SUMMARY_INDEX_FILE))).toEqual([])
+
+    // 外部直接改会话文件（mtime 变化）：索引自动失效并读正文更新
+    const alphaPath = sessionFilePath(SESSION_DIR, 'alpha')
+    const current = JSON.parse(fs.files.get(alphaPath) ?? '{}') as {
+      messages: StoredMessage[]
+    }
+    fs.files.set(
+      alphaPath,
+      JSON.stringify({ ...current, messages: [...current.messages, message('user', '外部新增')] }),
+    )
+    fs.writeFileAtomic(alphaPath, fs.files.get(alphaPath) ?? '')
+    const third = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0, maxMessages: 5 })
+    expect((await third.summaries()).find((s) => s.id === 'alpha')?.messageCount).toBe(3)
+
+    // 索引文件损坏：回退正文重建并修复索引
+    fs.files.set(join(SESSION_DIR, SESSION_SUMMARY_INDEX_FILE), '{broken')
+    const fourth = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0, maxMessages: 5 })
+    expect((await fourth.summaries()).map((s) => s.id).sort()).toEqual(['alpha', 'beta'])
+    expect(() =>
+      JSON.parse(fs.files.get(join(SESSION_DIR, SESSION_SUMMARY_INDEX_FILE)) ?? ''),
+    ).not.toThrow()
+
+    // 删除会话同步清索引；写正文失败不更新索引
+    await fourth.remove('beta')
+    expect(await fourth.listSessions()).toEqual(['alpha'])
+    const fifth = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0, maxMessages: 5 })
+    expect((await fifth.summaries()).map((s) => s.id)).toEqual(['alpha'])
+  })
+
   it('超过 maxLoadedSessions 的干净会话被淘汰，重读后内容不丢', async () => {
     const store = new SessionStore({
       dir: SESSION_DIR,
@@ -950,19 +1012,20 @@ describe('SessionStore · 会话 meta 与归档（chat:archiveSession，docs/06 
 
   it('setArchived 幂等：状态未变不写盘（归档与取消归档两侧都是）', async () => {
     const { store, fs } = setup()
+    const sessionWrites = (): number => fs.writeLog.filter((p) => p.endsWith('.json')).length
     await store.append('quick', { role: 'user', content: 'a' })
     await store.setArchived('quick', true)
-    const afterArchive = fs.writeLog.length
+    const afterArchive = sessionWrites()
 
     await store.setArchived('quick', true)
-    expect(fs.writeLog.length).toBe(afterArchive)
+    expect(sessionWrites()).toBe(afterArchive)
     expect(typeof metaOf(fs, 'quick')['archivedAt']).toBe('string')
 
     await store.setArchived('quick', false)
-    expect(fs.writeLog.length).toBe(afterArchive + 1)
-    const afterUnarchive = fs.writeLog.length
+    expect(sessionWrites()).toBe(afterArchive + 1)
+    const afterUnarchive = sessionWrites()
     await store.setArchived('quick', false)
-    expect(fs.writeLog.length).toBe(afterUnarchive)
+    expect(sessionWrites()).toBe(afterUnarchive)
   })
 
   it('取消归档会清掉 archivedAt（不留空值）', async () => {

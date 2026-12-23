@@ -118,6 +118,14 @@ import {
 import type { ComputerUseEvent, ComputerUseStatus } from '@aurora/shared'
 
 const chat = useChat('chat', 'main')
+// 隐藏窗口被回收重建时通过 URL `?session=<id>` 恢复原会话；普通启动不带 query 时保持默认 main。
+const initialRestoreSessionId = (() => {
+  const requested = new URLSearchParams(window.location.search).get('session')?.trim() ?? ''
+  return /^[A-Za-z0-9_-]{1,64}$/.test(requested) ? requested : null
+})()
+if (initialRestoreSessionId !== null) {
+  chat.sessionId.value = initialRestoreSessionId
+}
 const { catalog: centerCatalog } = useCenterOfficialCatalog()
 const {
   sessionId,
@@ -1053,9 +1061,41 @@ onMounted(() => {
     if (!result.ok) return
     slashSkills.value = result.value
   })
+  // 主进程隐藏窗口回收探针：只返回「当前会话 id + 是否允许释放窗口」，绝不外传草稿 / 页面内容。
+  window.__auroraReclaimState = {
+    snapshot() {
+      const attachedTabs = ctxTabs.value.filter((tab) => ctxMountedTabs.value.has(tab.id))
+      const hasTerminalOrBrowser = attachedTabs.some(
+        (tab) => tab.kind === 'terminal' || tab.kind === 'browser',
+      )
+      const hasOtherAttached = attachedTabs.some(
+        (tab) => tab.kind !== 'context' && tab.kind !== 'plans',
+      )
+      const busy =
+        streaming.value ||
+        backgroundRunningCount.value > 0 ||
+        sensitiveRequests.value.length > 0 ||
+        askUserRequests.value.length > 0 ||
+        jobsRunning.value ||
+        subagentRunning.value ||
+        input.value.trim() !== '' ||
+        attachments.value.length > 0 ||
+        recording.value ||
+        sttBusy.value ||
+        tts.speaking.value !== null ||
+        tts.loading.value !== null ||
+        computerUseStatus.value?.active === true ||
+        Object.values(agentBusy.value).some(Boolean) ||
+        hasTerminalOrBrowser ||
+        hasOtherAttached ||
+        document.querySelector('[role="dialog"]') !== null
+      return { locationToken: sessionId.value, busy }
+    },
+  }
 })
 
 onUnmounted(() => {
+  delete window.__auroraReclaimState
   offSensitiveTool?.()
   offSensitiveTool = null
   offAskUserRequest?.()

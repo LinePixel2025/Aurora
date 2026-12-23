@@ -7,7 +7,15 @@
  * 子进程里轮询，避免主进程周期性地新建 PowerShell / 重复 Add-Type。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { Logger } from '@aurora/shared'
+import {
+  GAME_MODE_HELPER_EXE,
+  GAME_MODE_HELPER_SOURCE,
+  gameModeCompilerCandidates,
+} from './game-mode-helper.js'
 
 export const GAME_MODE_PROBE_MARKER = 'AURORA_GAME|'
 const DEFAULT_POLL_MS = 2_000
@@ -37,6 +45,12 @@ export interface GameModeControllerOptions {
 export interface WindowsGameModeWatcherOptions {
   logger: Logger
   pollMs?: number
+  /** 编译后探针缓存目录；默认 `os.tmpdir()/aurora-native`。 */
+  helperDir?: string
+  /** 禁用编译探针（测试或强制走 PowerShell 回退时使用）。 */
+  disableNativeHelper?: boolean
+  /** 可注入 spawn（仅测试使用）。 */
+  spawnProcess?: typeof spawn
 }
 
 /**
@@ -107,6 +121,8 @@ export class WindowsGameModeWatcher implements GameModeWatcherLike {
   private listener: ((snapshot: GameModeSnapshot) => void) | undefined
   private stopped = true
   private stdoutBuffer = ''
+  private generation = 0
+  private fallbackActive = false
 
   constructor(options: WindowsGameModeWatcherOptions) {
     this.options = options
@@ -117,11 +133,137 @@ export class WindowsGameModeWatcher implements GameModeWatcherLike {
     this.stopped = false
     this.listener = listener
     this.stdoutBuffer = ''
+    this.fallbackActive = false
+    const generation = ++this.generation
+    if (
+      this.options.disableNativeHelper ||
+      process.platform !== 'win32' ||
+      (this.options.spawnProcess !== undefined && this.options.helperDir === undefined)
+    ) {
+      this.startPowerShell(generation)
+      return
+    }
+    const dir = this.options.helperDir ?? join(tmpdir(), 'aurora-native')
+    const exePath = join(dir, GAME_MODE_HELPER_EXE)
+    if (existsSync(exePath)) {
+      this.spawnHelper(exePath, generation, true)
+      return
+    }
+    void this.compileHelper(dir, exePath)
+      .then((ok) => {
+        if (this.stopped || this.generation !== generation) return
+        if (ok) this.spawnHelper(exePath, generation, true)
+        else this.startPowerShell(generation)
+      })
+      .catch((error: unknown) => {
+        if (this.stopped || this.generation !== generation) return
+        this.options.logger.warn('游戏模式原生探针编译异常，回退 PowerShell', {
+          error: String(error),
+        })
+        this.startPowerShell(generation)
+      })
+  }
+
+  stop(): void {
+    this.stopped = true
+    this.generation += 1
+    this.listener = undefined
+    this.stdoutBuffer = ''
+    this.fallbackActive = false
+    const child = this.child
+    this.child = undefined
+    if (child !== undefined && !child.killed) child.kill()
+  }
+
+  private compileHelper(dir: string, exePath: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      try {
+        mkdirSync(dir, { recursive: true })
+        const sourcePath = join(dir, 'aurora-game-probe.cs')
+        writeFileSync(sourcePath, GAME_MODE_HELPER_SOURCE, 'utf8')
+        const candidates = gameModeCompilerCandidates(process.env['SystemRoot'] ?? '')
+        const compiler = candidates.find((candidate) => existsSync(candidate))
+        if (compiler === undefined) {
+          resolve(false)
+          return
+        }
+        const spawnFn = this.options.spawnProcess ?? spawn
+        const child = spawnFn(
+          compiler,
+          [
+            '/nologo',
+            '/target:exe',
+            '/platform:anycpu',
+            '/optimize+',
+            `/out:${exePath}`,
+            sourcePath,
+          ],
+          { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] },
+        )
+        let stderr = ''
+        child.stderr?.setEncoding('utf8')
+        child.stderr?.on('data', (chunk: string) => {
+          if (stderr.length < 4_000) stderr += chunk
+        })
+        let settled = false
+        const finish = (ok: boolean): void => {
+          if (settled) return
+          settled = true
+          resolve(ok)
+        }
+        child.on('error', () => finish(false))
+        child.on('exit', (code) => {
+          if (code === 0 && existsSync(exePath)) finish(true)
+          else {
+            this.options.logger.warn('游戏模式原生探针编译失败', { code, stderr: stderr.trim() })
+            finish(false)
+          }
+        })
+      } catch (error) {
+        this.options.logger.warn('游戏模式原生探针编译准备失败', { error: String(error) })
+        resolve(false)
+      }
+    })
+  }
+
+  private spawnHelper(exePath: string, generation: number, allowFallback: boolean): void {
+    if (this.stopped || this.generation !== generation) return
+    this.stdoutBuffer = ''
+    const pollMs = Math.max(500, Math.round(this.options.pollMs ?? DEFAULT_POLL_MS))
+    const spawnFn = this.options.spawnProcess ?? spawn
+    let child: ChildProcess
+    try {
+      child = spawnFn(exePath, [String(pollMs), String(process.pid)], {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+    } catch (error) {
+      this.options.logger.warn('游戏模式原生探针启动异常', { error: String(error) })
+      if (allowFallback) this.startPowerShell(generation)
+      return
+    }
+    this.bindChild(child, generation, () => {
+      if (this.stopped || this.generation !== generation) return
+      if (allowFallback && !this.fallbackActive) {
+        this.options.logger.warn('游戏模式原生探针异常退出，回退 PowerShell')
+        this.fallbackActive = true
+        this.startPowerShell(generation)
+      } else {
+        this.listener?.({ active: false, reason: 'none' })
+      }
+    })
+  }
+
+  private startPowerShell(generation: number): void {
+    if (this.stopped || this.generation !== generation) return
+    this.fallbackActive = true
+    this.stdoutBuffer = ''
     const encoded = Buffer.from(
       windowsGameModeProbeScript(this.options.pollMs),
       'utf16le',
     ).toString('base64')
-    const child = spawn(
+    const spawnFn = this.options.spawnProcess ?? spawn
+    const child = spawnFn(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
       {
@@ -129,42 +271,49 @@ export class WindowsGameModeWatcher implements GameModeWatcherLike {
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     )
+    this.bindChild(child, generation, () => {
+      if (this.stopped || this.generation !== generation) return
+      this.options.logger.warn('游戏模式探针已退出，按不在游戏中处理')
+      this.listener?.({ active: false, reason: 'none' })
+    })
+  }
+
+  private bindChild(
+    child: ChildProcess,
+    generation: number,
+    onExit: (code: number | null, signal: NodeJS.Signals | null) => void,
+  ): void {
     this.child = child
     if (child.stdout === null || child.stderr === null) {
       this.options.logger.warn('游戏模式探针管道不可用，按不在游戏中处理')
-      this.listener?.({ active: false, reason: 'none' })
       child.kill()
+      if (!this.stopped && this.generation === generation) {
+        if (this.child === child) this.child = undefined
+        this.listener?.({ active: false, reason: 'none' })
+      }
       return
     }
     child.stdout.setEncoding('utf8')
-    child.stdout.on('data', (chunk: string) => this.consumeStdout(chunk))
+    child.stdout.on('data', (chunk: string) => {
+      if (this.child === child) this.consumeStdout(chunk)
+    })
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => {
       const message = chunk.trim()
       if (message !== '') this.options.logger.debug('游戏模式探针输出', { message })
     })
+    let failedToStart = false
     child.on('error', (error) => {
-      if (this.stopped) return
-      this.options.logger.warn('游戏模式探针启动失败，按不在游戏中处理', {
-        error: String(error),
-      })
-      this.listener?.({ active: false, reason: 'none' })
+      if (this.stopped || this.generation !== generation || this.child !== child) return
+      failedToStart = true
+      this.options.logger.warn('游戏模式探针启动失败', { error: String(error) })
     })
     child.on('exit', (code, signal) => {
-      if (this.stopped) return
-      this.options.logger.warn('游戏模式探针已退出，按不在游戏中处理', { code, signal })
-      this.listener?.({ active: false, reason: 'none' })
+      if (this.stopped || this.generation !== generation || this.child !== child) return
       this.child = undefined
+      if (!failedToStart) this.options.logger.warn('游戏模式探针已退出', { code, signal })
+      onExit(code, signal)
     })
-  }
-
-  stop(): void {
-    this.stopped = true
-    this.listener = undefined
-    this.stdoutBuffer = ''
-    const child = this.child
-    this.child = undefined
-    if (child !== undefined && !child.killed) child.kill()
   }
 
   private consumeStdout(chunk: string): void {

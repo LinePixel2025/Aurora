@@ -99,7 +99,9 @@ ${liveSource}
           $last = 'live'
         }
       }
-      if ($cap -and $cap.Idle -ge 3) { $delay = 500 }
+      # 画面连续无变化（Idle >= 12）时进入低频保活，静态/暂停壁纸不每 500ms 重截一次。
+      if ($cap -and $cap.Idle -ge 12) { $delay = 2000 }
+      elseif ($cap -and $cap.Idle -ge 3) { $delay = 800 }
     } else {
       if ($cap) { $cap.Dispose(); $cap = $null }
       $settings = Get-ItemProperty 'HKCU:\Control Panel\Desktop'
@@ -250,7 +252,12 @@ export function watchWallpaper(
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
   let stopped = false
   lines.on('line', (line) => {
-    if (!stopped) onChange(parseWallpaper(line))
+    if (stopped) return
+    const trimmed = line.trim()
+    // 忽略 PowerShell 非协议杂行，避免误传 undefined 把当前有效壁纸清掉。
+    if (trimmed === '' || trimmed === 'live' || trimmed === 'clear' || trimmed.includes('|')) {
+      onChange(parseWallpaper(line))
+    }
   })
   const closed = () => {
     if (stopped) return

@@ -51,7 +51,7 @@ public sealed class AuroraWallpaper : IDisposable {
   IntPtr dc, bitmap, old, bits;
   int width, height;
   int[] row, pixels, columns;
-  int left, top, lastWidth, lastHeight;
+  int left, top, lastWidth, lastHeight, lastSize;
   int pendingJump;
   public int Idle {get; private set;}
   public AuroraWallpaper(uint processId) { pid=processId; }
@@ -106,7 +106,7 @@ public sealed class AuroraWallpaper : IDisposable {
     if(!PrintWindow(host,dc,3)) return "live";
     GdiFlush();
     if(GetAncestor(wallpaper,2)!=host || Owner(wallpaper)!=pid) return "live";
-    double ratio=Math.Min(1,Math.Min(1600.0/Math.Max(cw,ch),Math.Sqrt(1300000.0/(cw*ch))));
+    double ratio=Math.Min(1,Math.Min(1280.0/Math.Max(cw,ch),Math.Sqrt(800000.0/(cw*ch))));
     int sw=Math.Max(1,(int)(cw*ratio)), sh=Math.Max(1,(int)(ch*ratio));
     bool black=true,changed=left!=crop.X || top!=crop.Y || cw!=lastWidth || ch!=lastHeight;
     var start=bits+((crop.Y-b.y)*w+crop.X-b.x)*4;
@@ -152,12 +152,16 @@ public sealed class AuroraWallpaper : IDisposable {
     var pin=GCHandle.Alloc(pixels,GCHandleType.Pinned);
     try {
       using(var source=new Bitmap(sw,sh,sw*4,PixelFormat.Format32bppRgb,pin.AddrOfPinnedObject())) {
-        for(int step=1;step<=4;step*=2) {
+        for(int pass=0;pass<2;pass++) {
           using(var stream=new MemoryStream()) {
-            if(step==1) source.Save(stream,ImageFormat.Jpeg);
-            else using(var scaled=new Bitmap(source,Math.Max(1,sw/step),Math.Max(1,sh/step)))
-              scaled.Save(stream,ImageFormat.Jpeg);
+            if(pass==0) source.Save(stream,ImageFormat.Jpeg);
+            else {
+              double shrink=Math.Min(0.75,Math.Sqrt(165000.0/Math.Max(1,(double)lastSize)));
+              int tw=Math.Max(1,(int)(sw*shrink)), th=Math.Max(1,(int)(sh*shrink));
+              using(var scaled=new Bitmap(source,tw,th)) scaled.Save(stream,ImageFormat.Jpeg);
+            }
             int size=(int)stream.Length;
+            lastSize=size;
             if(size>196608) continue;
             Idle=0;
             left=crop.X; top=crop.Y; lastWidth=cw; lastHeight=ch;

@@ -50,6 +50,15 @@ import {
 import { nextZoomFactor, zoomActionForInput } from './zoom-shortcuts.js'
 import { clampBoundsToWorkArea, fitSizeToWorkArea, relaxedMinSize } from './window-geometry.js'
 import {
+  WINDOW_RECLAIM_DELAY_MS,
+  WINDOW_RECLAIM_RETRY_MS,
+  chatReclaimProbeSource,
+  settingsReclaimProbeSource,
+  shouldReclaimWindow,
+  type ReclaimProbeResult,
+  type ReclaimWindowName,
+} from './window-reclaim.js'
+import {
   ensurePluginPageProtocol,
   isPluginPageUrl,
   pluginPageTargetOf,
@@ -340,6 +349,11 @@ function windowBackgroundColor(): string {
 
 export class WindowManager {
   private readonly windows = new Map<WindowName, BrowserWindow>()
+  /** 隐藏窗口回收：重试定时器、隐藏起点、正在执行的回收与重建后要恢复的位置。 */
+  private readonly reclaimTimers = new Map<WindowName, ReturnType<typeof setTimeout>>()
+  private readonly hiddenAt = new Map<WindowName, number>()
+  private readonly reclaiming = new Set<WindowName>()
+  private readonly reclaimRestore = new Map<ReclaimWindowName, string>()
   private state: WindowState = createInitialWindowState()
   private readonly listeners = new Set<(state: WindowState) => void>()
   private readonly options: WindowManagerOptions
@@ -1277,7 +1291,8 @@ export class WindowManager {
     })
 
     if (this.zoomFactor !== 1) win.webContents.setZoomFactor(this.zoomFactor)
-    void this.trackLoad(name, win, query)
+    const initialQuery = this.initialQueryFor(name, query)
+    void this.trackLoad(name, win, initialQuery)
     this.installZoomShortcuts(win)
     this.windows.set(name, win)
     this.options.logger.debug('窗口已创建', { window: name, bounds })
@@ -2032,6 +2047,7 @@ export class WindowManager {
   private quitting = false
 
   show(name: WindowName): WindowState {
+    this.clearReclaimTimer(name)
     const before = this.state
     const next = showInState(this.state, name)
     this.state = next
@@ -2058,6 +2074,7 @@ export class WindowManager {
     if (before.primary !== this.state.primary && this.state.primary === null) {
       this.applyVisibility('chat', false)
     }
+    this.scheduleReclaim(name)
     this.emit()
     return this.getState()
   }
@@ -2241,6 +2258,7 @@ export class WindowManager {
 
   /** 退出前：允许窗口真正关闭并落盘几何信息。 */
   prepareQuit(): void {
+    this.clearAllReclaimTimers()
     this.disposeThemeListener()
     this.removeDisplayListener()
     this.disposeEdgeBarTopWatchdog()
@@ -2263,6 +2281,7 @@ export class WindowManager {
   }
 
   destroyAll(): void {
+    this.clearAllReclaimTimers()
     this.disposeThemeListener()
     this.removeDisplayListener()
     this.disposeEdgeBarTopWatchdog()
@@ -2337,12 +2356,154 @@ export class WindowManager {
       return
     }
     if (visible) {
+      this.clearReclaimTimer(name)
       if (name === 'edge-bar') {
         win.showInactive()
         this.reassertEdgeBarTopmost('shown', true)
       } else win.show()
     } else {
       win.hide()
+      this.scheduleReclaim(name)
+    }
+  }
+
+  // ───────────────────────── 隐藏窗口回收 ─────────────────────────
+
+  private initialQueryFor(
+    name: WindowName,
+    query?: Record<string, string>,
+  ): Record<string, string> | undefined {
+    if (name !== 'chat' && name !== 'settings') return query
+    const restore = this.reclaimRestore.get(name)
+    if (restore === undefined) return query
+    // 回收恢复位置只在窗口刚重建这一趟消费；显式 query（截图深链等）优先。
+    this.reclaimRestore.delete(name)
+    if (query !== undefined && Object.keys(query).length > 0) return query
+    return name === 'settings' ? { page: restore } : { session: restore }
+  }
+
+  private clearReclaimTimer(name: WindowName): void {
+    const timer = this.reclaimTimers.get(name)
+    if (timer !== undefined) clearTimeout(timer)
+    this.reclaimTimers.delete(name)
+    this.hiddenAt.delete(name)
+  }
+
+  private clearAllReclaimTimers(): void {
+    for (const timer of this.reclaimTimers.values()) clearTimeout(timer)
+    this.reclaimTimers.clear()
+    this.hiddenAt.clear()
+  }
+
+  private scheduleReclaim(name: WindowName, delayMs = WINDOW_RECLAIM_DELAY_MS): void {
+    if (name !== 'chat' && name !== 'settings') return
+    if (this.quitting || this.state.visible[name] === true) return
+    // 冒烟（backgroundThrottling=false）与截图运行把「关闭=隐藏但 DOM 保持挂载」作为跨步前提，
+    // 自动回收改为只在真实桌面运行中调度，验收可用 reclaimNowForDiagnostics 显式触发。
+    if (
+      this.options.backgroundThrottling === false ||
+      process.env['AURORA_CAPTURE'] !== undefined
+    ) {
+      return
+    }
+    if (this.reclaimTimers.has(name)) return
+    if (!this.hiddenAt.has(name)) this.hiddenAt.set(name, Date.now())
+    const timer = setTimeout(() => {
+      this.reclaimTimers.delete(name)
+      void this.tryReclaim(name)
+    }, delayMs)
+    timer.unref?.()
+    this.reclaimTimers.set(name, timer)
+  }
+
+  /** 截图 / 冒烟 / 验收可手动触发一次回收评估（立即按当前判据检查）。 */
+  async reclaimNowForDiagnostics(name: 'chat' | 'settings'): Promise<boolean> {
+    if (!this.hiddenAt.has(name)) this.hiddenAt.set(name, Date.now() - WINDOW_RECLAIM_DELAY_MS)
+    return this.tryReclaim(name, true)
+  }
+
+  private async tryReclaim(name: 'chat' | 'settings', bypassDelay = false): Promise<boolean> {
+    const win = this.windows.get(name)
+    if (win === undefined || win.isDestroyed()) {
+      this.clearReclaimTimer(name)
+      return false
+    }
+    if (this.quitting || this.reclaiming.has(name)) return false
+    if (!bypassDelay) {
+      const started = this.hiddenAt.get(name) ?? Date.now()
+      const remaining = WINDOW_RECLAIM_DELAY_MS - (Date.now() - started)
+      if (remaining > 0) {
+        this.scheduleReclaim(name, remaining)
+        return false
+      }
+    }
+    if (
+      win.isVisible() ||
+      this.state.visible[name] === true ||
+      win.webContents.isLoadingMainFrame()
+    ) {
+      this.scheduleReclaim(name, WINDOW_RECLAIM_RETRY_MS)
+      return false
+    }
+
+    this.reclaiming.add(name)
+    try {
+      const probe = await this.runReclaimProbe(name, win)
+      const hiddenAt = this.hiddenAt.get(name) ?? Date.now()
+      const ok = shouldReclaimWindow({
+        name,
+        visible: win.isVisible(),
+        loading: win.isDestroyed() || win.webContents.isLoadingMainFrame(),
+        quitting: this.quitting,
+        probe,
+        hiddenMs: Date.now() - hiddenAt,
+      })
+      // executeJavaScript 期间窗口可能已被重新显示：复核原生可见性。
+      if (!ok || win.isDestroyed() || win.isVisible() || this.quitting) {
+        if (win.isDestroyed() || win.isVisible()) return false
+        if (!ok) this.scheduleReclaim(name, WINDOW_RECLAIM_RETRY_MS)
+        return false
+      }
+      const restore = probe?.locationToken
+      if (restore !== undefined) this.reclaimRestore.set(name, restore)
+      this.cancelGeometryTimer(name)
+      this.geometryBounds.delete(name)
+      this.nativeGlassWindows.delete(name)
+      this.reclaimTimers.delete(name)
+      this.hiddenAt.delete(name)
+      this.loadTasks.delete(name)
+      this.windows.delete(name)
+      // 绕过 close 拦截（销毁而不是 hide），close 处理器不会介入。
+      win.destroy()
+      this.options.logger.info('已回收长期隐藏窗口', { window: name })
+      this.emit()
+      return true
+    } catch (error) {
+      this.options.logger.warn('隐藏窗口回收评估失败，保留窗口', {
+        window: name,
+        error: String(error),
+      })
+      if (!this.quitting) this.scheduleReclaim(name, WINDOW_RECLAIM_RETRY_MS)
+      return false
+    } finally {
+      this.reclaiming.delete(name)
+    }
+  }
+
+  private async runReclaimProbe(
+    name: 'chat' | 'settings',
+    win: BrowserWindow,
+  ): Promise<ReclaimProbeResult | undefined> {
+    const source = name === 'settings' ? settingsReclaimProbeSource() : chatReclaimProbeSource()
+    const raw: unknown = await win.webContents.executeJavaScript(source, true)
+    if (typeof raw !== 'object' || raw === null) return undefined
+    const candidate = raw as Partial<ReclaimProbeResult>
+    return {
+      ok: candidate.ok === true,
+      ...(typeof candidate.locationToken === 'string'
+        ? { locationToken: candidate.locationToken }
+        : {}),
+      busy: candidate.busy !== false,
     }
   }
 
