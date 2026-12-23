@@ -20,7 +20,12 @@ function llmProvider(model = 'deepseek-chat'): LlmProviderConfig {
     apiKeyEnc: '',
     model,
     modelParams: {
-      [model]: { reasoningEffort: 'auto', contextWindow: 0, vision: false },
+      [model]: {
+        reasoningEffort: 'auto',
+        contextWindow: 0,
+        vision: false,
+        maxOutputTokens: 0,
+      },
     },
   }
 }
@@ -205,12 +210,13 @@ describe('SettingsStore · 初始化', () => {
     expect(report.fromVersion).toBe(4)
     expect(report.corrupted).toBe(false)
     expect(store.get().version).toBe(CONFIG_VERSION)
-    // v23 终态：provider 级不再有 reasoningEffort，三个生成参数落在 `modelParams[<model>]` 下
+    // v23/v52 终态：provider 级不再有 reasoningEffort，生成参数落在 `modelParams[<model>]` 下
     // （v4→v23 一路迁下来，缺的值按出厂默认补齐）
     expect(store.get().llm.providers['legacy']?.modelParams['deepseek-chat']).toEqual({
       reasoningEffort: 'auto',
       contextWindow: 0,
       vision: false,
+      maxOutputTokens: 0,
     })
     expect(store.get().agent.tools).toEqual({
       enabled: true,
@@ -256,11 +262,16 @@ describe('SettingsStore · 初始化', () => {
     // 缺字段按各自 Schema 默认值补齐：`modelList` → []（设置页与对话窗无条件拿到数组）、
     // `modelParams.<model>` 内缺的 `contextWindow` → 0（v11 起，0 = 未知）、
     // `vision` → false（v22 起，出厂关；docs/06 §3.1 / docs/08 §1）；
-    // v23 起这三项都在 `modelParams` 下，provider 级已无对应键。
+    // v23 起这三项都在 `modelParams` 下，v52 再补默认输出上限 0；provider 级已无对应键。
     expect(store.get().llm.providers['legacy']).toEqual({
       ...legacyProvider,
       modelParams: {
-        'qwen2.5:7b': { reasoningEffort: 'high', contextWindow: 0, vision: false },
+        'qwen2.5:7b': {
+          reasoningEffort: 'high',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens: 0,
+        },
       },
       modelList: [],
     })
@@ -301,9 +312,14 @@ describe('SettingsStore · 初始化', () => {
     expect(store.get().version).toBe(CONFIG_VERSION)
 
     const provider = store.get().llm.providers['legacy']!
-    // 三个值逐字搬到该 provider 生效模型的条目下
+    // 三个旧值逐字搬到该 provider 生效模型的条目下，v52 输出上限默认 0
     expect(provider.modelParams).toEqual({
-      'gpt-4o': { reasoningEffort: 'high', contextWindow: 128_000, vision: true },
+      'gpt-4o': {
+        reasoningEffort: 'high',
+        contextWindow: 128_000,
+        vision: true,
+        maxOutputTokens: 0,
+      },
     })
     // provider 级四个键（含已从 Schema 删除的 temperature）一个都不在了
     for (const key of ['temperature', 'reasoningEffort', 'contextWindow', 'vision']) {

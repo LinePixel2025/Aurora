@@ -357,7 +357,14 @@ describe('createSettingsPort 写 llm.providers 的模型行为字段（覆盖表
       apiKeyEnc: 'CIPHER',
       model: modelId,
       modelList: [modelId, 'deepseek-chat'],
-      modelParams: { [modelId]: { reasoningEffort: 'auto', contextWindow: 128_000, vision: true } },
+      modelParams: {
+        [modelId]: {
+          reasoningEffort: 'auto',
+          contextWindow: 128_000,
+          vision: true,
+          maxOutputTokens: 0,
+        },
+      },
     }
     const { store } = createFakeStore(initial)
     const port = createSettingsPort({

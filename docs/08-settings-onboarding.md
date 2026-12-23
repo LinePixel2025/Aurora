@@ -2,11 +2,11 @@
 
 状态：`已定稿`（v1 基线）
 
-## 1. 配置 Schema（config.json，v51）
+## 1. 配置 Schema（config.json，v52）
 
 ```jsonc
 {
-  "version": 51,
+  "version": 52,
   "general": {
     "language": "zh-CN",
     "launchAtLogin": false,
@@ -54,8 +54,8 @@
         "baseUrl": "https://api.deepseek.com",
         "apiKeyEnc": "<safeStorage 密文>",
         "model": "deepseek-chat", // 唯一生效值：请求实际用的模型就是它
-        // v23 新增：**按模型 id 键**的参数表（见下文的 modelParams 登记）。三个字段
-        // 缺省回落 { reasoningEffort: 'auto', contextWindow: 0, vision: false }；
+        // v23 新增：**按模型 id 键**的参数表（见下文的 modelParams 登记）。四个字段
+        // 缺省回落 { reasoningEffort: 'auto', contextWindow: 0, vision: false, maxOutputTokens: 0 }；
         // 未发生命中的模型一律按这份默认值理解 —— 不再有 provider 级的同名旧字段
         "modelParams": {
           "deepseek-chat": {
@@ -65,6 +65,7 @@
             // 默认 false —— 关闭时图片附件按「未读取」降级为一行文字；
             // 对不支持视觉的模型发图片会被服务端 400
             "vision": false,
+            "maxOutputTokens": 0, // v52：单次输出上限；0 = 不下发 max_tokens
           },
         },
         // v6 新增：**候选**模型 id 列表（设置页「模型列表」与对话窗模型选择器共用，见 §5）
@@ -159,6 +160,8 @@
         // v9 新增：自定义请求头（键 = header 名，值 = safeStorage 密文；HTTP 传输消费，
         // stdio 条目上同样存在但通常用不到），见 06 §7
         "headersEnc": {},
+        "autoApprove": false, // v52：true 时该服务器的 MCP 工具免逐次确认（仍受总确认闸门约束）
+        "readonly": false, // v52：true 时只向 Agent 暴露该服务器的只读能力
       },
     ],
   },
@@ -176,6 +179,8 @@
     "quietHours": null,
     // 与 agent.permissionMode 镜像（界面写档位时两条一起写）：默认档是 auto ⇒ 这里为 false
     "confirmSensitiveTools": false,
+    // v52 新增：结构化 trace 开关，默认关闭；只允许用户在设置页或直接改配置
+    "trace": { "enabled": false },
     // v6 新增：AI 改配置（set_setting）的路径黑名单，按路径段匹配，见 06 §12。
     // 只能在默认项之上追加限制：默认项始终生效，删掉或清空都不能放开（判定的第二道用的是硬编码常量）
     "readonlyPrefixes": [
@@ -204,6 +209,8 @@
       "agent.browser",
       // v46 新增：子代理定义（权限档 / 独立模型 = 用户对 Agent 的授权边界，见 06 §19.6）
       "agent.subagents",
+      // v52 新增：trace 可能记录完整请求与工具输入，AI 不得自行打开
+      "advanced.trace",
     ],
   },
   "agent": {
@@ -359,6 +366,13 @@
   不占 `general` / `appearance` 字段、不升 `CONFIG_VERSION`、不参与迁移链与脱敏导出。
 - `general.language` 是**未生效的死字段**（无 i18n 消费方，见 §6.1 门控矩阵），保留仅为避免再动一次配置版本。
 - `mcp.lazyConnect`：连接策略（见 06 §7）。`false`（默认）= 启动即连；`true` = 首次使用某个 MCP 工具时才连接。
+- `mcp.servers.<id>.autoApprove` / `.readonly`（**v52 新增**）：均为布尔值，默认 `false`。
+  `autoApprove: true` 只免除该服务器 MCP 工具的逐次确认，不绕过全局确认总闸门；`readonly: true`
+  表示该服务器只向 Agent 暴露只读能力。`mcp.servers` 整棵子树仍在默认黑名单里，
+  两个字段都只能由用户配置，AI 的 `set_setting` 改不动。
+- `advanced.trace.enabled`（**v52 新增**）：结构化 trace 总开关，布尔值，默认 `false`。
+  该组在 `SETTINGS_READONLY_PREFIXES` 中，AI 不得自行打开可能包含请求与工具输入的落盘链路；
+  本轮只预留配置口径，不新增设置页 UI，也不改变现有请求体。
 - MCP 环境变量的**变量名**由 `envEnc` 的键表达，设置页据此展示"已配置的变量名"，
   因此 Schema 不额外维护一份 `env` 列表（避免两处数据不一致）。
   自定义请求头（`headersEnc`，v9 新增）同款：header 名由键表达，设置页展示"已配置的请求头名"。
@@ -410,16 +424,20 @@
   并标注「（不在列表中）」，**不会**悄悄替换成列表里的第一个模型；对话窗同样显示为
   `<model>（不在列表中）`。`v5 → v6` 迁移会为旧配置的每个 provider 补齐 `modelList: []`
   （已存在的值不动；本字段是在 v6 内追加的，当时没有另起新版本号）。
-- `llm.providers.<id>.modelParams`（**v23 新增**）：按**模型 id** 键的参数表，
-  `Record<modelId, { reasoningEffort, contextWindow, vision }>`（`.default({})`），
-  把「随模型而异」的三个参数收拢到一处 —— 它们此前是 **provider 级**字段（作用于该 provider
-  下的所有模型），v23 起改为**模型级**：哪个模型生效就取哪一份，换模型即换参数。三字段：
+- `llm.providers.<id>.modelParams`（**v23 新增，v52 增补输出上限**）：按**模型 id** 键的参数表，
+  `Record<modelId, { reasoningEffort, contextWindow, vision, maxOutputTokens }>`（`.default({})`），
+  把「随模型而异」的四个参数收拢到一处 —— 它们此前是 **provider 级**字段（作用于该 provider
+  下的所有模型），v23 起改为**模型级**：哪个模型生效就取哪一份，换模型即换参数。四字段：
   - `reasoningEffort`：`auto | low | medium | high`（默认 `auto`，见上一条）；
   - `contextWindow`：整数 `0 … 2_000_000`（默认 `0`，`0` = 未知，见下一条）；
   - `vision`：布尔（默认 `false` = 不支持图片输入，见 §1 的 `vision` 登记条）。
+  - `maxOutputTokens`（**v52 新增**）：整数 `0 … 2_000_000`，默认 `0`；`0` = 请求不下发
+    `max_tokens`，非零时作为该模型单次输出上限。与 `contextWindow` / `vision` 同属模型能力事实，
+    刻意不登记进 AI 可写覆盖表。
     **缺省回落**：shared 导出**唯一入口** `resolveModelParams(provider, modelId?)` ——
     读 `provider.modelParams[modelId]`，**未命中键**（或键在但字段缺失 / 非法）时返回
-    `{ reasoningEffort: 'auto', contextWindow: 0, vision: false }`；`modelId` 缺省取
+    `{ reasoningEffort: 'auto', contextWindow: 0, vision: false, maxOutputTokens: 0 }`；
+    `modelId` 缺省取
     `provider.model`。主进程 / 渲染层 / Center **三处都走它**，不在任何一处再写一套默认值 ——
     否则「同一个模型在设置页显示 128K、在对话窗按未知处理」这类分叉迟早出现。
     `modelList` 仍是 `string[]`（只记**有哪些模型**），模型参数一律进 `modelParams`：两者不是
@@ -835,7 +853,7 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
 - 读取：`get()` 返回**深拷贝**（调用方可安全改写，用于设置页 / 迁移等低频路径）；
   `snapshot()` 返回**只读的当前快照**，供 agent loop 的每轮 getter（v34 起只有
   `maxParallelCalls` 一项）热路径使用，避免每轮深拷贝整份配置。两者只差拷贝成本，语义都是"当前值"。
-- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 51`：
+- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 52`：
   `v0 → v1`（补齐 version、扁平字段归一、`llm.apiKey → apiKeyEnc`）、
   `v1 → v2`（补齐 `modes.classroom.classification` 与 `advanced.confirmSensitiveTools`）、
   `v2 → v3`（补齐 `modes.classroom.schedule.classisland`）、
@@ -984,11 +1002,17 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
   `http://120.24.223.65:8787` 或 `ws://120.24.223.65:8787` 的 `center.serverUrl` 改为
   `https://120.24.223.65/center`；令牌、`clientId` 与其他字段原样保留，自托管地址不动）。
   `v50 → v51`（**液态玻璃**）：补 `appearance.liquidGlass`，默认关闭，保留已写入的值。
-  五十一条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
+  `v51 → v52`（**Agent 内核加固的一次性配置**）：为每个已有
+  `llm.providers.<id>.modelParams.<model>` 补 `maxOutputTokens: 0`（条目归一统一走
+  `normalizeModelParams`，缺失 / 非法值按字段回落，合法旧值保留）；为每个已有
+  `mcp.servers[]` 条目补 `autoApprove: false` / `readonly: false`（已有布尔值保留）；
+  为已有 `advanced` 补 `trace: { enabled: false }`（已有布尔值保留）。缺失的外层分组不凭空造对象，
+  交给 Schema 默认兜底；`maxOutputTokens: 0` 不下发请求字段，升级后现有请求体逐字不变。
+  五十二条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
   方向是放宽；`v25 → v26` 同样刻意改写，但**只往上抬**；`v33 → v34` 则是刻意**删字段**），
   重复执行结果一致 ——
   `pnpm verify` 的迁移条数断言
-  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **51** 条。
+  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **52** 条。
 - 凭据：`apiKeyEnc` / `envEnc` / `headersEnc` 用 **safeStorage** 加密后落盘；日志、错误上报、配置导出时一律脱敏（`***`）。
 
 ## 3. 首次安装引导流程

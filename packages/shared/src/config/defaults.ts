@@ -446,6 +446,7 @@ export const DEFAULT_TOOLCHAIN_CONFIG: Settings = {
      * 任何直接读这个老开关的消费方（Center 状态映射 / 老版本回退）都会读到一个谎。
      */
     confirmSensitiveTools: false,
+    trace: { enabled: false },
     readonlyPrefixes: [...SETTINGS_READONLY_PREFIXES],
   },
   agent: {

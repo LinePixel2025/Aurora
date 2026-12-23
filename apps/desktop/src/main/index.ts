@@ -4542,8 +4542,7 @@ async function runCapture(dir: string): Promise<void> {
             apiKeyEnc: '',
             model: STUB_MODEL,
             modelList: [STUB_MODEL],
-            // 生成参数按**模型 id** 键（v23）。三项都要写全：`reasoningEffort` 是三个子字段里
-            // 三项都写全，别留下半截条目。
+            // 生成参数按**模型 id** 键（v23/v52）；四个字段都写全，别留下半截条目。
             modelParams: {
               [STUB_MODEL]: {
                 reasoningEffort: 'auto',
@@ -4551,6 +4550,7 @@ async function runCapture(dir: string): Promise<void> {
                 contextWindow: 128_000,
                 // 自测链路上关闭图片输入
                 vision: false,
+                maxOutputTokens: 0,
               },
             },
           },
@@ -4687,6 +4687,7 @@ async function runCapture(dir: string): Promise<void> {
                   ...(provider.modelParams?.[model] ?? {
                     reasoningEffort: 'auto',
                     contextWindow: 0,
+                    maxOutputTokens: 0,
                   }),
                   vision: true,
                 },
@@ -5224,7 +5225,7 @@ async function runSmokeTest(userData: string): Promise<void> {
             // `LlmProviderConfig.modelList` 是 output 必填字段（zod `.default([])` 只放宽输入类型），
             // 这里显式给出候选列表：自测也顺带覆盖「选择器能列出两个模型」的场景。
             modelList: [STUB_MODEL, `${STUB_MODEL}-alt`],
-            // 生成参数按**模型 id** 键（v23）；三项都写全，别留半截条目
+            // 生成参数按**模型 id** 键（v23/v52）；四项都写全，别留半截条目
             modelParams: {
               [STUB_MODEL]: {
                 reasoningEffort: 'auto',
@@ -5232,6 +5233,7 @@ async function runSmokeTest(userData: string): Promise<void> {
                 contextWindow: 0,
                 // 自测链路上关闭图片输入
                 vision: false,
+                maxOutputTokens: 0,
               },
             },
           },
@@ -6869,9 +6871,14 @@ async function runSmokeTest(userData: string): Promise<void> {
                 apiKeyEnc: '',
                 model: 'vision-model',
                 modelList: ['vision-model'],
-                // 只写三个必填子字段：本段要的是 vision 这一位的效果，别的取值无关
+                // 四个字段都写全：本段要的是 vision 这一位的效果，别的取值无关
                 modelParams: {
-                  'vision-model': { reasoningEffort: 'auto', contextWindow: 0, vision },
+                  'vision-model': {
+                    reasoningEffort: 'auto',
+                    contextWindow: 0,
+                    vision,
+                    maxOutputTokens: 0,
+                  },
                 },
               },
             },
@@ -7116,9 +7123,14 @@ async function runSmokeTest(userData: string): Promise<void> {
                 apiKeyEnc: '',
                 model: STUB_MODEL,
                 modelList: [STUB_MODEL],
-                // 开关落在**当前生效模型**的参数里（v23）；三项写全，别只翻 vision
+                // 开关落在**当前生效模型**的参数里；四项写全，别只翻 vision
                 modelParams: {
-                  [STUB_MODEL]: { reasoningEffort: 'auto', contextWindow: 0, vision },
+                  [STUB_MODEL]: {
+                    reasoningEffort: 'auto',
+                    contextWindow: 0,
+                    vision,
+                    maxOutputTokens: 0,
+                  },
                 },
               },
             },
@@ -7403,9 +7415,14 @@ async function runResumePhase(userData: string): Promise<void> {
               apiKeyEnc: '',
               model: STUB_MODEL,
               modelList: [STUB_MODEL, `${STUB_MODEL}-alt`],
-              // 生成参数按**模型 id** 键（v23）；三项写全，别留半截条目
+              // 生成参数按**模型 id** 键（v23/v52）；四项写全，别留半截条目
               modelParams: {
-                [STUB_MODEL]: { reasoningEffort: 'auto', contextWindow: 0, vision: false },
+                [STUB_MODEL]: {
+                  reasoningEffort: 'auto',
+                  contextWindow: 0,
+                  vision: false,
+                  maxOutputTokens: 0,
+                },
               },
             },
           },

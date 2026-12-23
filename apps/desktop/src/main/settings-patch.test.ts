@@ -26,6 +26,8 @@ function mcpServer(overrides: Partial<McpServerConfig> = {}): McpServerConfig {
     envEnc: {},
     headersEnc: {},
     enabled: true,
+    autoApprove: false,
+    readonly: false,
     ...overrides,
   }
 }
@@ -38,7 +40,12 @@ function provider(overrides: Partial<LlmProviderConfig> = {}): LlmProviderConfig
     model: 'demo-model',
     modelList: ['demo-model'],
     modelParams: {
-      'demo-model': { reasoningEffort: 'auto', contextWindow: 0, vision: false },
+      'demo-model': {
+        reasoningEffort: 'auto',
+        contextWindow: 0,
+        vision: false,
+        maxOutputTokens: 0,
+      },
     },
     ...overrides,
   }

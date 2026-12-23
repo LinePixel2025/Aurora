@@ -25,6 +25,151 @@ describe('配置迁移链', () => {
     }
   })
 
+  it('v51 → v52：一次补齐输出上限、MCP 策略与 trace，合法旧值原样保留', () => {
+    const outcome = migrate({
+      version: 51,
+      llm: {
+        providers: {
+          p: {
+            model: 'm1',
+            modelParams: {
+              m1: { reasoningEffort: 'high', contextWindow: 128_000, vision: true },
+              m2: {
+                reasoningEffort: 'low',
+                contextWindow: 32_000,
+                vision: false,
+                maxOutputTokens: 2_048,
+              },
+            },
+          },
+        },
+      },
+      mcp: {
+        servers: [
+          {
+            name: 'first',
+            transport: 'stdio',
+            command: 'node',
+            envEnc: {},
+            headersEnc: {},
+            enabled: true,
+            autoApprove: true,
+          },
+          {
+            name: 'second',
+            transport: 'http',
+            url: 'http://127.0.0.1:3000',
+            envEnc: {},
+            headersEnc: {},
+            enabled: true,
+            readonly: true,
+          },
+        ],
+      },
+      advanced: { proxy: 'http://127.0.0.1:7890', trace: { enabled: true } },
+    })
+
+    expect(outcome.applied[0]).toContain('v51 → v52')
+    expect(outcome.data['version']).toBe(52)
+    expect(
+      (
+        outcome.data['llm'] as {
+          providers: {
+            p: { modelParams: Record<string, Record<string, unknown>> }
+          }
+        }
+      ).providers.p?.modelParams,
+    ).toEqual({
+      m1: {
+        reasoningEffort: 'high',
+        contextWindow: 128_000,
+        vision: true,
+        maxOutputTokens: 0,
+      },
+      m2: {
+        reasoningEffort: 'low',
+        contextWindow: 32_000,
+        vision: false,
+        maxOutputTokens: 2_048,
+      },
+    })
+    expect(outcome.data['mcp']).toMatchObject({
+      servers: [
+        { name: 'first', autoApprove: true, readonly: false },
+        { name: 'second', autoApprove: false, readonly: true },
+      ],
+    })
+    expect(outcome.data['advanced']).toMatchObject({
+      proxy: 'http://127.0.0.1:7890',
+      trace: { enabled: true },
+    })
+  })
+
+  it('v51 → v52：非法新字段回落默认值，缺失外层分组不凭空造对象', () => {
+    const invalid = migrate({
+      version: 51,
+      llm: {
+        providers: {
+          p: {
+            modelParams: {
+              m: {
+                reasoningEffort: 'invalid',
+                contextWindow: -1,
+                vision: 'yes',
+                maxOutputTokens: -7,
+              },
+            },
+          },
+        },
+      },
+      mcp: {
+        servers: [{ name: 'bad', autoApprove: 'yes', readonly: 1 }],
+      },
+      advanced: { trace: { enabled: 'yes' } },
+    })
+    expect(invalid.data['llm']).toMatchObject({
+      providers: {
+        p: {
+          modelParams: {
+            m: {
+              reasoningEffort: 'auto',
+              contextWindow: 0,
+              vision: false,
+              maxOutputTokens: 0,
+            },
+          },
+        },
+      },
+    })
+    expect(invalid.data['mcp']).toMatchObject({
+      servers: [{ name: 'bad', autoApprove: false, readonly: false }],
+    })
+    expect(invalid.data['advanced']).toMatchObject({ trace: { enabled: false } })
+
+    const missing = migrate({ version: 51 })
+    expect(missing.data['llm']).toBeUndefined()
+    expect(missing.data['mcp']).toBeUndefined()
+    expect(missing.data['advanced']).toBeUndefined()
+  })
+
+  it('v51 → v52：重复执行幂等，默认输出上限 0 不下发任何新请求字段', () => {
+    const once = migrate({
+      version: 51,
+      advanced: { trace: { enabled: false } },
+      mcp: { servers: [{ name: 's', readonly: true }] },
+      llm: { providers: { p: { modelParams: { m: { maxOutputTokens: 0 } } } } },
+    })
+    const twice = migrate({ ...once.data, version: 51 })
+    expect(twice.data).toEqual(once.data)
+    expect(
+      (
+        once.data['llm'] as {
+          providers: { p: { modelParams: { m: { maxOutputTokens: number } } } }
+        }
+      ).providers.p.modelParams.m.maxOutputTokens,
+    ).toBe(0)
+  })
+
   it('当前版本配置原样通过，不执行迁移', () => {
     const outcome = migrate({ version: CONFIG_VERSION, general: {} })
     expect(outcome.fromVersion).toBe(CONFIG_VERSION)
@@ -53,9 +198,14 @@ describe('配置迁移链', () => {
     expect(providers['deepseek']?.['apiKeyEnc']).toBe('sk-plain-1234')
     // v23 起 `temperature` 已从 Schema 删除：v0 → v1 不再写入它，链路走到 v23 也不会留下
     expect(providers['deepseek']?.['temperature']).toBeUndefined()
-    // 三个生成参数一律落到 `modelParams[model]`（v23）；v0 夹具的 model 是 `deepseek-chat`
+    // 生成参数落到 `modelParams[model]`（v23）；v52 再补默认输出上限 0
     expect(providers['deepseek']?.['modelParams']).toEqual({
-      'deepseek-chat': { reasoningEffort: 'auto', contextWindow: 0, vision: false },
+      'deepseek-chat': {
+        reasoningEffort: 'auto',
+        contextWindow: 0,
+        vision: false,
+        maxOutputTokens: 0,
+      },
     })
   })
 
@@ -282,7 +432,12 @@ describe('配置迁移链', () => {
       const provider = (llm['providers'] as Record<string, Record<string, unknown>>)['custom']!
       // v4 → v5 补的是 provider 级 reasoningEffort，它随链路（v22 → v23）落进 `modelParams[model]`
       expect(provider['modelParams']).toEqual({
-        'qwen2.5:7b': { reasoningEffort: 'auto', contextWindow: 0, vision: false },
+        'qwen2.5:7b': {
+          reasoningEffort: 'auto',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens: 0,
+        },
       })
       // 其它 provider 字段一个不动（`temperature` 已从 Schema 删除，链路不再保留它）
       expect(provider['baseUrl']).toBe('http://127.0.0.1:11434/v1')
@@ -295,6 +450,7 @@ describe('配置迁移链', () => {
         proxy: 'http://127.0.0.1:7890',
         logLevel: 'debug',
         confirmSensitiveTools: false,
+        trace: { enabled: false },
         readonlyPrefixes: [...SETTINGS_READONLY_PREFIXES],
       })
       expect(outcome.data['general']).toEqual({
@@ -522,11 +678,21 @@ describe('配置迁移链', () => {
       expect(providers['custom']?.['model']).toBe('qwen2.5:7b')
       expect(providers['custom']?.['temperature']).toBeUndefined()
       expect(providers['custom']?.['modelParams']).toEqual({
-        'qwen2.5:7b': { reasoningEffort: 'high', contextWindow: 0, vision: false },
+        'qwen2.5:7b': {
+          reasoningEffort: 'high',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens: 0,
+        },
       })
       expect(providers['fresh']?.['model']).toBe('deepseek-chat')
       expect(providers['fresh']?.['modelParams']).toEqual({
-        'deepseek-chat': { reasoningEffort: 'auto', contextWindow: 0, vision: false },
+        'deepseek-chat': {
+          reasoningEffort: 'auto',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens: 0,
+        },
       })
       expect((outcome.data['llm'] as Record<string, unknown>)['active']).toBe('custom')
       // advanced 半边不受影响：同一次迁移里仍无条件补默认黑名单
@@ -613,7 +779,10 @@ describe('配置迁移链', () => {
       expect(tts['providers']).toEqual({})
 
       // 只碰 tts 与 version：其它分组一个字不改
-      expect(outcome.data['advanced']).toEqual({ readonlyPrefixes: ['custom.path'] })
+      expect(outcome.data['advanced']).toEqual({
+        readonlyPrefixes: ['custom.path'],
+        trace: { enabled: false },
+      })
       expect(outcome.data['general']).toEqual({
         language: 'zh-CN',
         hotkey: 'Ctrl+Alt+A',
@@ -632,7 +801,12 @@ describe('配置迁移链', () => {
             modelList: ['deepseek-chat'],
             type: 'openai-compat',
             modelParams: {
-              'deepseek-chat': { reasoningEffort: 'auto', contextWindow: 0, vision: false },
+              'deepseek-chat': {
+                reasoningEffort: 'auto',
+                contextWindow: 0,
+                vision: false,
+                maxOutputTokens: 0,
+              },
             },
           },
         },
@@ -715,8 +889,13 @@ describe('配置迁移链', () => {
 
       const servers = loadServers(outcome.data)
       expect(servers[0]?.['headersEnc']).toEqual({})
-      // 其余字段一个不动
-      expect(servers[0]).toEqual({ ...server, headersEnc: {} })
+      // 后续 v52 再补两个权限缺省值；其余字段不动
+      expect(servers[0]).toEqual({
+        ...server,
+        headersEnc: {},
+        autoApprove: false,
+        readonly: false,
+      })
     })
 
     it('已有 headersEnc 的条目原样保留（幂等）', () => {
@@ -847,10 +1026,20 @@ describe('配置迁移链', () => {
       const providers = loadProviders(outcome.data)
       // v10 → v11 补的是 provider 级 contextWindow，它随链路（v22 → v23）落进 `modelParams[model]`
       expect(providers['deepseek']?.['modelParams']).toEqual({
-        'deepseek-chat': { reasoningEffort: 'auto', contextWindow: 0, vision: false },
+        'deepseek-chat': {
+          reasoningEffort: 'auto',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens: 0,
+        },
       })
       expect(providers['qwen']?.['modelParams']).toEqual({
-        'qwen3.8-flash': { reasoningEffort: 'auto', contextWindow: 0, vision: false },
+        'qwen3.8-flash': {
+          reasoningEffort: 'auto',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens: 0,
+        },
       })
       // 用户写过的值一个不动（`temperature` 已从 Schema 删除，链路不再保留它）
       expect(providers['deepseek']?.['model']).toBe('deepseek-chat')
@@ -1157,6 +1346,7 @@ describe('配置迁移链', () => {
         'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
         'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
         'v50 → v51：新增独立的液态玻璃开关',
+        'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const agent = outcome.data['agent'] as Record<string, unknown>
@@ -1220,6 +1410,7 @@ describe('配置迁移链', () => {
         'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
         'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
         'v50 → v51：新增独立的液态玻璃开关',
+        'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       expect(outcome.data['center']).toEqual({
@@ -1435,7 +1626,12 @@ describe('配置迁移链', () => {
       const provider = loadProvider(outcome.data, 'deepseek')
       // 三个值逐个相等 —— 搬的是值本身，不是"搬丢后落回默认"
       expect(provider['modelParams']).toEqual({
-        'deepseek-chat': { reasoningEffort: 'high', contextWindow: 128000, vision: true },
+        'deepseek-chat': {
+          reasoningEffort: 'high',
+          contextWindow: 128000,
+          vision: true,
+          maxOutputTokens: 0,
+        },
       })
       // 四个旧键在 provider 级**都不存在**（`temperature` 直接丢弃）
       expect('temperature' in provider).toBe(false)
@@ -1481,6 +1677,7 @@ describe('配置迁移链', () => {
         // 缺的两个键由 provider 级旧值补上（不是落回 auto / false）
         reasoningEffort: 'high',
         vision: true,
+        maxOutputTokens: 0,
       })
       expect(parsesAsSettings(outcome.data)).toBe(true)
     })
@@ -1577,11 +1774,13 @@ describe('配置迁移链', () => {
         reasoningEffort: 'auto',
         contextWindow: 128000,
         vision: true,
+        maxOutputTokens: 0,
       })
       expect(loadParams(outcome.data, 'b', 'm-b')).toEqual({
         reasoningEffort: 'auto',
         contextWindow: 0,
         vision: false,
+        maxOutputTokens: 0,
       })
 
       // 手改配置里 `modelParams` 已经有一条非法条目：整张表逐条归一
@@ -1604,11 +1803,13 @@ describe('配置迁移链', () => {
         reasoningEffort: 'auto',
         contextWindow: 0,
         vision: false,
+        maxOutputTokens: 0,
       })
       expect(loadParams(handEdited.data, 'hand', 'm-hand')).toEqual({
         reasoningEffort: 'auto',
         contextWindow: 0,
         vision: false,
+        maxOutputTokens: 0,
       })
 
       // 最要紧的护栏：归一漏一处，`z.record` 子树会把非法值原样带进 parse → 整份配置判损坏
@@ -1663,6 +1864,7 @@ describe('配置迁移链', () => {
         'v48 → v49：v48 → v49：Computer Use 新增驱动后端 backend（默认 powershell）',
         'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
         'v50 → v51：新增独立的液态玻璃开关',
+        'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const provider = outcome.data['stt'] as Record<string, unknown> as Record<string, unknown>

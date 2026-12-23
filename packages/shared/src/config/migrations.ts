@@ -1656,6 +1656,69 @@ const migrateV50ToV51: Migration = {
   },
 }
 
+/**
+ * v51 → v52：Agent 内核加固的一次性配置字段。
+ *
+ * 只补缺失 / 非法值：模型参数统一走 `normalizeModelParams`，MCP 字段与 trace 已写入的合法
+ * 布尔值原样保留；缺失的外层分组不在这里凭空构造，交给 SettingsSchema 的默认值兜底。
+ */
+const migrateV51ToV52: Migration = {
+  from: 51,
+  to: 52,
+  describe: 'Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
+  transform(raw) {
+    const next: Record<string, unknown> = { ...raw }
+
+    const llm = asRecord(raw['llm'])
+    const providers = asRecord(llm?.['providers'])
+    if (llm !== undefined && providers !== undefined) {
+      const nextProviders: Record<string, unknown> = { ...providers }
+      for (const [providerId, candidate] of Object.entries(providers)) {
+        const provider = asRecord(candidate)
+        if (provider === undefined) continue
+        const modelParams = asRecord(provider['modelParams'])
+        const nextModelParams: Record<string, unknown> = {}
+        for (const [modelId, value] of Object.entries(modelParams ?? {})) {
+          nextModelParams[modelId] = normalizeModelParams(value)
+        }
+        nextProviders[providerId] = { ...provider, modelParams: nextModelParams }
+      }
+      next['llm'] = { ...llm, providers: nextProviders }
+    }
+
+    const mcp = asRecord(raw['mcp'])
+    if (mcp !== undefined && Array.isArray(mcp['servers'])) {
+      next['mcp'] = {
+        ...mcp,
+        servers: mcp['servers'].map((candidate) => {
+          const server = asRecord(candidate)
+          if (server === undefined) return candidate
+          return {
+            ...server,
+            autoApprove: typeof server['autoApprove'] === 'boolean' ? server['autoApprove'] : false,
+            readonly: typeof server['readonly'] === 'boolean' ? server['readonly'] : false,
+          }
+        }),
+      }
+    }
+
+    const advanced = asRecord(raw['advanced'])
+    if (advanced !== undefined) {
+      const trace = asRecord(advanced['trace'])
+      next['advanced'] = {
+        ...advanced,
+        trace: {
+          ...(trace ?? {}),
+          enabled: typeof trace?.['enabled'] === 'boolean' ? trace['enabled'] : false,
+        },
+      }
+    }
+
+    next['version'] = 52
+    return next
+  },
+}
+
 export const MIGRATIONS: Migration[] = [
   migrateV0ToV1,
   migrateV1ToV2,
@@ -1708,6 +1771,7 @@ export const MIGRATIONS: Migration[] = [
   migrateV48ToV49,
   migrateV49ToV50,
   migrateV50ToV51,
+  migrateV51ToV52,
 ]
 
 export interface MigrationOutcome {

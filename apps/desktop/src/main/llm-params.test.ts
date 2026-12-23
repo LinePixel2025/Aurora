@@ -23,6 +23,7 @@ describe('withModelParams（v23 模型级参数的写入口径）', () => {
       reasoningEffort: 'high',
       contextWindow: 0,
       vision: false,
+      maxOutputTokens: 0,
     })
   })
 
@@ -30,7 +31,12 @@ describe('withModelParams（v23 模型级参数的写入口径）', () => {
     const next = withModelParams(
       provider({
         modelParams: {
-          'deepseek-chat': { reasoningEffort: 'auto', contextWindow: 128_000, vision: true },
+          'deepseek-chat': {
+            reasoningEffort: 'auto',
+            contextWindow: 128_000,
+            vision: true,
+            maxOutputTokens: 0,
+          },
         },
       }),
       { reasoningEffort: 'low' },
@@ -39,6 +45,7 @@ describe('withModelParams（v23 模型级参数的写入口径）', () => {
       reasoningEffort: 'low',
       contextWindow: 128_000,
       vision: true,
+      maxOutputTokens: 0,
     })
   })
 
@@ -46,8 +53,18 @@ describe('withModelParams（v23 模型级参数的写入口径）', () => {
     const base = provider({
       model: 'b',
       modelParams: {
-        a: { reasoningEffort: 'high', contextWindow: 200_000, vision: true },
-        b: { reasoningEffort: 'auto', contextWindow: 0, vision: false },
+        a: {
+          reasoningEffort: 'high',
+          contextWindow: 200_000,
+          vision: true,
+          maxOutputTokens: 0,
+        },
+        b: {
+          reasoningEffort: 'auto',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens: 0,
+        },
       },
     })
     const next = withModelParams(base, { vision: true })
@@ -57,16 +74,19 @@ describe('withModelParams（v23 模型级参数的写入口径）', () => {
       reasoningEffort: 'auto',
       contextWindow: 0,
       vision: false,
+      maxOutputTokens: 0,
     })
     expect(next.modelParams['a']).toEqual({
       reasoningEffort: 'high',
       contextWindow: 200_000,
       vision: true,
+      maxOutputTokens: 0,
     })
     expect(next.modelParams['b']).toEqual({
       reasoningEffort: 'auto',
       contextWindow: 0,
       vision: true,
+      maxOutputTokens: 0,
     })
   })
 
@@ -84,11 +104,16 @@ describe('withModelParams（v23 模型级参数的写入口径）', () => {
     expect(next.modelList).toEqual(['deepseek-chat'])
   })
 
-  it('写出来的表三项键齐全（`reasoningEffort` 没有默认值的那道坎）', () => {
+  it('写出来的表四项键齐全（旧字段与 v52 输出上限都不缺）', () => {
     const next = withModelParams(provider(), { vision: true })
     const entry = next.modelParams['deepseek-chat']
     expect(entry).toBeDefined()
-    expect(Object.keys(entry ?? {}).sort()).toEqual(['contextWindow', 'reasoningEffort', 'vision'])
+    expect(Object.keys(entry ?? {}).sort()).toEqual([
+      'contextWindow',
+      'maxOutputTokens',
+      'reasoningEffort',
+      'vision',
+    ])
   })
 })
 

@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 
-export const CONFIG_VERSION = 51 as const
+export const CONFIG_VERSION = 52 as const
 
 /**
  * 模式展示 / 装配顺序：**ClassRoom 在前**（v1 首发且唯一完整实现）。
@@ -210,6 +210,7 @@ export const REASONING_EFFORT_LABELS: Record<ReasoningEffort, { short: string; f
  * `0` = 未知 —— 分母不知道就不编，不显示进度条与百分比。
  */
 const ContextWindowFieldSchema = z.number().int().min(0).max(2_000_000).default(0)
+const MaxOutputTokensFieldSchema = z.number().int().min(0).max(2_000_000).default(0)
 
 /**
  * 单个模型的生成参数（v23，docs/08 §1）。
@@ -241,6 +242,11 @@ export const LlmModelParamsSchema = z.object({
    * 与 `contextWindow` 同款口径：**不做内置模型能力表**，由用户照服务商文档填。
    */
   vision: z.boolean().default(false),
+  /**
+   * 单次输出上限（v52）：`0` = 不下发 `max_tokens`，保持升级前的请求体；
+   * 非零值由 loop 在请求时下发。与窗口 / 视觉同属模型能力事实，AI 不得经 set_setting 改写。
+   */
+  maxOutputTokens: MaxOutputTokensFieldSchema,
 })
 export type LlmModelParams = z.infer<typeof LlmModelParamsSchema>
 
@@ -254,6 +260,7 @@ export const LLM_MODEL_PARAM_DEFAULTS: LlmModelParams = {
   reasoningEffort: 'auto',
   contextWindow: 0,
   vision: false,
+  maxOutputTokens: 0,
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -280,10 +287,12 @@ export function normalizeModelParams(raw: unknown): LlmModelParams {
   const effort = ReasoningEffortSchema.safeParse(source['reasoningEffort'])
   const window = ContextWindowFieldSchema.safeParse(source['contextWindow'])
   const vision = z.boolean().safeParse(source['vision'])
+  const maxOutput = MaxOutputTokensFieldSchema.safeParse(source['maxOutputTokens'])
   return {
     reasoningEffort: effort.success ? effort.data : LLM_MODEL_PARAM_DEFAULTS.reasoningEffort,
     contextWindow: window.success ? window.data : LLM_MODEL_PARAM_DEFAULTS.contextWindow,
     vision: vision.success ? vision.data : LLM_MODEL_PARAM_DEFAULTS.vision,
+    maxOutputTokens: maxOutput.success ? maxOutput.data : LLM_MODEL_PARAM_DEFAULTS.maxOutputTokens,
   }
 }
 
@@ -729,6 +738,10 @@ export const McpServerSchema = z.object({
    */
   headersEnc: z.record(z.string(), z.string()),
   enabled: z.boolean(),
+  /** v52：该服务器的 MCP 工具免逐次确认；仍受全局确认总闸门约束。 */
+  autoApprove: z.boolean().default(false),
+  /** v52：只向 Agent 暴露该服务器的只读能力。 */
+  readonly: z.boolean().default(false),
 })
 export type McpServerConfig = z.infer<typeof McpServerSchema>
 
@@ -801,6 +814,8 @@ export const SETTINGS_READONLY_PREFIXES = [
   // `write_file` / 全部 MCP 工具 / `set_setting` 自身都不再弹确认卡片 —— 等于 AI 自我提权。
   // 只保留「用户在设置页手动关」这一条路径（设置页走 `settings:update`，不经过本黑名单）。
   'advanced.confirmSensitiveTools',
+  // trace 可能记录完整请求与工具输入（v52），只能由用户显式开启。
+  'advanced.trace',
   // run_command 的免确认模式列表（v12，docs/06 §11.7）：命中即跳过确认卡片，同样等于摘掉 AI 自己的
   // 确认闸门 —— 否则 AI 给自己加一条 `git*` 就再也不用确认了，属自我提权。
   // 只保留「用户在设置页手动加白名单」这一条路径（设置页走 `settings:update`，不经过本黑名单）。
@@ -861,6 +876,12 @@ export const AdvancedSchema = z.object({
    * AI 的 `set_setting` 一律拒绝（否则等于「AI 自己摘掉确认闸门」= 自我提权）。
    */
   confirmSensitiveTools: z.boolean(),
+  /** v52：结构化 trace 落盘开关；整组只读，AI 不得自行开启。 */
+  trace: z
+    .object({
+      enabled: z.boolean().default(false),
+    })
+    .default({}),
   /**
    * AI 改配置（`set_setting`）禁止触碰的路径前缀（docs/06 §12）。
    *
@@ -1506,6 +1527,7 @@ const READONLY_PREFIX_REASONS: Record<(typeof SETTINGS_READONLY_PREFIXES)[number
   'general.hotkey': '全局快捷键不允许通过工具修改',
   'general.requireAdmin': '管理员提权是 Agent 自己的权限边界，不允许通过工具关闭（docs/08 §1）',
   'advanced.confirmSensitiveTools': '关闭它等于摘掉敏感工具的确认闸门，不允许通过工具修改',
+  'advanced.trace': 'trace 可能记录完整请求与工具输入，不允许通过工具自行开启',
   'agent.tools.terminal.allowPatterns':
     '免确认命令模式等于摘掉终端工具自己的确认闸门，不允许通过工具修改',
   projects: '项目根同时决定注入的指令与权限边界，不允许通过工具修改',

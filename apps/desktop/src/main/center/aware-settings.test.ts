@@ -99,7 +99,14 @@ function settingsWithOfficial(): Settings {
     apiKeyEnc: '',
     model: 'llm-default',
     modelList: ['llm-default'],
-    modelParams: { 'llm-default': { reasoningEffort: 'auto', contextWindow: 0, vision: false } },
+    modelParams: {
+      'llm-default': {
+        reasoningEffort: 'auto',
+        contextWindow: 0,
+        vision: false,
+        maxOutputTokens: 0,
+      },
+    },
   }
   return settings
 }

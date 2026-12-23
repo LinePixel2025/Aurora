@@ -91,10 +91,20 @@ describe('createProviderFactory · 会话级模型覆盖（docs/06 §3）', () =
     const settings = settingsWith()
     // 覆盖模型名下的思考等级：断言参数取的是「覆盖模型」而不是全局模型那一条
     settings.llm.providers['p-session']!.modelParams = {
-      'm-session': { reasoningEffort: 'high', contextWindow: 0, vision: false },
+      'm-session': {
+        reasoningEffort: 'high',
+        contextWindow: 0,
+        vision: false,
+        maxOutputTokens: 0,
+      },
     }
     settings.llm.providers['p-global']!.modelParams = {
-      'm-global': { reasoningEffort: 'low', contextWindow: 0, vision: false },
+      'm-global': {
+        reasoningEffort: 'low',
+        contextWindow: 0,
+        vision: false,
+        maxOutputTokens: 0,
+      },
     }
 
     const config = build(settings, { providerId: 'p-session', model: 'm-session' }).create({
@@ -148,7 +158,12 @@ describe('createProviderFactory · 会话级模型覆盖（docs/06 §3）', () =
   it('严格专用模型命中时正常构造，思考等级取所选模型', () => {
     const settings = settingsWith()
     settings.llm.providers['p-session']!.modelParams = {
-      'm-session': { reasoningEffort: 'high', contextWindow: 0, vision: false },
+      'm-session': {
+        reasoningEffort: 'high',
+        contextWindow: 0,
+        vision: false,
+        maxOutputTokens: 0,
+      },
     }
     const config = buildStrict(settings, {
       providerId: 'p-session',
