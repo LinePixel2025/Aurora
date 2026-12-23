@@ -2155,6 +2155,25 @@ export interface SubagentDraft {
   access: SubagentAccess
 }
 
+/** 子代理证据：一条关键工具结果摘要（工具名 + 已截断的单行摘要，阶段 3 / T3.3）。 */
+export interface SubagentKeyResult {
+  tool: string
+  summary: string
+}
+
+/**
+ * 子代理结构化证据（阶段 3，docs/06 §19）：与最终正文一起回传父代理，
+ * 也随快照展示在工具卡 / 子代理页面。所有清单都有上限（见 `tools/task.ts`）。
+ */
+export interface SubagentEvidence {
+  /** 触及文件（绝对路径、去重、保序） */
+  touchedFiles: string[]
+  /** 关键工具结果摘要（工具名 + 单条截断） */
+  keyResults: SubagentKeyResult[]
+  /** 失败 / 未完成项（失败工具调用、轮次上限、执行错误等） */
+  failures: string[]
+}
+
 /**
  * 子代理运行快照（`task` 工具的实时进度，docs/06 §19）。
  *
@@ -2206,6 +2225,11 @@ export interface SubagentSnapshot {
   messages?: SubagentTranscriptMessage[]
   /** 对话记录超上限、中间已省略（界面据此如实标出，不假装完整） */
   transcriptTruncated?: boolean
+  /**
+   * 结构化证据（阶段 3 / T3.3）：触及文件、关键工具结果摘要、失败 / 未完成项。
+   * 老快照缺省；无证据时也可缺省（界面按空处理）。
+   */
+  evidence?: SubagentEvidence
 }
 
 /**

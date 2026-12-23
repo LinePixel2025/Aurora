@@ -1,11 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:http'
 import { describe, expect, it } from 'vitest'
-import {
-  McpClientHub,
-  ToolRegistry,
-  type ToolImage,
-} from '@aurora/agent-core'
+import { McpClientHub, ToolRegistry, type ToolImage } from '@aurora/agent-core'
 import { createMemoryLogger } from '@aurora/shared'
 import { createSdkMcpClient } from './mcp-sdk-client.js'
 

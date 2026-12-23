@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ToolRegistry, allowTools, filterTools } from './registry.js'
+import { ToolRegistry, allowTools, capToolFace, filterTools } from './registry.js'
+import { toolGroupOf } from './toolGroups.js'
 import type { LlmToolParameterSchema } from '../llm/types.js'
 
 const params: LlmToolParameterSchema = { type: 'object', properties: {} }
@@ -191,5 +192,100 @@ describe('ToolRegistry MCP 覆盖与恢复', () => {
 
     tools.unregister('use_skill')
     expect(tools.get('use_skill')?.description).toBe('Skill 实现')
+  })
+})
+
+describe('工具组登记表（docs/06 §5.4，阶段 3 / T3.4）', () => {
+  it('内置 / 插件 / MCP 都归到确定的组，未知内置工具默认 core', () => {
+    expect(toolGroupOf('read_file')).toBe('file')
+    expect(toolGroupOf('open_path')).toBe('file')
+    expect(toolGroupOf('run_command')).toBe('terminal')
+    expect(toolGroupOf('grep')).toBe('search')
+    expect(toolGroupOf('web_fetch')).toBe('search')
+    expect(toolGroupOf('office_read')).toBe('office')
+    expect(toolGroupOf('browser_open')).toBe('browser')
+    expect(toolGroupOf('computer_start')).toBe('computerUse')
+    expect(toolGroupOf('notify_banner')).toBe('notify')
+    expect(toolGroupOf('automation_list')).toBe('automation')
+    expect(toolGroupOf('center_status')).toBe('center')
+    expect(toolGroupOf('view_image')).toBe('image')
+    expect(toolGroupOf('plugin.demo.run')).toBe('plugin')
+    expect(toolGroupOf('mcp.srv.read')).toBe('mcp')
+    expect(toolGroupOf('task')).toBe('core')
+    expect(toolGroupOf('todo_write')).toBe('core')
+    expect(toolGroupOf('future_builtin_tool')).toBe('core')
+  })
+})
+
+describe('跨来源工具总闸（docs/06 §5.4，阶段 3 / T3.5）', () => {
+  function registerSources(order: 'forward' | 'backward' = 'forward'): ToolRegistry {
+    const tools = new ToolRegistry()
+    const entries: Array<{
+      tool: ReturnType<typeof makeTool>
+      source: 'builtin' | 'plugin' | 'mcp'
+    }> = []
+    for (let index = 0; index < 10; index += 1) {
+      entries.push({ tool: makeTool(`a${index}_builtin`), source: 'builtin' })
+    }
+    for (let index = 0; index < 5; index += 1) {
+      entries.push({
+        tool: { ...makeTool(`plugin.trust${index}`), sensitivity: 'safe' },
+        source: 'plugin',
+      })
+      entries.push({
+        tool: { ...makeTool(`plugin.untrust${index}`), sensitivity: 'confirm' },
+        source: 'plugin',
+      })
+      entries.push({ tool: makeTool(`mcp.server.t${index}`), source: 'mcp' })
+    }
+    for (const entry of order === 'forward' ? entries : [...entries].reverse()) {
+      tools.register(entry.tool, entry.source)
+    }
+    return tools
+  }
+
+  it('不超过上限时原样返回同一视图（零行为变化）', () => {
+    const tools = new ToolRegistry()
+    tools.register(makeTool('read_file'))
+    const capped = capToolFace(tools, 128)
+    expect(capped.tools).toBe(tools)
+    expect(capped.dropped).toEqual([])
+  })
+
+  it('按「内置 → 已信任插件 → 未信任插件 → MCP」分配，同级按名字字典序', () => {
+    const tools = registerSources()
+    const capped = capToolFace(tools, 13)
+    const kept = capped.tools
+      .toLlmTools()
+      .map((item) => item.name)
+      .sort()
+    expect(kept).toEqual([
+      ...Array.from({ length: 10 }, (_, index) => `a${index}_builtin`).sort(),
+      'plugin.trust0',
+      'plugin.trust1',
+      'plugin.trust2',
+    ])
+    expect(capped.dropped.every((item) => item.tier !== 'builtin')).toBe(true)
+    expect(capped.dropped.some((item) => item.name === 'plugin.trust4')).toBe(true)
+    expect(capped.dropped.some((item) => item.name === 'mcp.server.t0')).toBe(true)
+    // 视图三处同口径：被摘掉的名字 get 不到、list / toLlmTools 也没有
+    expect(capped.tools.get('mcp.server.t4')).toBeUndefined()
+    expect(capped.tools.list().some((item) => item.name === 'mcp.server.t4')).toBe(false)
+  })
+
+  it('注册 / 连接顺序不影响结果（确定性）', () => {
+    const forward = capToolFace(registerSources('forward'), 13)
+    const backward = capToolFace(registerSources('backward'), 13)
+    expect(forward.tools.toLlmTools()).toEqual(backward.tools.toLlmTools())
+    expect(forward.dropped).toEqual(backward.dropped)
+  })
+
+  it('记录工具来源：MCP 覆盖同名工具时按 mcp 参与排序，注销后恢复原来源', () => {
+    const tools = new ToolRegistry()
+    tools.register(makeTool('read_file'), 'builtin')
+    tools.register(makeTool('read_file'), 'mcp')
+    expect(tools.sourceOf('read_file')).toBe('mcp')
+    tools.unregister('read_file')
+    expect(tools.sourceOf('read_file')).toBe('builtin')
   })
 })

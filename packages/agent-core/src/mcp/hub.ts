@@ -445,6 +445,9 @@ export class McpClientHub {
         tool.description === '' ? `MCP 工具 ${tool.name}（${server}）` : tool.description,
       parameters: tool.parameters,
       sensitivity,
+      // 只读注解投影给内核对子代理做白名单判定（docs/06 §19 / 阶段 3 T3.2）：
+      // 缺失即不可判定为只读，子代理不会拿到。
+      ...(readOnly ? { readOnlyHint: true } : {}),
       // 只有「用户显式信任 + 工具自报只读」才允许相邻并发；confirm 永不并发。
       parallel,
       ...(readOnly ? { idempotent: true } : {}),

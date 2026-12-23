@@ -48,6 +48,12 @@ const description = computed(() => {
 const elapsedText = computed(() => elapsedLabel(props.snapshot))
 const messages = computed(() => props.snapshot.messages ?? [])
 const reportText = computed(() => props.snapshot.report ?? '')
+const evidence = computed(() => props.snapshot.evidence)
+const hasEvidence = computed(() => {
+  const value = evidence.value
+  if (value === undefined) return false
+  return value.touchedFiles.length + value.keyResults.length + value.failures.length > 0
+})
 
 /**
  * 最终报告落在**最后一条有正文的助手消息**上：`report` 就是所有正文增量的拼接，
@@ -188,6 +194,37 @@ function toggleTool(id: string): void {
           <pre class="report" data-field="chat.subagent-report">{{ reportText }}</pre>
         </template>
 
+        <template v-if="hasEvidence">
+          <span class="label" data-field="chat.subagent-evidence">证据</span>
+          <div class="evidence">
+            <template v-if="(evidence?.touchedFiles.length ?? 0) > 0">
+              <span class="note">触及文件</span>
+              <ul class="evidence-list mono">
+                <li v-for="file in evidence?.touchedFiles ?? []" :key="file">{{ file }}</li>
+              </ul>
+            </template>
+            <template v-if="(evidence?.keyResults.length ?? 0) > 0">
+              <span class="note">关键工具结果</span>
+              <ul class="evidence-list">
+                <li
+                  v-for="(item, index) in evidence?.keyResults ?? []"
+                  :key="`${item.tool}-${index}`"
+                >
+                  <span class="mono">{{ item.tool }}</span>：{{ item.summary }}
+                </li>
+              </ul>
+            </template>
+            <template v-if="(evidence?.failures.length ?? 0) > 0">
+              <span class="note">失败 / 未完成</span>
+              <ul class="evidence-list">
+                <li v-for="(item, index) in evidence?.failures ?? []" :key="`failure-${index}`">
+                  {{ item }}
+                </li>
+              </ul>
+            </template>
+          </div>
+        </template>
+
         <div v-if="messages.length > 0" class="conv" data-field="chat.subagent-conversation">
           <div v-for="message in messages" :key="message.id" class="turn" :class="message.role">
             <template v-if="message.role === 'user'">
@@ -296,6 +333,25 @@ function toggleTool(id: string): void {
   border: 1px solid var(--ed-rule);
   border-radius: 2px;
   background: var(--ed-paper);
+}
+
+.evidence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.evidence-list {
+  margin: 0;
+  padding-left: 1.25em;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .head {

@@ -49,6 +49,8 @@ export * from './skills/parse.js'
 export * from './skills/registry.js'
 export * from './skills/bridge.js'
 export * from './tools/registry.js'
+// 工具组登记表（docs/06 §5.4，阶段 3）：模式 / 运行档按组裁剪工具面的唯一口径。
+export * from './tools/toolGroups.js'
 // 电脑操控工具（docs/06 §11）：内核侧纯逻辑，真实系统调用在主进程注入。
 export * from './tools/terminal.js'
 export * from './tools/files.js'

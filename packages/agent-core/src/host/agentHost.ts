@@ -48,7 +48,21 @@ import {
 } from '../session/history.js'
 import type { SessionStore } from '../session/store.js'
 import type { NewMessage, StoredMessage, StoredToolCall } from '../session/types.js'
-import { allowTools, filterTools, type ToolRegistry, type ToolSource } from '../tools/registry.js'
+import {
+  allowTools,
+  capToolFace,
+  filterTools,
+  TOOL_FACE_MAX_TOTAL,
+  type DroppedTool,
+  type ToolRegistry,
+  type ToolSource,
+} from '../tools/registry.js'
+import {
+  CORE_TOOL_GROUP,
+  TOOL_GROUP_LABELS,
+  toolGroupOf,
+  type ToolGroupId,
+} from '../tools/toolGroups.js'
 
 export interface ProviderConfig {
   provider: LoopProvider
@@ -125,10 +139,26 @@ export interface RunProfile {
    */
   allowedTools?: readonly string[]
   /**
+   * 工具组白名单（阶段 3，docs/06 §5.4）：给出时只保留这些非核心组；
+   * `core` 组始终保留。与 `allowedTools` / `hiddenTools` 叠加生效。
+   */
+  allowedToolGroups?: readonly ToolGroupId[]
+  /** 工具组黑名单：摘除这些组（`core` 组不可摘除）。 */
+  hiddenToolGroups?: readonly ToolGroupId[]
+  /** 组裁剪原因的说明文案（进入「本轮不可用的工具」小节）；缺省用统一文案。 */
+  toolTrimReason?: string
+  /**
    * 可选的本任务 token 硬闸门。它不是用户配置，只有代码侧运行档可给；
    * 缺省 / <= 0 = 关闭，正常交互行为逐字不变。
    */
   maxRequestTokens?: number
+}
+
+/** 一条「本轮不可用」的工具说明（组裁剪或跨来源总闸摘除）。 */
+interface ToolTrimNotice {
+  name: string
+  group: ToolGroupId
+  reason: string
 }
 
 export interface AgentHostDeps {
@@ -328,6 +358,8 @@ function reviveJob(paused: AgentJob, requestId: string, clock: () => Date): Agen
 export class KernelAgentHost implements AgentHostContract {
   private readonly deps: AgentHostDeps
   private readonly logger: Logger
+  /** 跨来源总闸的「上次已告警摘除集合」：同一集合只在变化时 warn（每轮重算不刷屏）。 */
+  private readonly capLogKeys = new Map<string, string>()
   private readonly listeners = new Set<(event: AgentEvent) => void>()
   private readonly active = new Map<string, { requestId: string; controller: AbortController }>()
   /**
@@ -639,7 +671,7 @@ export class KernelAgentHost implements AgentHostContract {
   private buildToolSurface(
     sessionId: string,
     origin: string,
-  ): { profile: RunProfile | undefined; tools: ToolSource } {
+  ): { profile: RunProfile | undefined; tools: ToolSource; trimmed: ToolTrimNotice[] } {
     const profile = this.resolveRunProfile(sessionId, origin)
     let tools: ToolSource = this.deps.tools
     if (profile?.allowedTools !== undefined) {
@@ -648,7 +680,60 @@ export class KernelAgentHost implements AgentHostContract {
     if (profile?.hiddenTools !== undefined && profile.hiddenTools.length > 0) {
       tools = filterTools(tools, profile.hiddenTools)
     }
-    return { profile, tools }
+    const trimmed: ToolTrimNotice[] = []
+    // 工具组裁剪（阶段 3，docs/06 §5.4）：只影响非核心组；core 组始终保留。
+    const allowGroups =
+      profile?.allowedToolGroups === undefined ? undefined : new Set(profile.allowedToolGroups)
+    const hiddenGroups = new Set(profile?.hiddenToolGroups ?? [])
+    const groupReason = profile?.toolTrimReason?.trim() || '当前模式 / 运行档未启用该工具组'
+    if (allowGroups !== undefined || hiddenGroups.size > 0) {
+      const removed: string[] = []
+      for (const tool of tools.list()) {
+        const group = toolGroupOf(tool.name)
+        if (group === CORE_TOOL_GROUP) continue
+        const blockedByAllow = allowGroups !== undefined && !allowGroups.has(group)
+        const blockedByHidden = hiddenGroups.has(group)
+        if (!blockedByAllow && !blockedByHidden) continue
+        removed.push(tool.name)
+        trimmed.push({
+          name: tool.name,
+          group,
+          reason: groupReason,
+        })
+      }
+      if (removed.length > 0) tools = filterTools(tools, removed)
+    }
+    // 跨来源总闸（T3.5）：对运行档过滤后的可见工具再按数量封顶。
+    const capped = capToolFace(tools, TOOL_FACE_MAX_TOTAL)
+    tools = capped.tools
+    if (capped.dropped.length === 0) {
+      this.capLogKeys.delete(sessionId)
+    } else {
+      this.logCapDrops(sessionId, capped.dropped)
+      for (const item of capped.dropped) {
+        trimmed.push({
+          name: item.name,
+          group: toolGroupOf(item.name),
+          reason: `工具总数超过上限 ${TOOL_FACE_MAX_TOTAL}，按跨来源优先级摘除`,
+        })
+      }
+    }
+    trimmed.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    return { profile, tools, trimmed }
+  }
+
+  /** 总闸摘除写日志：同一会话的摘除集合不变时不重复 warn（每轮重算会反复调用）。 */
+  private logCapDrops(sessionId: string, dropped: readonly DroppedTool[]): void {
+    const key = dropped.map((item) => `${item.name}:${item.tier}`).join('\n')
+    if (this.capLogKeys.get(sessionId) === key) return
+    this.capLogKeys.set(sessionId, key)
+    this.logger.warn('工具总数超过跨来源上限，已按优先级摘除', {
+      sessionId,
+      limit: TOOL_FACE_MAX_TOTAL,
+      dropped: dropped.length,
+      tools: dropped.slice(0, 20).map((item) => item.name),
+      tiers: dropped.slice(0, 20).map((item) => `${item.name}:${item.tier}`),
+    })
   }
 
   private async run(input: {
@@ -680,7 +765,7 @@ export class KernelAgentHost implements AgentHostContract {
      * 而**工具面每轮现取**（见下面的 `loopTools`）—— Computer Use 的 `computer_start`
      * 在同一次请求内建立授权，动作工具必须立刻可用，不能等用户再发一条消息。
      */
-    const { profile, tools } = this.buildToolSurface(sessionId, input.origin)
+    const { profile, tools, trimmed } = this.buildToolSurface(sessionId, input.origin)
     /**
      * 循环消费的**活**工具视图：`roundTools` 在每轮开始前由 `onRoundStart` 重建。
      * 提示词（工具清单 / 使用规范）仍用上面那份请求级快照，缓存边界不动；
@@ -826,6 +911,12 @@ export class KernelAgentHost implements AgentHostContract {
         this.deps.perceptionSummary === undefined ? undefined : await this.deps.perceptionSummary()
       const requestToolList = tools.toLlmTools()
       const requestWireTools = createToolNameCodec(requestToolList).toWireTools(requestToolList)
+      const unavailableTools =
+        trimmed.length === 0
+          ? undefined
+          : trimmed
+              .map((item) => `- ${item.name}（${TOOL_GROUP_LABELS[item.group]}）：${item.reason}`)
+              .join('\n')
       const makeSystemPrompt = (historySummary: string | undefined): string =>
         buildSystemPrompt({
           ...(profile?.persona === undefined ? {} : { persona: profile.persona }),
@@ -841,6 +932,7 @@ export class KernelAgentHost implements AgentHostContract {
             const catalog = describeTools(requestWireTools)
             return catalog === undefined ? {} : { toolCatalog: catalog }
           })(),
+          ...(unavailableTools === undefined ? {} : { unavailableTools }),
           ...(() => {
             const guidance = buildToolGuidance(tools.list().map((tool) => tool.name))
             return guidance === undefined ? {} : { toolGuidance: guidance }

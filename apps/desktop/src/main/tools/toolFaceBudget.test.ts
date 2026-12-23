@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { buildToolGuidance, SkillsBridge, ToolRegistry } from '@aurora/agent-core'
+import {
+  buildToolGuidance,
+  describeTools,
+  SkillsBridge,
+  ToolRegistry,
+  toolGroupOf,
+} from '@aurora/agent-core'
 import { createDefaultSettings, createMemoryLogger, PLUGIN_TOOL_FACE_LIMIT } from '@aurora/shared'
 import { measureBuiltinToolFace, measureToolFace, TOOL_FACE_BUDGET } from './budget.js'
+import { modeToolGroupProfile } from './mode-tool-groups.js'
+import { countTokensWithTiktoken } from '../token-count.js'
 import {
   registerAgentCoreTools,
   registerAutomationTools,
@@ -189,5 +197,22 @@ describe('工具面预算（docs/06 §5.4）', () => {
     const face = measureBuiltinToolFace(entries)
     expect(face.count).toBe(1)
     expect(face.chars).toBe(measureToolFace(entries.slice(0, 1)).chars)
+  })
+
+  it('ClassRoom 摘除 computerUse 组：工具数组与清单的 token 都下降（阶段 3 / T3.4）', () => {
+    const defs = buildFullToolFace().toLlmTools()
+    const hiddenGroups = modeToolGroupProfile('classroom')?.hiddenToolGroups ?? []
+    const hiddenNames = new Set(
+      defs.filter((def) => hiddenGroups.includes(toolGroupOf(def.name))).map((def) => def.name),
+    )
+    const kept = defs.filter((def) => !hiddenNames.has(def.name))
+    expect(hiddenNames.size).toBe(8)
+    expect(kept).toHaveLength(defs.length - 8)
+    const beforeTools = countTokensWithTiktoken(JSON.stringify(defs), 'gpt-4o')
+    const afterTools = countTokensWithTiktoken(JSON.stringify(kept), 'gpt-4o')
+    const beforeCatalog = countTokensWithTiktoken(describeTools(defs) ?? '', 'gpt-4o')
+    const afterCatalog = countTokensWithTiktoken(describeTools(kept) ?? '', 'gpt-4o')
+    expect(afterTools).toBeLessThan(beforeTools)
+    expect(afterCatalog).toBeLessThan(beforeCatalog)
   })
 })

@@ -55,6 +55,12 @@ export interface SystemPromptParts {
   /** 工具清单（由工具表生成；为空表示本次没有可用工具） */
   toolCatalog?: string
   /**
+   * 本轮被裁剪 / 总闸摘除的工具说明（docs/06 §5.4，阶段 3）：
+   * 每行形如 `- 工具名（组）：原因`，渲染为「## 本轮不可用的工具」静态小节。
+   * 裁剪由模式 / 运行档 / 数量上限决定，模型不可改变；列出原因是为了避免反复尝试不存在的工具。
+   */
+  unavailableTools?: string
+  /**
    * 工具使用规范（`buildToolGuidance` 的结果），原样渲染为独立小节；
    * 按本次实际可用的工具条件拼装，没有工具时为空。
    */
@@ -130,6 +136,9 @@ export function buildSystemPrompt(parts: SystemPromptParts = {}): string {
 
   const tools = normalize(parts.toolCatalog)
   if (tools !== undefined) sections.push(`## 可用工具\n${tools}`)
+
+  const unavailable = normalize(parts.unavailableTools)
+  if (unavailable !== undefined) sections.push(`## 本轮不可用的工具\n${unavailable}`)
 
   const guidance = normalize(parts.toolGuidance)
   if (guidance !== undefined) sections.push(guidance)

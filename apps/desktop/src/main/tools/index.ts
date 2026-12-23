@@ -74,6 +74,7 @@ import {
   type CenterPort,
   type ClipboardImagePort,
   type ClipboardPort,
+  type SubagentReadOnlyContext,
   type CommandRunner,
   type FilePort,
   type ImageGenPort,
@@ -552,6 +553,14 @@ export interface AgentCoreToolsDeps {
    * 不注入 = 子代理一律只读：写入授权降级，并在工具结果里如实说明。
    */
   getConfirmTool?: () => ConfirmToolDecision | undefined
+  /**
+   * 子代理只读上下文读取端口（阶段 3 / T3.1）：按父会话 id 返回项目约定 / 工作目录 /
+   * 感知摘要 / Skill 清单 / 父会话压缩摘要。未注入时子代理提示词与从前一致。
+   * 每次派生现取（设置 / 项目 / 技能变化即时生效），读取失败由内核降级为不注入。
+   */
+  subagentContext?: (
+    parentSessionId: string,
+  ) => Promise<SubagentReadOnlyContext | undefined> | SubagentReadOnlyContext | undefined
 }
 
 export interface AgentCoreToolsRegistry {
@@ -618,6 +627,7 @@ export function registerAgentCoreTools(deps: AgentCoreToolsDeps): AgentCoreTools
                   return decide(info)
                 },
               }),
+          ...(deps.subagentContext === undefined ? {} : { context: deps.subagentContext }),
         }),
       )
       // `ask_user`（2026-09，docs/06 §21）：Agent 向用户提问并等回答。

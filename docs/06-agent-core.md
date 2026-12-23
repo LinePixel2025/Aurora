@@ -748,6 +748,13 @@ interface AgentHostDeps {
 - **`allowedTools` = 请求级白名单**：与 `hiddenTools` 同一套 `ToolSource` 视图机制（先取白名单、
   再应用隐藏项）。计划模式（§29）用它表达「只读工具面」：新工具（插件 / MCP / 未来内置）默认
   不可见，只读工具必须显式加入白名单。
+- **工具组开关（阶段 3，§5.4）**：`RunProfile` 另有 `allowedToolGroups` /
+  `hiddenToolGroups` / `toolTrimReason`。组是**请求级视图**的又一层过滤：`allowedToolGroups`
+  给出时只保留这些非核心工具组（`core` 组始终保留），`hiddenToolGroups` 摘除对应组；
+  与 `allowedTools` / `hiddenTools` 叠加生效。被组开关裁掉的工具会进入提示词的
+  「本轮不可用的工具」小节（名字 + 组 + 原因），让模型知道「不可用」而不是反复尝试不存在的工具。
+  组口径集中在 `agent-core/src/tools/toolGroups.ts`，模式与运行档只声明开哪些组，不在别处
+  重抄工具名清单；注册级门控（Computer Use / 浏览器 / 插件 / 图像等）继续生效，不重复实现。
 - **工具面每轮现取（v39.1）**：`KernelAgentHost` 通过 `AgentLoopOptions.onRoundStart`
   在**每一轮发出请求前**按运行档重算一次工具视图，循环则在每轮重新 `toLlmTools()`。
   于是"请求内建立的能力"下一轮就能用 —— 典型消费方是 Computer Use：Agent 调
@@ -854,11 +861,40 @@ interface AgentHostDeps {
   超出部分按 `plugin.<id>.<name>` 字典序不注册（docs/14 §3.1.1）。单插件仍 ≤ 32（清单校验）。
 - MCP 工具也有独立的全局硬上限 **64**（`MCP_TOOL_FACE_LIMIT`，`agent-core/src/mcp/hub.ts`）：
   按「服务器名 + 工具名」字典序跨服务器分配，超出部分不注册（docs/06 §7）。
-- **没有跨来源总闸**：内置 63 + 插件 64 + MCP 64 三者同时取满时，请求体仍可能越过 provider 常见的
-  128 tools 上限 —— 这是已知边界（P2 全局总闸），当前由三份独立上限把最坏情况限制在 191 以内。
+- **跨来源总闸（阶段 3 起）**：三份独立上限之外再加一道请求级总闸（128 个），
+  见下方「跨来源总闸」小节；总闸之前的最坏情况（191）已不再可能进入请求体。
 - 2026-11 基线（v45）：全量 63 个（新增 `submit_plan`）按本口径 **约 35k 字符**；42k 留约 7k 余量。
   **抬高阈值必须同时改本节与常量**，并在评审里说明新增的是哪一类能力；插件的 64 同样受
   「63 + 64 ≤ 128（单来源叠加）」单测约束。
+
+**工具组登记与按需裁剪（阶段 3，T3.4）**：
+
+- 组登记表在 `agent-core/src/tools/toolGroups.ts`：`file`（文件读写 / 目录 / 剪贴板）、
+  `terminal`（`run_command`）、`search`（`grep` / `glob` / `web_fetch`）、`office`、
+  `browser`、`computerUse`、`notify`（用户通知与成果展示）、`automation`、`center`、
+  `image`、`plugin`（`plugin.` 前缀）、`mcp`（`mcp.` 前缀），以及**不可裁剪**的 `core`
+  （`task` / `ask_user` / `todo_*` / `use_skill` / `set_setting` / `submit_plan` /
+  自感知 / ClassIsland 等 Agent 自身能力）。未登记的新内置工具默认归 `core`。
+- 模式 / 运行档只通过 `RunProfile.allowedToolGroups` / `hiddenToolGroups` 开关组；
+  提示词「可用工具」清单、工具使用规范与请求体 `tools` 数组继续消费**同一个**
+  `ToolSource` 视图，裁剪后三处同源同序。裁剪是装配层按当前模式与运行来源算出来的，
+  **模型不能参与决定**，也不改变 `readonly` 档「写工具根本不在清单里」的口径。
+- 现行策略：ClassRoom Mode 摘除 `computerUse` 组（学习场景不默认提供接管桌面能力，需要时切到
+  工作模式）；Work Mode 与普通交互不按组额外裁剪。运行档已有的白名单 / 摘除（自动化、
+  文件自感知、Computer Use、计划模式）保持原样，并可与组开关叠加。
+- 被组开关裁掉的工具在提示词中追加「### 本轮不可用的工具」清单（工具名 + 组 + 原因）；
+  该小节属静态段（随运行档稳定，不破坏 §21 的缓存边界）。
+
+**跨来源总闸（阶段 3，T3.5）**：
+
+- 在内核 `registry.ts` 定义 `TOOL_FACE_MAX_TOTAL = 128`（内核常量，不是设置项）：
+  请求级视图在运行档过滤之后，对**同一次请求可见的全部工具**再按总数量封顶。
+  三份独立上限（内置 65 ratchet、插件 64、MCP 64）继续保留，总闸是额外的一层，不替代它们。
+- 优先级固定为 **内置（含 Skill 桥接）→ 已信任插件（`safe`）→ 未信任插件（`confirm`）→ MCP**；
+  同一优先级按工具名字典序（UTF-16 码元比较，不用 `localeCompare`）保留，与注册 / 连接先后无关。
+  `ToolRegistry` 记录每个工具的来源；MCP 覆盖同名内置工具时按来源 `mcp` 参与排序。
+- 被总闸摘掉的工具记一条 warn（哪些被摘、为什么），并在提示词「本轮不可用的工具」中说明
+  「以下工具本轮因数量上限不可用」。总闸同样每轮现算，Computer Use 等请求内新增能力也受约束。
 
 ## 6. Skill 系统
 
@@ -2355,17 +2391,31 @@ provider 配置组（`stt.*` / `imagegen.*`）与 TTS 同构但独立，见 docs
 - **取舍（safe、不弹确认）**：`task` 标记 `sensitivity: 'safe'`，不走确认卡片——子代理只用
   父工具表里已放行的工具（见下），权限面不会比父循环更宽；但它**消耗独立的模型调用**
   （费用与时延随子循环轮数增长），这个代价靠 §5 的「子代理使用规范」约束使用时机，不靠逐次确认。
-- **上下文隔离**：子代理从**空白历史**开始，系统提示词独立组装（子代理人设 + 子工具清单 +
-  安全规则；不含父会话的模式片段 / 感知摘要 / 任务清单小节）。子循环的消息**不写入会话历史、
-  不落盘**；结束后只把**最终文本**作为工具结果回填父循环，超过 **20_000 字符**截断（带截断标记）。
-  父模型应把子任务需要的上下文**写进 `prompt`**——子代理看不到父会话。
-- **工具白名单（双保险）**：取父工具表中 `sensitivity !== 'confirm'` 的工具，再**排除 `task` 自身
-  与 `mcp.*` 前缀**——即 `read_file` / `list_dir` / `grep` / `glob` / `web_fetch` / `notify_user` /
-  `use_skill` / `todo_write` / `todo_read` 这类；执行命令（`run_command`）、写文件（`write_file`）、
-  **改文件（`edit_file`）**、打开路径（`open_path`）、剪贴板、生图、`set_setting` 与全部 MCP 工具
-  在子代理里**一律不可见**（它们都是 `confirm` 级）——**除非显式授予 `permission: 'write'`**
-  （下一节）。
-  （MCP 工具本就全量 `confirm`，前缀排除是双保险：防未来出现 safe 的 MCP 工具时白名单失守。）
+- **上下文隔离 + 只读上下文继承（阶段 3，T3.1）**：子代理仍从**空白历史**开始，系统提示词独立
+  组装（子代理人设 + 子工具清单 + 安全规则），**不注入完整父历史**；但装配层可选注入一份
+  **只读上下文**：项目约定（`projectInstructions`，沿用 `projects.maxAgentsBytes` 截断）、
+  生效工作目录（`workspaceHint`）、系统感知摘要（`perceptionSummary`）、Skill 清单
+  （`skillCatalog`）与**父会话压缩摘要**（`historySummary`，没有摘要就没有该小节）。
+  四类易变来源仍落在 §21 的易变段（顺序由 `buildSystemPrompt` 决定，缓存口径不变）。
+  注入总量受内核常量 `SUBAGENT_CONTEXT_MAX_CHARS = 24_000` 约束，超出按固定顺序截断并记 warn；
+  读取失败逐项降级、不阻断子代理。**未注入任何来源时提示词与从前逐字一致**。
+  注入只是只读信息：不因此新增任何工具，权限仍按下一节的工具表过滤计算；
+  任务细节仍应由父模型写进 `prompt`。
+- **结果回传（阶段 3，T3.3）**：正文报告仍是主结果（上限 **20_000 字符**不变）；之后追加
+  独立的「子代理证据」小节：触及文件清单（绝对路径、去重）、关键工具结果摘要（工具名 + 单条截断）、
+  失败 / 未完成项、实际档位与实际模型。证据小节整体受 `MAX_TASK_EVIDENCE_CHARS = 6_000`
+  单独限长（只截证据、不挤占正文），同一份结构也写入 `SubagentSnapshot.evidence` 供界面展示。
+- **工具白名单（双保险）**：取父工具表中 `sensitivity !== 'confirm'` 的工具，再**排除 `task` /
+  `ask_user` / `submit_plan` 自身**——即 `read_file` / `list_dir` / `grep` / `glob` / `web_fetch` /
+  `notify_user` / `use_skill` / `todo_write` / `todo_read` 这类；执行命令（`run_command`）、
+  写文件（`write_file`）、**改文件（`edit_file`）**、打开路径（`open_path`）、剪贴板、生图、
+  `set_setting` 在子代理里**一律不可见**（它们都是 `confirm` 级）——**除非显式授予
+  `permission: 'write'` / `execute`**（下一节）。
+- **MCP 只读访问（阶段 3，T3.2）**：`mcp.*` 不再是整类排除。只有带 `readOnlyHint: true` 注解的
+  MCP 工具可以进入子表（`mcp.servers[].readonly` 的服务器在 hub 注册阶段就已过滤掉非只读工具，
+  两处口径一致；注解缺失一律不给）。已信任的只读 MCP 工具是 `safe`，未信任的仍是 `confirm`：
+  后者**只读档也走父会话确认链**（`sessionId` 钉回父会话，不因只读而降级跳过确认）；
+  `write` / `execute` 档并不会因此多拿任何 MCP 工具。`subagentToolNames` 减法钩子照常生效。
   `todo_write` / `todo_read` 在白名单里，读写的是 `<sessionId>-sub` 的独立清单文件（§18）。
 - **无递归**：子代理工具表里没有 `task`，子代理不能再生子代理。
 - **同轮多个 `task` 可并发（2026-10-18 起）**：`task` 显式声明 `parallel`，同一轮里相邻的多个
@@ -2412,7 +2462,7 @@ v46 起再扩一档 `execute`，给「改完顺便跑构建 / 测试」的实现
 - **写子代理整段串行（2026-10-18）**：同一父会话同一时刻最多 1 个 `write` 子代理 ——
   从拿到槽位到子循环结束，不是只给写工具加锁。否则两个子代理会交错「读 → 改 → 写」同一文件，
   且渲染层的敏感确认是**单槽位**，叠起来的卡片会互相覆盖。只读子代理不受这把锁影响。
-- **`run_command` / MCP / 递归派生拿不到**：写入白名单是**固定枚举**，不按 sensitivity 通配 ——
+- **`run_command` / 非只读 MCP / 递归派生拿不到**：写入白名单是**固定枚举**，不按 sensitivity 通配 ——
   命令的能力面（任意命令）远超「写几个文件」，需要它请回主对话走完整确认链。
 - **降级要说出来**：两种降级都必须在工具结果里追加说明 ——
   ① 装配层没注入确认回调（如单测、未来别的壳层）：「装配层未接入确认链，本次已按只读执行」；
@@ -2451,7 +2501,8 @@ v46 起再扩一档 `execute`，给「改完顺便跑构建 / 测试」的实现
 - **进度上报**：`ToolContext` 新增 `emitProgress?(payload)` 与 `toolCallId`。`task` 工具在子循环
   每个事件（文本段 / 工具调用开始与结束）后组一份 `SubagentSnapshot` 上报：
   `{ taskId, callId, description, prompt, status, startedAt, endedAt?, steps[], toolCalls, report? }`
-  （2026-09 起另有 `permission` / `tools` / `messages` / `transcriptTruncated`，见 §19.2 / §19.3）。
+  （2026-09 起另有 `permission` / `tools` / `messages` / `transcriptTruncated`，见 §19.2 / §19.3；
+  阶段 3 起另有 `evidence`，见 §19 的结果回传）。
   步骤按 `call.id` 原地更新（同一工具调用不会出现两条），步骤数上限 60、单步文本 4000 字符、
   报告随累积实时带上（上限同 `MAX_TASK_RESULT_CHARS = 20_000）。**过期保护与限额只影响展示**，
   回传主代理的报告口径不变。
@@ -2492,7 +2543,7 @@ v46 起再扩一档 `execute`，给「改完顺便跑构建 / 测试」的实现
 - **失败隔离**：批内单个 `task` 失败 / 被 abort 只回填自己的结果；其它子代理继续跑，
   结算仍按原始下标。子代理轮次上限仍是 `SUBAGENT_MAX_ROUNDS = 32`（不共用主循环 512 的墙）。
 - **仍不做的**：递归派生（子代理工具表没有 `task`）、子代理独立 `reasoningEffort`
-  （v46 只固定**模型**，等级随该模型的 `modelParams` 取）、MCP、独立工作目录；
+  （v46 只固定**模型**，等级随该模型的 `modelParams` 取）、非只读 MCP、独立工作目录；
   多级编排需要单独设计，别用“多实例”冒充。
 
 ### 19.6 自定义子代理与预设（v46，2026-11）
@@ -2553,7 +2604,8 @@ v46 起再扩一档 `execute`，给「改完顺便跑构建 / 测试」的实现
 
 - **计划模式仍不派子代理**：`/plan` 的白名单是静态工具名，表达不了"按子代理档位逐次降级"；
   放开会破坏计划模式的只读保证。要做需要单独的「按档位限制」注入点，本轮不做。
-- **子代理仍拿不到 MCP / `task` / `ask_user` / `submit_plan`**。
+- **子代理拿不到非只读 MCP / `task` / `ask_user` / `submit_plan`**；带 `readOnlyHint` 的 MCP 工具
+  可进入只读工具面（阶段 3），未信任的仍走父会话确认链。
 - **配置在运行中被改 / 删不影响 in-flight 运行**：名称、档位、模型在派发时定格进快照。
 
 ### 19.7 侧栏对话面板（v46，2026-11）

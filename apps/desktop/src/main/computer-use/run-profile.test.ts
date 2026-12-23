@@ -72,4 +72,23 @@ describe('Computer Use run profile', () => {
     expect(merged?.allowedTools).toEqual(['b'])
     expect(merged?.hiddenTools).toEqual(['x', 'y', 'z'])
   })
+
+  it('组合运行档：hiddenToolGroups 并集、allowedToolGroups 交集、裁剪原因去重拼接', () => {
+    const merged = composeRunProfiles(
+      {
+        allowedToolGroups: ['file', 'search', 'terminal'],
+        hiddenToolGroups: ['computerUse'],
+        toolTrimReason: '原因甲',
+      },
+      {
+        allowedToolGroups: ['file', 'search', 'browser'],
+        hiddenToolGroups: ['automation'],
+        toolTrimReason: '原因乙',
+      },
+      { hiddenToolGroups: ['computerUse'], toolTrimReason: '原因甲' },
+    )
+    expect(merged?.allowedToolGroups).toEqual(['file', 'search'])
+    expect(merged?.hiddenToolGroups).toEqual(['computerUse', 'automation'])
+    expect(merged?.toolTrimReason).toBe('原因甲；原因乙')
+  })
 })

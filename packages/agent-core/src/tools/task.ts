@@ -24,6 +24,8 @@
 import type {
   AgentToolCall,
   Logger,
+  SubagentEvidence,
+  SubagentKeyResult,
   SubagentSnapshot,
   SubagentStep,
   SubagentTranscriptMessage,
@@ -44,6 +46,10 @@ import type { SubagentLimiter, SubagentSlotRelease } from './subagent-limiter.js
 export const TASK_TOOL_NAME = 'task'
 /** 回传给主代理的报告长度上限：超过从尾部截断（防子代理结果刷爆主对话上下文） */
 export const MAX_TASK_RESULT_CHARS = 20_000
+/** 追加的「子代理证据」小节整体上限（阶段 3 / T3.3）：与正文分开计，不挤占 20k 正文。 */
+export const MAX_TASK_EVIDENCE_CHARS = 6_000
+/** 子代理只读上下文注入总量上限（阶段 3 / T3.1）：项目约定 / 工作目录 / 感知 / Skill / 父摘要。 */
+export const SUBAGENT_CONTEXT_MAX_CHARS = 24_000
 /** 子代理会话 id 后缀：todo 等按会话隔离的端口据此与主对话分清单 */
 export const SUBAGENT_SESSION_SUFFIX = '-sub'
 
@@ -71,6 +77,20 @@ export interface SubagentProfile {
   access: SubagentAccess
   /** 固定模型；缺省 = 跟随会话 / 全局档 */
   model?: ProviderModelTarget
+}
+
+/**
+ * 子代理可继承的**只读上下文**（阶段 3 / T3.1）。
+ *
+ * 只放「环境说明」类信息，不注入完整父历史：项目约定、工作目录、系统感知、Skill 清单，
+ * 以及父会话的压缩摘要（可选）。全部是信息，不携带任何工具授权。
+ */
+export interface SubagentReadOnlyContext {
+  projectInstructions?: string
+  workspaceHint?: string
+  perceptionSummary?: string
+  skillCatalog?: string
+  parentSummary?: string
 }
 
 /**
@@ -195,6 +215,14 @@ export interface TaskToolOptions {
    * 单测可注入独立实例，避免用例之间通过模块级状态互相影响。
    */
   limiter?: SubagentLimiter
+  /**
+   * 只读上下文注入端口（阶段 3 / T3.1）：装配层按**父会话 id** 读取上述片段。
+   * 未注入 / 返回 undefined / 抛错时子代理提示词与从前逐字一致（降级为无注入）。
+   * 注入总量由 `SUBAGENT_CONTEXT_MAX_CHARS` 统一封顶并记日志。
+   */
+  context?: (
+    parentSessionId: string,
+  ) => SubagentReadOnlyContext | undefined | Promise<SubagentReadOnlyContext | undefined>
 }
 
 export function createTaskTool(options: TaskToolOptions): ToolDefinition {
@@ -317,7 +345,7 @@ function describeTaskTool(profiles: readonly SubagentProfile[]): string {
     '派生一个或多个子代理独立完成调研、排查、整理或实现类子任务：子代理拥有独立上下文' +
     '（看不到当前对话），默认只能使用查询与只读类工具；' +
     '需要它改文件 / 执行命令时，选一个可写或可执行档的子代理（写入与命令仍按当前权限档确认）。' +
-    '子代理不能访问 MCP、不能再派生子代理。' +
+    '子代理只能使用带只读标注的 MCP 工具（未信任的仍按当前权限档确认），不能再派生子代理。' +
     '相互独立的任务可以在同一轮里发多个 `task`：它们会并发执行（同一会话最多 3 个同时跑，' +
     '超出的排队；写文件 / 执行命令的子代理串行）。' +
     '`prompt` 必须自包含：写清目标、背景、约束与期望返回的内容。' +
@@ -395,6 +423,13 @@ async function runSubagent(
     (actualModel.providerId !== requestedModel.providerId ||
       actualModel.model !== requestedModel.model)
 
+  // 只读上下文继承（阶段 3 / T3.1）：读不到就降级为不注入（绝不阻断子代理）。
+  const inheritedContext = capSubagentContext(
+    await readSubagentContext(options, request.sessionId),
+    options.logger,
+    request.sessionId,
+  )
+
   // 工具授权分两层（docs/06 §19.2 / §19.6）：
   // ① 子代理档位 > read 时，装配层必须注入父会话确认回调（没注入时连"能不能写"都无从判定）；
   // ② 子表里**真的**有写 / 命令工具（只读档父表根本不注册它们，白名单也可能把它滤掉）。
@@ -422,11 +457,17 @@ async function runSubagent(
     if (tool.name === ASK_USER_TOOL_NAME) continue
     // 计划提交只能由主代理做：子代理看不到父会话的计划模式，提交会得到「不在计划模式」
     if (tool.name === SUBMIT_PLAN_TOOL_NAME) continue
-    if (tool.name.startsWith('mcp.')) continue
+    // MCP 只读访问（阶段 3 / T3.2）：只有带 readOnlyHint: true 的工具能进入子表；
+    // 非只读或注解缺失一律不给。未信任的只读 MCP 工具仍是 confirm 级，
+    // 必须经父会话确认链才放行（见下方确认过滤与循环 confirmTool 注入）。
+    const isMcp = tool.name.startsWith('mcp.')
+    if (isMcp && tool.readOnlyHint !== true) continue
     const grantedByAccess =
       (allowWrite && SUBAGENT_WRITE_TOOLS.has(tool.name)) ||
       (allowExecute && SUBAGENT_EXECUTE_TOOLS.has(tool.name))
-    if (tool.sensitivity === 'confirm' && !grantedByAccess) continue
+    const grantedReadOnlyMcp =
+      isMcp && tool.readOnlyHint === true && confirmForSubagent !== undefined
+    if (tool.sensitivity === 'confirm' && !grantedByAccess && !grantedReadOnlyMcp) continue
     if (allowedNames !== undefined && !allowedNames.has(tool.name)) continue
     subTools.register(tool)
   }
@@ -504,6 +545,22 @@ async function runSubagent(
             ? SUBAGENT_PERSONA
             : `${request.profile.instructions}\n\n${SUBAGENT_PERSONA}`,
         ...(catalog === undefined ? {} : { toolCatalog: catalog }),
+        // 只读上下文（T3.1）：全部来自装配层端口；缺失时整段省略，提示词与从前逐字一致。
+        ...(inheritedContext.skillCatalog === undefined
+          ? {}
+          : { skillCatalog: inheritedContext.skillCatalog }),
+        ...(inheritedContext.parentSummary === undefined
+          ? {}
+          : { historySummary: inheritedContext.parentSummary }),
+        ...(inheritedContext.workspaceHint === undefined
+          ? {}
+          : { workspaceHint: inheritedContext.workspaceHint }),
+        ...(inheritedContext.projectInstructions === undefined
+          ? {}
+          : { projectInstructions: inheritedContext.projectInstructions }),
+        ...(inheritedContext.perceptionSummary === undefined
+          ? {}
+          : { perceptionSummary: inheritedContext.perceptionSummary }),
       }),
       userInput: request.prompt,
       history: [],
@@ -520,7 +577,8 @@ async function runSubagent(
       // 缺省 cwd / 搜索根 / 边界根的同一类钉回在**装配层**做（`session-project.ts` 的
       // `adaptForSubagent` 用 `parentSessionIdOf` 剥后缀）—— 那边的 getter 由主进程注入，
       // 内核只知道 `-sub`（todo 清单的状态隔离依赖它，不能整体换 id）。
-      ...(mutating && confirmForSubagent !== undefined
+      ...(subTools.list().some((tool) => tool.sensitivity === 'confirm') &&
+      confirmForSubagent !== undefined
         ? {
             confirmTool: (info: { name: string; input: unknown; sensitivity: 'confirm' }) =>
               confirmForSubagent({ ...info, sessionId: request.sessionId }),
@@ -543,6 +601,10 @@ async function runSubagent(
     /** 组一份快照；`endedAt` 只在收尾时给（运行中不给，页面据此显示已运行时长） */
     const snapshot = (endedAt?: number): SubagentSnapshot => {
       const transcript = projectTranscript(collected)
+      const evidence = collectSubagentEvidence(collected, {
+        pending,
+        ...(firstError === undefined ? {} : { firstError }),
+      })
       return {
         taskId,
         callId,
@@ -565,6 +627,8 @@ async function runSubagent(
         tools: [...grantedTools],
         messages: transcript.messages,
         ...(transcript.truncated ? { transcriptTruncated: true } : {}),
+        // 结构化证据（阶段 3 / T3.3）：与回传父代理的证据小节同源。
+        evidence,
       }
     }
     const publish = (endedAt?: number): void => {
@@ -640,6 +704,15 @@ async function runSubagent(
         `\n\n（该子代理配置的模型当前不可用，已回退到 ` +
         `${actualModel.providerId} · ${actualModel.model}。）`
     }
+    // 结构化证据小节（T3.3）：正文之后追加、单独限长；不替换也不挤占 20k 正文。
+    content += formatEvidenceSection(
+      collectSubagentEvidence(collected, {
+        pending,
+        ...(firstError === undefined ? {} : { firstError }),
+      }),
+      actualAccess,
+      actualModel,
+    )
 
     status = isError === true ? 'error' : 'success'
     const endedAt = Date.now()
@@ -670,6 +743,197 @@ async function runSubagent(
     // 无论正常收尾、异常还是 abort，都必须把槽位 / 写锁还回去（释放是幂等的）
     release()
   }
+}
+
+// ───────────────────────── 只读上下文继承（阶段 3 / T3.1） ─────────────────────────
+
+const CONTEXT_TRUNCATION_MARK = '\n…（子代理只读上下文超出预算，已截断）'
+
+async function readSubagentContext(
+  options: TaskToolOptions,
+  parentSessionId: string,
+): Promise<SubagentReadOnlyContext | undefined> {
+  if (options.context === undefined) return undefined
+  try {
+    return await options.context(parentSessionId)
+  } catch (error) {
+    // 只读上下文是增强信息，不是请求前置条件：读失败降级为不注入并留痕。
+    options.logger?.warn('读取子代理只读上下文失败，已按无注入继续', {
+      sessionId: parentSessionId,
+      error: describeError(error),
+    })
+    return undefined
+  }
+}
+
+/**
+ * 把注入片段按固定顺序装入总量预算（项目约定 → 工作目录 → 感知摘要 → Skill 清单 → 父摘要）。
+ * 超出部分截断并记 warn；空白片段直接省略（与 `buildSystemPrompt` 的 normalize 同口径）。
+ */
+function capSubagentContext(
+  raw: SubagentReadOnlyContext | undefined,
+  logger: Logger | undefined,
+  sessionId: string,
+): SubagentReadOnlyContext {
+  if (raw === undefined) return {}
+  let remaining = SUBAGENT_CONTEXT_MAX_CHARS
+  const truncated: string[] = []
+  const fit = (key: string, value: string | undefined): string | undefined => {
+    const text = value?.trim() ?? ''
+    if (text === '') return undefined
+    if (remaining <= 0) {
+      truncated.push(key)
+      return undefined
+    }
+    if (text.length <= remaining) {
+      remaining -= text.length
+      return text
+    }
+    truncated.push(key)
+    const keep = Math.max(0, remaining - CONTEXT_TRUNCATION_MARK.length)
+    remaining = 0
+    return keep > 0 ? `${text.slice(0, keep)}${CONTEXT_TRUNCATION_MARK}` : undefined
+  }
+  const projectInstructions = fit('projectInstructions', raw.projectInstructions)
+  const workspaceHint = fit('workspaceHint', raw.workspaceHint)
+  const perceptionSummary = fit('perceptionSummary', raw.perceptionSummary)
+  const skillCatalog = fit('skillCatalog', raw.skillCatalog)
+  const parentSummary = fit('parentSummary', raw.parentSummary)
+  if (truncated.length > 0) {
+    logger?.warn('子代理只读上下文超出预算，已截断', {
+      sessionId,
+      limit: SUBAGENT_CONTEXT_MAX_CHARS,
+      truncated,
+    })
+  }
+  return {
+    ...(projectInstructions === undefined ? {} : { projectInstructions }),
+    ...(workspaceHint === undefined ? {} : { workspaceHint }),
+    ...(perceptionSummary === undefined ? {} : { perceptionSummary }),
+    ...(skillCatalog === undefined ? {} : { skillCatalog }),
+    ...(parentSummary === undefined ? {} : { parentSummary }),
+  }
+}
+
+// ───────────────────────── 结构化证据回传（阶段 3 / T3.3） ─────────────────────────
+
+const MAX_EVIDENCE_FILES = 40
+const MAX_EVIDENCE_KEY_RESULTS = 20
+const MAX_EVIDENCE_FAILURES = 12
+const MAX_EVIDENCE_ITEM_CHARS = 240
+const MAX_EVIDENCE_PATH_CHARS = 300
+const PATH_ARG_KEYS = [
+  'path',
+  'file_path',
+  'filePath',
+  'dir',
+  'directory',
+  'cwd',
+  'target',
+] as const
+/** Windows 盘符绝对路径 / UNC / POSIX 绝对路径；相对路径不计入「触及文件」。 */
+const ABSOLUTE_PATH_PATTERN = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * 从内存收集器提炼结构化证据：
+ * - 触及文件：任意工具入参里的绝对路径（去重、保序、各自限长）；
+ * - 关键工具结果：成功调用的结果首行摘要（工具名 + 单条限长）；
+ * - 失败 / 未完成：error 终态调用、轮次上限、首个执行错误。
+ */
+function collectSubagentEvidence(
+  messages: readonly StoredMessage[],
+  state: { pending: boolean; firstError?: string },
+): SubagentEvidence {
+  const outputs = new Map<string, string>()
+  for (const message of messages) {
+    if (message.role === 'tool' && message.toolCallId !== undefined) {
+      outputs.set(message.toolCallId, message.content)
+    }
+  }
+  const touchedFiles: string[] = []
+  const seenFiles = new Set<string>()
+  const keyResults: SubagentKeyResult[] = []
+  const failures: string[] = []
+  for (const message of messages) {
+    if (message.role !== 'assistant') continue
+    for (const call of message.toolCalls ?? []) {
+      try {
+        const args: unknown = JSON.parse(call.arguments)
+        if (typeof args === 'object' && args !== null && !Array.isArray(args)) {
+          for (const key of PATH_ARG_KEYS) {
+            const value = (args as Record<string, unknown>)[key]
+            if (typeof value !== 'string' || !ABSOLUTE_PATH_PATTERN.test(value.trim())) continue
+            const path = truncateReport(value.trim(), MAX_EVIDENCE_PATH_CHARS)
+            if (seenFiles.has(path)) continue
+            seenFiles.add(path)
+            if (touchedFiles.length < MAX_EVIDENCE_FILES) touchedFiles.push(path)
+          }
+        }
+      } catch {
+        // 入参不是合法 JSON（例如失败于参数校验）时只跳过「触及文件」提取，不影响其它证据。
+      }
+      const output = outputs.get(call.id) ?? ''
+      if (call.state === 'error') {
+        if (failures.length < MAX_EVIDENCE_FAILURES) {
+          const detail = oneLine(output !== '' ? output : (call.outputSummary ?? '执行失败'))
+          failures.push(truncateReport(`${call.name}：${detail}`, MAX_EVIDENCE_ITEM_CHARS * 2))
+        }
+        continue
+      }
+      const resultText = oneLine(output !== '' ? output : (call.outputSummary ?? ''))
+      if (resultText !== '' && keyResults.length < MAX_EVIDENCE_KEY_RESULTS) {
+        keyResults.push({
+          tool: call.name,
+          summary: truncateReport(resultText, MAX_EVIDENCE_ITEM_CHARS),
+        })
+      }
+    }
+  }
+  if (state.pending && failures.length < MAX_EVIDENCE_FAILURES) {
+    failures.push('已达到子代理轮次上限，以上为部分结果')
+  }
+  if (state.firstError !== undefined && failures.length < MAX_EVIDENCE_FAILURES) {
+    failures.push(`执行错误：${truncateReport(oneLine(state.firstError), MAX_EVIDENCE_ITEM_CHARS)}`)
+  }
+  return { touchedFiles, keyResults, failures: failures.slice(0, MAX_EVIDENCE_FAILURES) }
+}
+
+const EVIDENCE_ACCESS_LABELS: Record<SubagentAccess, string> = {
+  read: '只读',
+  write: '可写文件',
+  execute: '可写文件并执行命令',
+}
+
+/** 证据小节文本（追加在正文之后，整体单独限长）。 */
+function formatEvidenceSection(
+  evidence: SubagentEvidence,
+  access: SubagentAccess,
+  model: ProviderModelTarget,
+): string {
+  const lines: string[] = [
+    '',
+    '',
+    '---',
+    '### 子代理证据',
+    `- 实际档位：${EVIDENCE_ACCESS_LABELS[access]}（${access}）；实际模型：${model.providerId} · ${model.model}`,
+  ]
+  if (evidence.touchedFiles.length > 0) {
+    lines.push('- 触及文件：')
+    for (const file of evidence.touchedFiles) lines.push(`  - ${file}`)
+  }
+  if (evidence.keyResults.length > 0) {
+    lines.push('- 关键工具结果：')
+    for (const item of evidence.keyResults) lines.push(`  - ${item.tool}：${item.summary}`)
+  }
+  if (evidence.failures.length > 0) {
+    lines.push('- 失败 / 未完成：')
+    for (const item of evidence.failures) lines.push(`  - ${item}`)
+  }
+  return truncateReport(lines.join('\n'), MAX_TASK_EVIDENCE_CHARS, '\n…（子代理证据过长，已截断）')
 }
 
 /** 子代理任务序号（同进程内保证 taskId 唯一；仅用于日志与页面展示） */

@@ -405,7 +405,12 @@ describe('McpClientHub 信任策略与只读面（T2.2）', () => {
     )
     expect(tools.list().map((tool) => tool.name)).toEqual(['mcp.rich.echo'])
     const echo = tools.get('mcp.rich.echo')
-    expect(echo).toMatchObject({ sensitivity: 'safe', parallel: true, idempotent: true })
+    expect(echo).toMatchObject({
+      sensitivity: 'safe',
+      parallel: true,
+      idempotent: true,
+      readOnlyHint: true,
+    })
     await echo?.execute({ text: 'hi' }, { sessionId: 's' })
     expect(logger.entries.some((line) => line.includes('MCP 工具调用完成'))).toBe(true)
 
@@ -430,6 +435,7 @@ describe('McpClientHub 信任策略与只读面（T2.2）', () => {
       sensitivity: 'confirm',
       parallel: false,
     })
+    expect(tools.get('mcp.rich.write')?.readOnlyHint).toBeUndefined()
     await hub.close()
 
     const trusted = new ToolRegistry()

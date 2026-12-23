@@ -53,6 +53,19 @@ const openedTools = ref<string[]>([])
 
 const messages = computed<SubagentTranscriptMessage[]>(() => props.snapshot.messages ?? [])
 
+/** 结构化证据（阶段 3 / T3.3）：触及文件 / 关键工具结果 / 失败与未完成项 */
+const evidence = computed(() => props.snapshot.evidence)
+const hasEvidence = computed(() => {
+  const value = evidence.value
+  if (value === undefined) return false
+  return value.touchedFiles.length + value.keyResults.length + value.failures.length > 0
+})
+const evidenceSummary = computed(() => {
+  const value = evidence.value
+  if (value === undefined) return ''
+  return `${value.touchedFiles.length} 个文件 · ${value.keyResults.length} 条结果 · ${value.failures.length} 项失败`
+})
+
 /**
  * 最终报告落在**最后一条有正文的助手消息**上：`report` 就是所有正文增量的拼接，
  * 因此不必再单列一块（那会让同一段文字出现两遍）。这里把它标出来，让"回传给主代理的
@@ -287,6 +300,33 @@ function toolParams(call: SubagentTranscriptToolCall): string {
     <p v-if="snapshot.transcriptTruncated === true" class="tiny muted conv-note">
       对话过长，中间部分已省略（完整结论见最终报告）。
     </p>
+    <details v-if="hasEvidence" class="conv-evidence" data-field="chat.subagent-evidence">
+      <summary class="tiny muted">子代理证据（{{ evidenceSummary }}）</summary>
+      <div v-if="(evidence?.touchedFiles.length ?? 0) > 0" class="conv-evidence-group">
+        <span class="tiny muted">触及文件</span>
+        <ul class="conv-evidence-list">
+          <li v-for="file in evidence?.touchedFiles ?? []" :key="file" class="mono">
+            {{ file }}
+          </li>
+        </ul>
+      </div>
+      <div v-if="(evidence?.keyResults.length ?? 0) > 0" class="conv-evidence-group">
+        <span class="tiny muted">关键工具结果</span>
+        <ul class="conv-evidence-list">
+          <li v-for="(item, index) in evidence?.keyResults ?? []" :key="`${item.tool}-${index}`">
+            <span class="conv-evidence-tool">{{ item.tool }}</span>：{{ item.summary }}
+          </li>
+        </ul>
+      </div>
+      <div v-if="(evidence?.failures.length ?? 0) > 0" class="conv-evidence-group">
+        <span class="tiny muted">失败 / 未完成</span>
+        <ul class="conv-evidence-list">
+          <li v-for="(item, index) in evidence?.failures ?? []" :key="`failure-${index}`">
+            {{ item }}
+          </li>
+        </ul>
+      </div>
+    </details>
     <p class="tiny muted conv-note">
       只读视图：子代理独立于当前对话运行，界面不提供干预入口（要中止请中止父请求）。
     </p>
@@ -616,6 +656,42 @@ function toolParams(call: SubagentTranscriptToolCall): string {
 
 .conv-note {
   margin: 0;
+}
+
+.conv-evidence {
+  border-radius: var(--radius-xs);
+  background: var(--fill-1);
+  padding: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.conv-evidence summary {
+  cursor: pointer;
+}
+
+.conv-evidence-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-2);
+  min-width: 0;
+}
+
+.conv-evidence-list {
+  margin: 0;
+  padding-left: 1.25em;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.conv-evidence-tool {
+  color: var(--text-primary);
+  font-weight: var(--weight-medium);
 }
 
 .grow {

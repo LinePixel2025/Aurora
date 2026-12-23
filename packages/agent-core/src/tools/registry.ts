@@ -120,6 +120,11 @@ export interface ToolDefinition {
   /** 敏感工具需用户确认（docs/06 §5） */
   sensitivity?: 'safe' | 'confirm'
   /**
+   * MCP 工具注解 `readOnlyHint` 的投影（阶段 3 / T3.2）：只有明确为 `true` 的 MCP 工具
+   * 才允许进入子代理工具面；缺失 / 非 MCP 工具一律按「不可判定为只读」处理。
+   */
+  readOnlyHint?: boolean
+  /**
    * 可与**同轮里相邻的**其它 `parallel` 调用并发执行（docs/06 §5「同轮工具并发」）。
    *
    * 这是**显式 opt-in**，不是按 `sensitivity` 推出来的类别：只读 ≠ 无副作用
@@ -172,6 +177,108 @@ export interface ToolSource {
   get(name: string): ToolDefinition | undefined
   list(): ToolDefinition[]
   toLlmTools(): LlmToolDefinition[]
+  /**
+   * 工具来源（内置 / Skill 桥接 / 插件 / MCP）。缺省时总闸按工具名前缀 + sensitivity 推断。
+   * 视图（filterTools / allowTools / capToolFace）必须原样转发，否则来源信息会在过滤后丢失。
+   */
+  sourceOf?(name: string): ToolSourceKind | undefined
+}
+
+export type ToolSourceKind = 'builtin' | 'skill' | 'mcp' | 'plugin'
+
+/** 跨来源工具总闸（docs/06 §5.4，阶段 3 / T3.5）：内核常量，不是设置项。 */
+export const TOOL_FACE_MAX_TOTAL = 128
+
+/** 总闸优先级层级：内置（含 Skill）→ 已信任插件 → 未信任插件 → MCP。 */
+export type ToolFaceTier = 'builtin' | 'pluginTrusted' | 'pluginUntrusted' | 'mcp'
+
+export interface DroppedTool {
+  name: string
+  source: ToolSourceKind
+  tier: ToolFaceTier
+}
+
+function tierOf(
+  source: ToolSource,
+  tool: ToolDefinition,
+): { source: ToolSourceKind; tier: ToolFaceTier } {
+  const declared = source.sourceOf?.(tool.name)
+  const origin: ToolSourceKind =
+    declared ??
+    (tool.name.startsWith('mcp.') ? 'mcp' : tool.name.startsWith('plugin.') ? 'plugin' : 'builtin')
+  if (origin === 'mcp') return { source: origin, tier: 'mcp' }
+  if (origin === 'plugin') {
+    return {
+      source: origin,
+      tier: tool.sensitivity === 'confirm' ? 'pluginUntrusted' : 'pluginTrusted',
+    }
+  }
+  return { source: origin, tier: 'builtin' }
+}
+
+const TIER_ORDER: Record<ToolFaceTier, number> = {
+  builtin: 0,
+  pluginTrusted: 1,
+  pluginUntrusted: 2,
+  mcp: 3,
+}
+
+function compareNames(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/**
+ * 跨来源总闸（docs/06 §5.4）：对**已经过运行档过滤的可见工具**再按数量封顶。
+ *
+ * 保留顺序确定性只取决于「层级 + 工具名」：与注册 / MCP 连接 / 插件加载的先后无关。
+ * 不超过上限时原样返回同一视图（零行为变化）；超限时返回只读视图并带出被摘名单，
+ * 调用方负责记日志与在提示词里告知模型「本轮因数量上限不可用」。
+ */
+export function capToolFace(
+  source: ToolSource,
+  max: number = TOOL_FACE_MAX_TOTAL,
+): { tools: ToolSource; dropped: DroppedTool[] } {
+  const visible = source.list()
+  if (visible.length <= max) return { tools: source, dropped: [] }
+  const ranked = visible
+    .map((tool) => ({ tool, ...tierOf(source, tool) }))
+    .sort((a, b) => {
+      const byTier = TIER_ORDER[a.tier] - TIER_ORDER[b.tier]
+      return byTier !== 0 ? byTier : compareNames(a.tool.name, b.tool.name)
+    })
+  const kept = new Set(ranked.slice(0, Math.max(0, max)).map((item) => item.tool.name))
+  const dropped: DroppedTool[] = ranked
+    .slice(Math.max(0, max))
+    .map((item) => ({ name: item.tool.name, source: item.source, tier: item.tier }))
+    .sort((a, b) => compareNames(a.name, b.name))
+  const view = filteredView(source, (tool) => kept.has(tool.name))
+  return { tools: view, dropped }
+}
+
+/** 以谓词包装一个只读视图（保留 get / list / toLlmTools / sourceOf 四处同口径）。 */
+function filteredView(
+  source: ToolSource,
+  visible: (tool: { name: string }) => boolean,
+): ToolSource {
+  let listCache: ToolDefinition[] | undefined
+  let llmToolsCache: LlmToolDefinition[] | undefined
+  return {
+    get: (name) => {
+      const tool = source.get(name)
+      return tool !== undefined && visible(tool) ? tool : undefined
+    },
+    list: () => {
+      if (listCache === undefined) listCache = source.list().filter(visible)
+      return listCache
+    },
+    toLlmTools: () => {
+      if (llmToolsCache === undefined) {
+        llmToolsCache = source.toLlmTools().filter((item) => visible(item))
+      }
+      return llmToolsCache
+    },
+    ...(source.sourceOf === undefined ? {} : { sourceOf: (name) => source.sourceOf?.(name) }),
+  }
 }
 
 /**
@@ -196,6 +303,7 @@ export function filterTools(source: ToolSource, hidden: readonly string[]): Tool
       if (llmToolsCache === undefined) llmToolsCache = source.toLlmTools().filter(visible)
       return llmToolsCache
     },
+    ...(source.sourceOf === undefined ? {} : { sourceOf: (name) => source.sourceOf?.(name) }),
   }
 }
 
@@ -215,11 +323,13 @@ export function allowTools(source: ToolSource, allowed: readonly string[]): Tool
       if (llmToolsCache === undefined) llmToolsCache = source.toLlmTools().filter(visible)
       return llmToolsCache
     },
+    ...(source.sourceOf === undefined ? {} : { sourceOf: (name) => source.sourceOf?.(name) }),
   }
 }
 
 export class ToolRegistry implements ToolSource {
   private readonly tools = new Map<string, ToolDefinition>()
+  private readonly sources = new Map<string, ToolSourceKind>()
   private llmToolsCache: LlmToolDefinition[] | undefined
   /**
    * 被 MCP 实现**覆盖掉**的旧定义（名字 → 原实现）。
@@ -231,9 +341,11 @@ export class ToolRegistry implements ToolSource {
    * 直到下一次 `sync()` 全量重建或重启才回来（P2-06）。
    */
   private readonly shadowed = new Map<string, ToolDefinition>()
+  /** MCP 覆盖同名工具前的来源；注销 MCP 时与 `shadowed` 一起恢复。 */
+  private readonly shadowedSources = new Map<string, ToolSourceKind>()
   private readonly log: Array<{ message: string; detail?: string }> = []
 
-  register(tool: ToolDefinition, source: 'builtin' | 'skill' | 'mcp' | 'plugin' = 'builtin'): void {
+  register(tool: ToolDefinition, source: ToolSourceKind = 'builtin'): void {
     const existing = this.tools.get(tool.name)
     if (existing) {
       // MCP 优先于 Skill（docs/06 §7），同名冲突必须留痕
@@ -243,10 +355,14 @@ export class ToolRegistry implements ToolSource {
       }
       // 记录被替换的旧定义（只记最早那一份：MCP 刷新工具清单会重复注册同名工具，
       // 第二次的 existing 已经是上一个 MCP 实现，覆盖它会丢掉真正的内置实现）。
-      if (!this.shadowed.has(tool.name)) this.shadowed.set(tool.name, existing)
+      if (!this.shadowed.has(tool.name)) {
+        this.shadowed.set(tool.name, existing)
+        this.shadowedSources.set(tool.name, this.sources.get(tool.name) ?? 'builtin')
+      }
       this.log.push({ message: 'MCP 工具覆盖同名工具', detail: tool.name })
     }
     this.tools.set(tool.name, tool)
+    this.sources.set(tool.name, source)
     this.llmToolsCache = undefined
   }
 
@@ -262,10 +378,19 @@ export class ToolRegistry implements ToolSource {
     if (removed) this.llmToolsCache = undefined
     const previous = this.shadowed.get(name)
     if (removed && previous !== undefined) {
+      const previousSource = this.shadowedSources.get(name) ?? 'builtin'
       this.shadowed.delete(name)
+      this.shadowedSources.delete(name)
       this.tools.set(name, previous)
+      this.sources.set(name, previousSource)
     }
+    if (removed && previous === undefined) this.sources.delete(name)
     return removed
+  }
+
+  /** 工具来源（总闸优先级用）；未登记返回 undefined。 */
+  sourceOf(name: string): ToolSourceKind | undefined {
+    return this.sources.get(name)
   }
 
   /** 按前缀批量移除（MCP server 断开时使用）；同样恢复被覆盖的旧定义 */

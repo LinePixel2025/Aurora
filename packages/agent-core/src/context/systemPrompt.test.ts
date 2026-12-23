@@ -560,3 +560,26 @@ describe('describeTools', () => {
     )
   })
 })
+
+describe('本轮不可用的工具（docs/06 §5.4，阶段 3）', () => {
+  it('渲染为独立静态小节，位于「可用工具」之后、「工具使用规范」之前', () => {
+    const prompt = buildSystemPrompt({
+      persona: 'P',
+      toolCatalog: '- read_file：读文件',
+      unavailableTools: '- run_command（终端）：当前模式未启用该工具组',
+      toolGuidance: '## 工具使用规范\n- 规范',
+    })
+    const available = prompt.indexOf('## 可用工具')
+    const unavailable = prompt.indexOf('## 本轮不可用的工具')
+    const guidance = prompt.indexOf('## 工具使用规范')
+    expect(available).toBeGreaterThanOrEqual(0)
+    expect(unavailable).toBeGreaterThan(available)
+    expect(guidance).toBeGreaterThan(unavailable)
+    expect(prompt).toContain('- run_command（终端）：当前模式未启用该工具组')
+  })
+
+  it('未给出时整段省略（普通会话提示词不受影响）', () => {
+    const prompt = buildSystemPrompt({ persona: 'P', toolCatalog: '- read_file：读文件' })
+    expect(prompt).not.toContain('本轮不可用的工具')
+  })
+})

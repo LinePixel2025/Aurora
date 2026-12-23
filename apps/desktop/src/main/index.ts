@@ -299,6 +299,7 @@ import {
 import { registerBrowserTools } from './tools/index.js'
 import { registerComputerUseTools } from './tools/index.js'
 import { measureBuiltinToolFace, TOOL_FACE_BUDGET } from './tools/budget.js'
+import { modeToolGroupProfile } from './tools/mode-tool-groups.js'
 import { ComputerUseService } from './computer-use/service.js'
 import { ComputerUseInputHost } from './computer-use/input-host.js'
 import { PowerShellBackend } from './computer-use/powershell-backend.js'
@@ -2250,6 +2251,58 @@ async function bootstrap(): Promise<void> {
     // （档位 / 项目根 / 免确认模式）。给 getter 而不是值：`confirmTool` 在本行**之后**才创建
     // （装配顺序如此），取值发生在工具执行时，那时它已经就位。
     getConfirmTool: () => confirmTool,
+    // 子代理只读上下文（阶段 3 / T3.1）：按父会话 id 现取项目约定 / 工作目录 / 感知 /
+    // Skill 清单 / 父会话压缩摘要。`projectInstructions` 在本行之后才声明，闭包只在
+    // 子代理真正派生时执行，那时装配已完成；每个片段独立降级，读不到就不注入。
+    subagentContext: async (parentSessionId) => {
+      const readPart = async <T>(
+        part: string,
+        read: () => Promise<T> | T,
+      ): Promise<T | undefined> => {
+        try {
+          return await read()
+        } catch (error) {
+          logger?.warn('读取子代理只读上下文片段失败，已省略该片段', {
+            part,
+            sessionId: parentSessionId,
+            error: String(error),
+          })
+          return undefined
+        }
+      }
+      const project = await readPart('projectInstructions', () =>
+        projectInstructions(parentSessionId),
+      )
+      const workspace = await readPart('workspaceHint', async () => {
+        await sessions!.projectIdOf(parentSessionId)
+        const dir = sessionProjects.workspaceDir(parentSessionId)
+        return dir.trim() === '' ? undefined : dir
+      })
+      const perceived = await readPart('perceptionSummary', async () => {
+        const text = perception === undefined ? '' : await perception.contextSummary()
+        return text.trim() === '' ? undefined : text
+      })
+      const skills = await readPart('skillCatalog', () => skillBridge.catalogPrompt)
+      const parentSummary = await readPart('parentSummary', async () => {
+        const [auto, compact] = await Promise.all([
+          sessions!.autoSummaryOf(parentSessionId),
+          sessions!.compactOf(parentSessionId),
+        ])
+        const autoText = auto?.summary?.trim() ?? ''
+        const compactText = compact?.summary?.trim() ?? ''
+        if (autoText !== '' && compactText !== '') {
+          return (auto?.at ?? '') >= (compact?.at ?? '') ? autoText : compactText
+        }
+        return autoText !== '' ? autoText : compactText !== '' ? compactText : undefined
+      })
+      return {
+        ...(project === undefined ? {} : { projectInstructions: project }),
+        ...(workspace === undefined ? {} : { workspaceHint: workspace }),
+        ...(perceived === undefined ? {} : { perceptionSummary: perceived }),
+        ...(skills === undefined || skills.trim() === '' ? {} : { skillCatalog: skills }),
+        ...(parentSummary === undefined ? {} : { parentSummary }),
+      }
+    },
   })
   // 7.1.6 ClassIsland 提醒工具（docs/05 §3.4 v3）：`classisland_remind`。
   //     与扩展工具七件套同级——不受 `agent.tools.enabled` 门控；但**按可用性注册**：
@@ -2576,6 +2629,8 @@ async function bootstrap(): Promise<void> {
         // 计划模式（docs/06 §29）：未进入时只摘 submit_plan；进入后 allowedTools 取交集，
         // 只读白名单压过其它档位新增的工具。
         planModeRunProfile({ active: planService?.isActiveSync(context.sessionId) === true }),
+        // 模式级工具组裁剪（docs/06 §5.4，阶段 3）：ClassRoom 摘除 Computer Use 组。
+        modeToolGroupProfile(modes.currentId()),
       ),
   })
   agent = new DesktopAgentHost({

@@ -7,19 +7,24 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  MAX_TASK_EVIDENCE_CHARS,
   MAX_TASK_RESULT_CHARS,
+  SUBAGENT_CONTEXT_MAX_CHARS,
+  SUBAGENT_PERSONA,
   SUBAGENT_SESSION_SUFFIX,
   TASK_TOOL_NAME,
   createTaskTool,
   parentSessionIdOf,
 } from './task.js'
+import type { SubagentReadOnlyContext } from './task.js'
+import { buildSystemPrompt, describeTools } from '../context/systemPrompt.js'
 import { createTodoTools } from './todo.js'
 import type { TodoItem, TodoPort } from './todo.js'
 import { ToolRegistry } from './registry.js'
 import type { ToolDefinition } from './registry.js'
 import type { SubagentProfile } from './task.js'
 import type { ProviderModelTarget } from '../host/agentHost.js'
-import type { SubagentSnapshot } from '@aurora/shared'
+import type { Logger, SubagentSnapshot } from '@aurora/shared'
 import { createFakeProvider } from '../testing/fakeProvider.js'
 import type { ScriptRound } from '../testing/fakeProvider.js'
 import type { LoopProvider } from '../loop/agentLoop.js'
@@ -30,6 +35,13 @@ const DESCRIPTION = '调研资料'
 const PROMPT = '整理 Aurora 项目的模块清单并汇总'
 
 const CONTEXT = { sessionId: 'quick' }
+
+/** 结构化证据小节（阶段 3 / T3.3）是正文之后的追加块；正文断言只核对分隔线之前的部分。 */
+function reportBody(content: string): string {
+  const marker = '\n\n---\n### 子代理证据'
+  const index = content.indexOf(marker)
+  return index >= 0 ? content.slice(0, index) : content
+}
 
 function makeTool(
   name: string,
@@ -74,6 +86,12 @@ function createHarness(options: {
   profiles?: readonly SubagentProfile[]
   /** provider.create() 实际给出的模型（缺省 fake-model；用于验证回落与快照） */
   actualModel?: string
+  /** 子代理只读上下文注入端口（阶段 3 / T3.1） */
+  context?: (
+    parentSessionId: string,
+  ) => SubagentReadOnlyContext | undefined | Promise<SubagentReadOnlyContext | undefined>
+  /** 捕获 warn（上下文预算 / 总闸等） */
+  logger?: Logger
 }): Harness {
   const provider = createFakeProvider(options.rounds)
   const parent = new ToolRegistry()
@@ -99,6 +117,8 @@ function createHarness(options: {
       : { subagentToolNames: options.subagentToolNames }),
     ...(options.confirmTool === undefined ? {} : { confirmTool: options.confirmTool }),
     ...(options.profiles === undefined ? {} : { profiles: options.profiles }),
+    ...(options.context === undefined ? {} : { context: options.context }),
+    ...(options.logger === undefined ? {} : { logger: options.logger }),
   })
   parent.register(tool)
   return { tool, provider, parent, createCalls }
@@ -141,7 +161,7 @@ describe('createTaskTool', () => {
     const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
 
     expect(result.isError).toBeUndefined()
-    expect(result.content).toBe('报告内容')
+    expect(reportBody(result.content)).toBe('报告内容')
     expect(result.summary).toBe(`子代理：${DESCRIPTION}`)
     // 发给模型的 tools 清单只含 safe 的 probe（danger 被 confirm 过滤、task 被递归过滤）
     const tools = provider.calls[0]?.tools?.map((item) => item.name) ?? []
@@ -202,7 +222,9 @@ describe('createTaskTool', () => {
     })
     const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
     expect(result.isError).toBeUndefined()
-    expect(result.content).toBe('a'.repeat(MAX_TASK_RESULT_CHARS) + '…（子代理结果过长，已截断）')
+    expect(reportBody(result.content)).toBe(
+      'a'.repeat(MAX_TASK_RESULT_CHARS) + '…（子代理结果过长，已截断）',
+    )
   })
 
   it('进度上报：初始快照 + 每步一次 + 终态（含报告），callId 取自工具上下文', async () => {
@@ -255,7 +277,7 @@ describe('createTaskTool', () => {
   it('没有 emitProgress 端口（直接调用工具）时静默跳过，不影响结果', async () => {
     const { tool } = createHarness({ rounds: [{ text: '报告' }] })
     const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
-    expect(result.content).toBe('报告')
+    expect(reportBody(result.content)).toBe('报告')
     expect(result.subagent?.report).toBe('报告')
   })
 
@@ -347,7 +369,7 @@ describe('createTaskTool', () => {
     })
     const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
     expect(result.isError).toBe(true)
-    expect(result.content).toBe('子代理执行失败：网络中断')
+    expect(reportBody(result.content)).toBe('子代理执行失败：网络中断')
     expect(result.summary).toBe(`子代理：${DESCRIPTION}`)
   })
 
@@ -363,7 +385,7 @@ describe('createTaskTool', () => {
     })
     const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
     expect(result.isError).toBeUndefined()
-    expect(result.content).toBe('部分结论\n\n（子代理执行中出现过一次错误：请求超时）')
+    expect(reportBody(result.content)).toBe('部分结论\n\n（子代理执行中出现过一次错误：请求超时）')
   })
 
   it('轮次用尽（done.pending）→ 追加部分结果说明', async () => {
@@ -374,14 +396,14 @@ describe('createTaskTool', () => {
     })
     const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
     expect(result.isError).toBeUndefined()
-    expect(result.content).toBe('初步结论\n\n（子代理已到轮次上限，以上为部分结果。）')
+    expect(reportBody(result.content)).toBe('初步结论\n\n（子代理已到轮次上限，以上为部分结果。）')
   })
 
   it('无报告无错误 → 提示调整任务指令', async () => {
     const { tool } = createHarness({ rounds: [{}] })
     const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
     expect(result.isError).toBeUndefined()
-    expect(result.content).toBe('（子代理没有返回文本结果，请调整任务指令后重试。）')
+    expect(reportBody(result.content)).toBe('（子代理没有返回文本结果，请调整任务指令后重试。）')
   })
 
   it('内部意外异常转 isError（不冒泡）', async () => {
@@ -783,7 +805,7 @@ describe('createTaskTool 的子代理名册（v46）', () => {
       { description: DESCRIPTION, prompt: PROMPT, agent: 'searcher' },
       CONTEXT,
     )
-    expect(result.content).toBe('调研结论')
+    expect(reportBody(result.content)).toBe('调研结论')
     expect(result.summary).toBe(`Searcher：${DESCRIPTION}`)
     const system = provider.calls[0]?.messages[0]
     expect(system?.content).toContain('你是 Searcher，只做只读调研。')
@@ -902,5 +924,255 @@ describe('createTaskTool 的子代理名册（v46）', () => {
     )
     expect(result.isError).toBeUndefined()
     expect(result.subagent?.access).toBe('read')
+  })
+})
+
+function captureLogger(): { logger: Logger; warnings: string[] } {
+  const warnings: string[] = []
+  const logger: Logger = {
+    debug: () => undefined,
+    info: () => undefined,
+    warn: (message) => {
+      warnings.push(message)
+    },
+    error: () => undefined,
+    child: () => logger,
+  }
+  return { logger, warnings }
+}
+
+describe('createTaskTool 的只读上下文继承（阶段 3 / T3.1）', () => {
+  it('无注入源时系统提示词逐字保持原口径', async () => {
+    const probe = makeTool('probe')
+    const { tool, provider } = createHarness({
+      rounds: [{ text: 'ok' }],
+      extraTools: [probe],
+    })
+    await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
+    const expected = buildSystemPrompt({
+      persona: SUBAGENT_PERSONA,
+      toolCatalog: describeTools([probe]),
+    })
+    expect(provider.calls[0]?.messages[0]?.content).toBe(expected)
+  })
+
+  it('注入项目约定 / 工作目录 / 感知 / Skill / 父摘要：顺序不变且不新增工具', async () => {
+    const seenSession: string[] = []
+    const without = createHarness({ rounds: [{ text: 'ok' }], extraTools: [makeTool('probe')] })
+    const injected = createHarness({
+      rounds: [{ text: 'ok' }],
+      extraTools: [makeTool('probe')],
+      context: (parentSessionId) => {
+        seenSession.push(parentSessionId)
+        return {
+          projectInstructions: '项目约定甲',
+          workspaceHint: 'D:\\workspace',
+          perceptionSummary: '感知摘要乙',
+          skillCatalog: '- demo-skill：演示技能',
+          parentSummary: '父会话压缩摘要丙',
+        }
+      },
+    })
+    await without.tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
+    await injected.tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
+    expect(seenSession).toEqual(['quick'])
+    const system = injected.provider.calls[0]?.messages[0]?.content ?? ''
+    for (const text of [
+      '项目约定甲',
+      'D:\\workspace',
+      '感知摘要乙',
+      'demo-skill',
+      '父会话压缩摘要丙',
+    ]) {
+      expect(system).toContain(text)
+    }
+    const order = [
+      '## 可用 Skill',
+      '## 可用工具',
+      '## 安全规则',
+      '## 更早对话的摘要',
+      '## 工作目录',
+      '## 项目约定',
+      '## 系统状态',
+    ].map((title) => system.indexOf(title))
+    expect(order.every((index) => index >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    // 注入是只读信息：子工具表不因上下文而变化
+    expect(injected.provider.calls[0]?.tools?.map((item) => item.name)).toEqual(
+      without.provider.calls[0]?.tools?.map((item) => item.name),
+    )
+  })
+
+  it('读取端口抛错时降级为无注入，不阻断子代理', async () => {
+    const { logger, warnings } = captureLogger()
+    const { tool } = createHarness({
+      rounds: [{ text: '照常完成' }],
+      logger,
+      context: () => {
+        throw new Error('读盘失败')
+      },
+    })
+    const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
+    expect(reportBody(result.content)).toBe('照常完成')
+    expect(warnings.some((message) => message.includes('读取子代理只读上下文失败'))).toBe(true)
+  })
+
+  it('注入总量超过上限时按固定顺序截断并记 warn', async () => {
+    const { logger, warnings } = captureLogger()
+    const huge = '甲'.repeat(SUBAGENT_CONTEXT_MAX_CHARS + 1000)
+    const { tool, provider } = createHarness({
+      rounds: [{ text: 'ok' }],
+      logger,
+      context: () => ({ projectInstructions: huge, workspaceHint: 'D:\\被挤掉的目录' }),
+    })
+    await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
+    const system = provider.calls[0]?.messages[0]?.content ?? ''
+    expect(system).toContain('…（子代理只读上下文超出预算，已截断）')
+    expect(system).not.toContain('D:\\被挤掉的目录')
+    expect(warnings.some((message) => message.includes('子代理只读上下文超出预算'))).toBe(true)
+  })
+})
+
+describe('createTaskTool 的 MCP 只读访问（阶段 3 / T3.2）', () => {
+  const readMcp: ToolDefinition = { ...makeTool('mcp.srv.read', 'confirm'), readOnlyHint: true }
+  const trustedReadMcp: ToolDefinition = {
+    ...makeTool('mcp.srv.trusted', 'safe'),
+    readOnlyHint: true,
+  }
+  const writeMcp = makeTool('mcp.srv.write', 'safe')
+  const noHintMcp = makeTool('mcp.srv.unknown', 'safe')
+
+  it('只读档拿到带 readOnlyHint 的 MCP；非只读或注解缺失默认不给', async () => {
+    const { tool, provider } = createHarness({
+      rounds: [{ text: 'ok' }],
+      extraTools: [readMcp, writeMcp, noHintMcp],
+      confirmTool: async () => true,
+    })
+    const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
+    expect(result.subagent?.access).toBe('read')
+    const names = provider.calls[0]?.tools?.map((item) => item.name) ?? []
+    // 线路名把点号归一成下划线（docs/06 §21.5）；这里按请求体里的实际名字断言。
+    expect(names).toContain('mcp_srv_read')
+    expect(names).not.toContain('mcp_srv_write')
+    expect(names).not.toContain('mcp_srv_unknown')
+  })
+
+  it('写 / 执行档不会额外放开非只读 MCP', async () => {
+    const profile: SubagentProfile = {
+      id: 'coder',
+      name: 'Coder',
+      description: '实现型任务',
+      instructions: '直接动手',
+      access: 'execute',
+    }
+    const { tool, provider } = createHarness({
+      rounds: [{ text: 'ok' }],
+      profiles: [profile],
+      extraTools: [
+        makeTool('write_file', 'confirm'),
+        makeTool('run_command', 'confirm'),
+        readMcp,
+        writeMcp,
+        noHintMcp,
+      ],
+      confirmTool: async () => true,
+    })
+    const result = await tool.execute(
+      { description: DESCRIPTION, prompt: PROMPT, agent: 'coder' },
+      CONTEXT,
+    )
+    expect(result.subagent?.access).toBe('execute')
+    const names = provider.calls[0]?.tools?.map((item) => item.name) ?? []
+    expect(names).toContain('mcp_srv_read')
+    expect(names).not.toContain('mcp_srv_write')
+    expect(names).not.toContain('mcp_srv_unknown')
+  })
+
+  it('未信任的只读 MCP 仍走父会话确认链（sessionId 钉回父会话）', async () => {
+    const confirmed: Array<{ name: string; sessionId: string }> = []
+    const { tool } = createHarness({
+      rounds: [
+        { toolCalls: [{ id: 'm1', name: 'mcp.srv.read', arguments: '{}' }] },
+        { text: '已读完' },
+      ],
+      extraTools: [readMcp],
+      confirmTool: async (info) => {
+        confirmed.push({ name: info.name, sessionId: info.sessionId })
+        return true
+      },
+    })
+    const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
+    expect(confirmed).toEqual([{ name: 'mcp.srv.read', sessionId: 'quick' }])
+    expect(result.content).toContain('mcp.srv.read 结果')
+  })
+
+  it('没有确认回调时未信任的只读 MCP 不给；已信任 safe 的只读 MCP 可直接用', async () => {
+    const { tool, provider } = createHarness({
+      rounds: [{ text: 'ok' }],
+      extraTools: [readMcp, trustedReadMcp],
+    })
+    await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
+    const names = provider.calls[0]?.tools?.map((item) => item.name) ?? []
+    expect(names).not.toContain('mcp_srv_read')
+    expect(names).toContain('mcp_srv_trusted')
+  })
+})
+
+describe('createTaskTool 的结构化证据回传（阶段 3 / T3.3）', () => {
+  it('正文后追加触及文件 / 关键结果 / 失败，并同步到快照', async () => {
+    const probe: ToolDefinition = {
+      ...makeTool('probe'),
+      execute: async () => ({ content: '第一行结果\n第二行细节', summary: 'probe 完成' }),
+    }
+    const boom: ToolDefinition = {
+      ...makeTool('boom'),
+      execute: async () => ({ content: '权限不足', isError: true, summary: '失败' }),
+    }
+    const { tool } = createHarness({
+      rounds: [
+        {
+          toolCalls: [
+            { id: 'p1', name: 'probe', arguments: '{"path":"D:\\\\ws\\\\a.txt"}' },
+            { id: 'p2', name: 'probe', arguments: '{"path":"D:\\\\ws\\\\a.txt"}' },
+            { id: 'b1', name: 'boom', arguments: '{}' },
+          ],
+        },
+        { text: '最终结论' },
+      ],
+      extraTools: [probe, boom],
+    })
+    const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
+    expect(reportBody(result.content)).toBe('最终结论')
+    expect(result.content).toContain('### 子代理证据')
+    expect(result.content).toContain('- 实际档位：只读（read）；实际模型：fake · fake-model')
+    expect(result.content).toContain('触及文件')
+    expect(result.content).toContain('D:\\ws\\a.txt')
+    expect(result.content).toContain('关键工具结果')
+    expect(result.content).toContain('probe：第一行结果 第二行细节')
+    expect(result.content).toContain('失败 / 未完成')
+    expect(result.content).toContain('boom：')
+    expect(result.content).toContain('权限不足')
+    const evidence = result.subagent?.evidence
+    expect(evidence?.touchedFiles).toEqual(['D:\\ws\\a.txt'])
+    expect(evidence?.keyResults.length).toBe(2)
+    expect(evidence?.failures.some((item) => item.startsWith('boom：'))).toBe(true)
+  })
+
+  it('正文 20k 上限不变；证据小节单独限长（文件最多 40 条）', async () => {
+    const probe = makeTool('probe')
+    const calls = Array.from({ length: 50 }, (_, index) => ({
+      id: `p${index}`,
+      name: 'probe',
+      arguments: `{"path":"D:\\\\ws\\\\f${index}.txt"}`,
+    }))
+    const { tool } = createHarness({
+      rounds: [{ toolCalls: calls }, { text: 'x'.repeat(MAX_TASK_RESULT_CHARS + 200) }],
+      extraTools: [probe],
+    })
+    const result = await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
+    expect(result.subagent?.evidence?.touchedFiles).toHaveLength(40)
+    expect(reportBody(result.content)).toContain('…（子代理结果过长，已截断）')
+    const section = result.content.slice(result.content.indexOf('### 子代理证据'))
+    expect(section.length).toBeLessThanOrEqual(MAX_TASK_EVIDENCE_CHARS + 40)
   })
 })

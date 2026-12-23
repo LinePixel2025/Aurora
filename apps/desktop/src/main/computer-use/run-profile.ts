@@ -22,6 +22,7 @@ import {
   COMPUTER_USE_START_TOOL_NAME,
   COMPUTER_USE_TOOL_NAMES,
   type RunProfile,
+  type ToolGroupId,
 } from '@aurora/agent-core'
 
 export const COMPUTER_USE_RUN_CONTEXT = [
@@ -105,8 +106,9 @@ export function computerUseRunProfile(input: ComputerUseProfileInput): RunProfil
 }
 
 /**
- * 合并多个运行档：persona 取第一个，runContext 拼接，hiddenTools 取并集，
- * allowedTools 取交集（多个白名单同时存在时按最严格的那个）。
+ * 合并多个运行档：persona 取第一个，runContext 拼接，hiddenTools / hiddenToolGroups 取并集，
+ * allowedTools / allowedToolGroups 取交集（多个白名单同时存在时按最严格的那个），
+ * 裁剪原因去重拼接。
  */
 export function composeRunProfiles(
   ...profiles: ReadonlyArray<RunProfile | undefined>
@@ -134,10 +136,33 @@ export function composeRunProfiles(
     }, allowLists[0] ?? [])
   }
 
+  const hiddenGroups = new Set<ToolGroupId>()
+  for (const profile of present) {
+    for (const group of profile.hiddenToolGroups ?? []) hiddenGroups.add(group)
+  }
+  const groupAllowLists = present
+    .map((profile) => profile.allowedToolGroups)
+    .filter((list): list is readonly ToolGroupId[] => list !== undefined)
+  let allowedGroups: readonly ToolGroupId[] | undefined
+  if (groupAllowLists.length > 0) {
+    allowedGroups = groupAllowLists.reduce<readonly ToolGroupId[]>((acc, list) => {
+      const permitted = new Set(list)
+      return acc.filter((group) => permitted.has(group))
+    }, groupAllowLists[0] ?? [])
+  }
+  const trimReasons = [
+    ...new Set(
+      present.map((profile) => profile.toolTrimReason?.trim() ?? '').filter((text) => text !== ''),
+    ),
+  ]
+
   return {
     ...(persona === undefined ? {} : { persona }),
     ...(contexts.length === 0 ? {} : { runContext: contexts.join('\n\n') }),
     ...(hidden.size === 0 ? {} : { hiddenTools: [...hidden] }),
     ...(allowed === undefined ? {} : { allowedTools: allowed }),
+    ...(hiddenGroups.size === 0 ? {} : { hiddenToolGroups: [...hiddenGroups] }),
+    ...(allowedGroups === undefined ? {} : { allowedToolGroups: allowedGroups }),
+    ...(trimReasons.length === 0 ? {} : { toolTrimReason: trimReasons.join('；') }),
   }
 }

@@ -286,6 +286,11 @@ function subagentSnapshot() {
     report: '共 12 份课件：数学 3、语文 2、英语 4、物理 3。',
     permission: 'write',
     tools: ['read_file', 'grep'],
+    evidence: {
+      touchedFiles: ['D:\\Aurora\\课件\\数学.pptx'],
+      keyResults: [{ tool: 'grep', summary: '命中 12 个文件' }],
+      failures: ['英语课件有一份无法读取'],
+    },
     messages: [
       { id: 'sa-u-1', role: 'user', text: '把本月的课件按科目归类，并报告每科份数' },
       {
@@ -1292,6 +1297,7 @@ export const SCENARIOS = [
           reportText:
             document.querySelector('[data-field="chat.subagent-report"]')?.textContent?.trim() ??
             '',
+          evidencePresent: document.querySelector('[data-field="chat.subagent-evidence"]') !== null,
           subagentToolRows: document.querySelectorAll('[data-action="chat.subagent-tool"]').length,
           progress: document.querySelectorAll('[data-field="chat.subagent-progress"]').length,
         }
@@ -1306,6 +1312,7 @@ export const SCENARIOS = [
           conversationPresent: reading.conversation === 1,
           conversationReadOnly: reading.inputsInConversation === 0,
           reportPresent: reading.report >= 1 && reading.reportText !== '',
+          evidencePresent: reading.evidencePresent === true,
         },
         {
           reading,

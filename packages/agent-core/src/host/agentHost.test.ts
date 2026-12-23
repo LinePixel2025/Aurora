@@ -2037,6 +2037,104 @@ describe('KernelAgentHost · 运行档（自动化会话）', () => {
   })
 })
 
+function registerFaceTool(registry: ToolRegistry, name: string, source?: 'plugin' | 'mcp'): void {
+  registry.register(
+    {
+      name,
+      description: `${name} 说明`,
+      parameters: { type: 'object' },
+      execute: async () => ({ content: name, summary: name }),
+    },
+    source,
+  )
+}
+
+describe('KernelAgentHost · 工具组裁剪与跨来源总闸（docs/06 §5.4，阶段 3）', () => {
+  it('hiddenToolGroups 摘除非核心组：提示词说明原因，可用清单 / 请求体 / 执行同口径', async () => {
+    const harness = await createHarness({
+      rounds: [{ text: 'ok' }],
+      runProfileFor: () => ({
+        hiddenToolGroups: ['terminal', 'computerUse'],
+        toolTrimReason: '测试裁剪原因',
+      }),
+    })
+    registerFaceTool(harness.tools, 'run_command')
+    registerFaceTool(harness.tools, 'computer_start')
+    registerFaceTool(harness.tools, 'read_file')
+    registerFaceTool(harness.tools, 'task')
+    await harness.send('你好')
+    await harness.waitForDone()
+
+    const request = harness.provider.calls[0]
+    const names = (request?.tools ?? []).map((tool) => tool.name)
+    expect(names).not.toContain('run_command')
+    expect(names).not.toContain('computer_start')
+    // core 组不可裁剪；未被摘除的其它组照常保留
+    expect(names).toContain('read_file')
+    expect(names).toContain('task')
+    expect(names).toContain('echo')
+
+    const prompt = request?.messages[0]?.content ?? ''
+    expect(prompt).toContain('## 本轮不可用的工具')
+    expect(prompt).toContain('- run_command（终端）：测试裁剪原因')
+    expect(prompt).toContain('- computer_start（Computer Use）：测试裁剪原因')
+    expect(prompt).not.toContain('- read_file（文件）：测试裁剪原因')
+    const availableSection = prompt.slice(
+      prompt.indexOf('## 可用工具'),
+      prompt.indexOf('## 本轮不可用的工具'),
+    )
+    expect(availableSection).not.toContain('run_command')
+    expect(availableSection).toContain('read_file')
+    // 提示词与请求体同序：可用工具清单的名字顺序 = 请求体 tools 名字顺序
+    const catalogNames = [...availableSection.matchAll(/^- ([a-z0-9_]+)：/gm)].map(
+      (match) => match[1],
+    )
+    expect(catalogNames).toEqual(names)
+  })
+
+  it('allowedToolGroups 只保留列出的非核心组 + core（与其它来源无关）', async () => {
+    const harness = await createHarness({
+      rounds: [{ text: 'ok' }],
+      runProfileFor: () => ({ allowedToolGroups: ['file'] }),
+    })
+    registerFaceTool(harness.tools, 'read_file')
+    registerFaceTool(harness.tools, 'run_command')
+    registerFaceTool(harness.tools, 'plugin.demo.run', 'plugin')
+    registerFaceTool(harness.tools, 'mcp.srv.read', 'mcp')
+    await harness.send('你好')
+    await harness.waitForDone()
+    const names = (harness.provider.calls[0]?.tools ?? []).map((tool) => tool.name)
+    expect(names).toContain('read_file')
+    expect(names).toContain('echo')
+    expect(names).toContain('use_skill')
+    expect(names).not.toContain('run_command')
+    expect(names).not.toContain('plugin_demo_run')
+    expect(names).not.toContain('mcp_srv_read')
+  })
+
+  it('跨来源总闸默认 128：超限工具不进请求体，并在提示词与日志里说明', async () => {
+    const harness = await createHarness({ rounds: [{ text: 'ok' }] })
+    for (let index = 0; index < 140; index += 1) {
+      registerFaceTool(harness.tools, `extra_${String(index).padStart(3, '0')}`)
+    }
+    await harness.send('你好')
+    await harness.waitForDone()
+    const request = harness.provider.calls[0]
+    const names = (request?.tools ?? []).map((tool) => tool.name)
+    expect(names).toHaveLength(128)
+    expect(names).toContain('extra_000')
+    expect(names).not.toContain('extra_139')
+    expect(names).not.toContain('extra_127')
+    const prompt = request?.messages[0]?.content ?? ''
+    expect(prompt).toContain('## 本轮不可用的工具')
+    expect(prompt).toContain('工具总数超过上限 128')
+    expect(prompt).toContain('extra_139')
+    expect(harness.logger.entries.some((entry) => entry.includes('工具总数超过跨来源上限'))).toBe(
+      true,
+    )
+  })
+})
+
 describe('KernelAgentHost · 多模态输入（docs/06 §3.1，v22）', () => {
   /** 读盘端口假实现：登记过的路径读得出，其余读不出（带 note） */
   const loader =

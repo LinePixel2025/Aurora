@@ -5359,6 +5359,10 @@ export const CHAT_SUBAGENT_OPEN_CHECK = `(async () => {
     )
     result.convPrompt = promptEl === null ? '' : (promptEl.textContent || '').trim().slice(0, 20)
     result.convReportChars = reportBubble === null ? 0 : (reportBubble.textContent || '').trim().length
+    // 阶段 3 / T3.3：结构化证据小节随快照展示（触及文件 / 关键结果 / 失败项）。
+    result.convEvidence = count(
+      '[data-field="chat.subagent-conversation"] [data-field="chat.subagent-evidence"]',
+    )
     result.convReadonly =
       conv === null
         ? false
@@ -5383,6 +5387,7 @@ export const CHAT_SUBAGENT_OPEN_CHECK = `(async () => {
       result.convTools >= 2 &&
       result.convPrompt.length > 5 &&
       result.convReportChars > 10 &&
+      result.convEvidence >= 1 &&
       result.convReadonly === true &&
       result.convReport === 1 &&
       result.convMarkdown >= 1 &&
@@ -16072,6 +16077,13 @@ export async function seedChatTtsHistory(userData: string | undefined): Promise<
               model: { providerId: 'deepseek', model: 'deepseek-chat' },
               permission: 'write',
               tools: ['edit_file', 'list_dir', 'read_file', 'write_file'],
+              evidence: {
+                touchedFiles: ['D:\\Aurora\\status.json'],
+                keyResults: [
+                  { tool: 'read_file', summary: '已读取 1.2 KB：当前电量 80%，网络正常' },
+                ],
+                failures: ['前台应用标题未采集到'],
+              },
               steps: [
                 { id: 's1', kind: 'text', text: '先看系统状态采集项，再各取一次。' },
                 {

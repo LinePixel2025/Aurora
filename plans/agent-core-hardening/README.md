@@ -190,3 +190,9 @@ OS 级沙箱（AppContainer / 受限令牌 / 作业对象）· Anthropic 原生�
   重试全部落地；全仓 3739 条单测、全量冒烟 317/317、typecheck / desktop build 通过。
   提交 `079084d` 已合入 `main`，风险分支已合并；记录见
   `artifacts/02-protocol-and-metering.md` 与 `artifacts/02-mcp-spike.md`。
+- 2026-12-23：阶段 3（T3.1–T3.5）完成实现与验收：子代理只读上下文继承（24k 预算）、
+  带 `readOnlyHint` 的 MCP 只读访问（确认链钉回父会话）、结构化证据回传与快照 / 两端展示、
+  工具组登记与 ClassRoom 的 `computerUse` 组裁剪、跨来源总闸 `TOOL_FACE_MAX_TOTAL = 128`
+  （内置 → 已信任插件 → 未信任插件 → MCP，字典序确定性）全部落地；
+  全仓 3763 条单测、全量冒烟 317/317、typecheck / build 通过，桌面截图 2/2、Center 定向 2/2。
+  记录见 `artifacts/03-subagent-and-tool-face.md`；后续阶段从本阶段提交继续。
