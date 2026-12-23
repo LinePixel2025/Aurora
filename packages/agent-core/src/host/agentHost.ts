@@ -22,6 +22,7 @@ import {
 import type { JobPatch, JobStore } from '../jobs/store.js'
 import { createNoopLogger } from '@aurora/shared'
 import { createToolNameCodec } from '../llm/toolNames.js'
+import { ImageLruCache } from './imageCache.js'
 import { buildSystemPrompt, buildToolGuidance, describeTools } from '../context/systemPrompt.js'
 import {
   DEFAULT_MAX_PARALLEL_CALLS,
@@ -391,14 +392,8 @@ export class KernelAgentHost implements AgentHostContract {
   private readonly jobsByRequest = new Map<string, AgentJob>()
   /** 每个会话的累计历史摘要（内存态；进程重启后由后续轮次重新压缩得出） */
   private readonly summaries = new Map<string, string>()
-  /**
-   * 图片路径 → 已读好的图片内容（多模态输入，docs/06 §3.1）。
-   *
-   * 进程内缓存，键是**绝对路径**：同一张图在后续轮次（含自动续轮的 attempt 重进）
-   * 只读一次盘。刻意不设淘汰：一条会话里的图片数量本就有限，而按 LRU 逐出的代价是
-   * 「同一张图被反复读盘 + 反复编码 base64」，那正是这条链上最贵的操作。
-   */
-  private readonly imageCache = new Map<string, LlmImageInput>()
+  /** 图片路径 → 已读好的内容；条数 / 字节双上限，按 LRU 淘汰。 */
+  private readonly imageCache = new ImageLruCache()
   /**
    * 会话级「已授权不再询问」的工具名表（`confirmTool` 返回 `'always'` 时写入）。
    *
@@ -1086,8 +1081,9 @@ export class KernelAgentHost implements AgentHostContract {
        */
       const visionEnabled = input.config.vision === true
       const loadImages = this.deps.loadImages
+      let currentImages = new Map<string, LlmImageInput>()
       if (visionEnabled && loadImages !== undefined) {
-        await primeImageCache(
+        currentImages = await primeImageCache(
           [...collectImagePaths(history), ...(input.images ?? [])],
           loadImages,
           this.imageCache,
@@ -1098,16 +1094,17 @@ export class KernelAgentHost implements AgentHostContract {
         /**
          * 能力开关**在解析处再判一次**，而不是只判「要不要读盘」。
          *
-         * `imageCache` 是进程级、不淘汰的（同一张图跨轮次只读一次盘），因此
-         * 「先开着开关跑一轮（图进了缓存）→ 再关掉」时，缓存里那几张图照样能被解析出来 ——
+         * `imageCache` 是进程级缓存，因此「先开着开关跑一轮（图进了缓存）→ 再关掉」时，
+         * 缓存里那几张图不能被解析出来 ——
          * 于是关闭态仍然把图片发了出去。这条路径是 smoke 实测出来的：
          * 同一个进程里连续两次发送（开 / 关），第二次的内容分片里仍然有 `image_url`。
          */
         if (!visionEnabled) return []
         const out: LlmImageInput[] = []
         for (const path of paths) {
-          const image = this.imageCache.get(path)
+          const image = currentImages.get(path) ?? this.imageCache.get(path)
           if (image !== undefined) out.push(image)
+          else this.logger.warn('图片不在本轮内容或缓存中，按未读取处理', { path })
         }
         return out
       }
@@ -1738,11 +1735,17 @@ function collectImagePaths(history: readonly StoredMessage[]): string[] {
 async function primeImageCache(
   paths: readonly string[],
   loadImages: NonNullable<AgentHostDeps['loadImages']>,
-  cache: Map<string, LlmImageInput>,
+  cache: ImageLruCache,
   logger: Logger,
-): Promise<void> {
-  const missing = [...new Set(paths)].filter((path) => path !== '' && !cache.has(path))
-  if (missing.length === 0) return
+): Promise<Map<string, LlmImageInput>> {
+  const current = new Map<string, LlmImageInput>()
+  const unique = [...new Set(paths)].filter((path) => path !== '')
+  for (const path of unique) {
+    const cached = cache.get(path)
+    if (cached !== undefined) current.set(path, cached)
+  }
+  const missing = unique.filter((path) => !current.has(path))
+  if (missing.length === 0) return current
   try {
     const loaded = await loadImages(missing)
     for (const item of loaded) {
@@ -1750,6 +1753,8 @@ async function primeImageCache(
         logger.warn('图片附件读取失败，本轮按未读取处理', { path: item.path })
         continue
       }
+      // 本轮先保留一份独立引用：即使写入 LRU 时把这张图或更早的图淘汰，当前请求也不缺图。
+      current.set(item.path, item.image)
       cache.set(item.path, item.image)
     }
   } catch (error) {
@@ -1757,4 +1762,5 @@ async function primeImageCache(
       error: error instanceof Error ? error.message : String(error),
     })
   }
+  return current
 }
