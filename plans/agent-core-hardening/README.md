@@ -202,4 +202,5 @@ OS 级沙箱（AppContainer / 受限令牌 / 作业对象）· Anthropic 原生�
   基线回放脚本、手动触发可选 CI job 全部落地；相关单测 175/175、全量冒烟 317/317、
   typecheck / 包构建通过，评测自检与基线对比 no regression。
   记录见 `artifacts/04-observability-and-eval.md` 与 `artifacts/04-eval-baseline.json`；
-  CI 改动走 `risk/agent-eval-ci` 分支与自审 PR，其余改动在主树。
+  主树提交 `64e890b`，CI 改动经 `risk/agent-eval-ci` 分支与 PR #35 squash 合入
+  （`ab3b81a`），后续阶段从该提交继续。

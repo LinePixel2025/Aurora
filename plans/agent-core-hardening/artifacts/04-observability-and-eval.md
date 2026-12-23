@@ -63,7 +63,8 @@
 - 默认 `verify` job 的顺序（install → build packages → format → lint → typecheck → test → build）
   与耗时不变。
 - 按 AGENTS.md，`.github/workflows/**` 属发布流程高风险类：该改动在 `risk/agent-eval-ci`
-  短生命周期分支提交并经自审 PR 合入；其余阶段改动在主树。
+  短生命周期分支提交，经自审 PR #35 squash 合入 `main`（`ab3b81a`），分支已删除；
+  其余阶段改动在主树（`64e890b`）。
 
 ## 4. 验收实测（2026-12-23）
 
