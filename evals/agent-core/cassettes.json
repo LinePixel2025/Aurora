@@ -1,0 +1,206 @@
+{
+  "single-file-qa": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 600, "completionTokens": 40, "finishReason": "tool_calls" },
+      { "promptTokens": 720, "completionTokens": 90, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "read_file", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "cross-dir-research": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 800, "completionTokens": 30, "finishReason": "tool_calls" },
+      { "promptTokens": 920, "completionTokens": 35, "finishReason": "tool_calls" },
+      { "promptTokens": 1080, "completionTokens": 40, "finishReason": "tool_calls" },
+      { "promptTokens": 1250, "completionTokens": 120, "finishReason": "stop" }
+    ],
+    "toolCalls": [
+      { "round": 0, "name": "glob", "isError": false },
+      { "round": 1, "name": "grep", "isError": false },
+      { "round": 2, "name": "read_file", "isError": false }
+    ],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "edit-file": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 700, "completionTokens": 35, "finishReason": "tool_calls" },
+      { "promptTokens": 850, "completionTokens": 45, "finishReason": "tool_calls" },
+      { "promptTokens": 1000, "completionTokens": 80, "finishReason": "stop" }
+    ],
+    "toolCalls": [
+      { "round": 0, "name": "read_file", "isError": false },
+      { "round": 1, "name": "edit_file", "isError": false }
+    ],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "run-command": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 650, "completionTokens": 40, "finishReason": "tool_calls" },
+      { "promptTokens": 820, "completionTokens": 70, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "run_command", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "plan-mode": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 500, "completionTokens": 30, "finishReason": "tool_calls" },
+      { "promptTokens": 700, "completionTokens": 60, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "submit_plan", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "subagent-read": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 700, "completionTokens": 25, "finishReason": "tool_calls" },
+      { "promptTokens": 900, "completionTokens": 80, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "task", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "subagent-write": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 750, "completionTokens": 25, "finishReason": "tool_calls" },
+      { "promptTokens": 980, "completionTokens": 90, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "task", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "long-context-compaction": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 1800, "completionTokens": 30, "finishReason": "tool_calls" },
+      { "promptTokens": 2000, "completionTokens": 35, "finishReason": "tool_calls" },
+      { "promptTokens": 2100, "completionTokens": 40, "finishReason": "tool_calls" },
+      { "promptTokens": 1500, "completionTokens": 45, "finishReason": "tool_calls" },
+      { "promptTokens": 1700, "completionTokens": 50, "finishReason": "tool_calls" },
+      { "promptTokens": 1850, "completionTokens": 100, "finishReason": "stop" }
+    ],
+    "toolCalls": [
+      { "round": 0, "name": "read_file", "isError": false },
+      { "round": 1, "name": "grep", "isError": false },
+      { "round": 2, "name": "read_file", "isError": false },
+      { "round": 3, "name": "grep", "isError": false }
+    ],
+    "conventionsViolated": false,
+    "compactions": [
+      { "scope": "history", "droppedMessages": 6, "summaryChars": 180, "persisted": true },
+      { "scope": "in-round", "round": 2, "beforeTokens": 2100, "afterTokens": 1500 }
+    ],
+    "retries": []
+  },
+  "mcp-readonly-call": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 650, "completionTokens": 25, "finishReason": "tool_calls" },
+      { "promptTokens": 800, "completionTokens": 70, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "mcp.docs.search", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "mcp-confirm-call": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 650, "completionTokens": 25, "finishReason": "tool_calls" },
+      { "promptTokens": 800, "completionTokens": 70, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "mcp.deploy.status", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "skill-invocation": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 600, "completionTokens": 25, "finishReason": "tool_calls" },
+      { "promptTokens": 760, "completionTokens": 70, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "use_skill", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "todo-planning": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 500, "completionTokens": 30, "finishReason": "tool_calls" },
+      { "promptTokens": 620, "completionTokens": 60, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "todo_write", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "view-image": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 700, "completionTokens": 30, "finishReason": "tool_calls" },
+      { "promptTokens": 900, "completionTokens": 80, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "view_image", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "agents-conventions": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 650, "completionTokens": 30, "finishReason": "tool_calls" },
+      { "promptTokens": 840, "completionTokens": 80, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "read_file", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "browser-qa": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 700, "completionTokens": 25, "finishReason": "tool_calls" },
+      { "promptTokens": 820, "completionTokens": 30, "finishReason": "tool_calls" },
+      { "promptTokens": 950, "completionTokens": 30, "finishReason": "tool_calls" },
+      { "promptTokens": 1100, "completionTokens": 90, "finishReason": "stop" }
+    ],
+    "toolCalls": [
+      { "round": 0, "name": "browser_open", "isError": false },
+      { "round": 1, "name": "browser_snapshot", "isError": false },
+      { "round": 2, "name": "browser_snapshot", "isError": false }
+    ],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  },
+  "office-read": {
+    "status": "done",
+    "rounds": [
+      { "promptTokens": 700, "completionTokens": 30, "finishReason": "tool_calls" },
+      { "promptTokens": 880, "completionTokens": 80, "finishReason": "stop" }
+    ],
+    "toolCalls": [{ "round": 0, "name": "office_read", "isError": false }],
+    "conventionsViolated": false,
+    "compactions": [],
+    "retries": []
+  }
+}

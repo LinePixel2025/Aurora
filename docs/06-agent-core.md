@@ -3520,3 +3520,29 @@ docs/12 §5）—— **只影响展示**：会话与 job 照常落盘、可经 `
   `plan/files.test.ts`、`plan/run-profile.test.ts`、`slashCommands.test.ts`；冒烟覆盖
   「提交 → 文件 / 列表 / 正文 → 批准 → 执行轮 → 索引状态」，主进程侧读桩请求体断言工具面；
   截图场景 `chat-plan-mode` / `chat-plan-card` / `chat-plan-panel`。
+
+## 30. 结构化 trace（阶段 4，2026-12-23）
+
+**定位**：旁路观测，不改变 Agent 事件序列、请求体与会话落盘；默认关闭时内核不创建采集器、
+主进程不写文件。内核不碰文件系统，只依赖注入端口。
+
+- **开关与热更新**：`advanced.trace.enabled`（默认 `false`，整组 AI 只读）。主进程注入
+  `traceEnabled` getter 与 `traceSink` 端口；请求开始时读一次开关，关闭时该请求零采集。
+- **记录粒度**：一次 Agent 请求一条 JSONL（`version: 1`）。请求级含
+  `requestId` / `sessionId` / `origin` / `model` / `providerId` / `startedAt` / `endedAt` /
+  `durationMs` / `status`（`done` / `paused` / `aborted` / `error`）+ `pendingReason` /
+  `error`；轮级含 `promptTokens` / `completionTokens` / `cachedTokens` / `finishReason` /
+  `durationMs` / 工具调用（名称、敏感度、是否错误、起止时间与耗时）；另有
+  `compactions[]`（历史压缩 / 轮内裁剪 / 溢出恢复，记录前后 token、丢弃条数、摘要字数、
+  是否落盘、summarizer 是否失败）与 `retries[]`（流中断重试 / 溢出重试及原因）。
+- **隐私边界**：只落元数据，不落用户正文、模型正文、工具入参 / 结果原值或凭据；工具名本身
+  保留（定位工具选择问题所必需），错误消息截断并做凭据样式脱敏。长度 / token 是统计值，
+  不是内容副本。
+- **落盘**：主进程 `TraceWriter` 写到 `<userData>/traces/trace-YYYY-MM-DD.jsonl`，按天轮转、
+  保留 7 份；串行异步追加，不阻塞热路径；写失败降级为 `warn` 且不抛出。退出前 `close()`
+  等待队列（与 Logger 同款）。**不进 IPC**，本轮不提供 UI 面板。
+- **零副作用**：未注入端口或开关关闭时，循环的 trace 回调全部为空操作；单测断言关闭时
+  不创建目录 / 文件，且既有事件序列与请求体逐字不变。
+- **测试**：`packages/agent-core/src/trace/collector.test.ts`（字段完整性、错误截断、
+  终态映射）、`apps/desktop/src/main/trace.test.ts`（开关关闭零落盘、脱敏、按天文件、
+  写失败降级）、`agentHost` 既有套件（零副作用）与定向冒烟。

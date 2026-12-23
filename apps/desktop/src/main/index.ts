@@ -99,6 +99,7 @@ import {
 } from '@aurora/shared'
 import { GuideRunner, ModeManager, createClassroomMode, createWorkMode } from '@aurora/modes'
 import { FileLogger } from './logger.js'
+import { TraceWriter } from './trace.js'
 import { createSafeStorageCrypto } from './crypto.js'
 import { WindowManager } from './window-manager.js'
 import { PerceptionHub } from './perception.js'
@@ -498,6 +499,7 @@ function smokeSection(section: string): boolean {
  */
 let captureThemeOverride: 'dark' | 'light' | undefined
 let logger: FileLogger | undefined
+let traceWriter: TraceWriter | undefined
 let settings: SettingsStore | undefined
 let windows: WindowManager | undefined
 let perception: PerceptionHub | undefined
@@ -1099,6 +1101,12 @@ async function bootstrap(): Promise<void> {
   if (!report.cryptoAvailable) {
     logger.warn('safeStorage 不可用，API Key 仅驻留内存')
   }
+  // 结构化 trace（docs/06 §30）：默认关闭；开关在每次请求开始时现读，写盘异步降级。
+  traceWriter = new TraceWriter({
+    dir: join(userData, 'traces'),
+    enabled: () => settings?.snapshot().advanced.trace.enabled === true,
+    logger: logger.child('trace'),
+  })
 
   // 2.1 高级页生效项（docs/08 §6）：日志级别、系统代理。
   //     这两项曾经只是「存进配置但无人消费」的假开关 —— 用户改了没效果、也查不出来。
@@ -2541,6 +2549,8 @@ async function bootstrap(): Promise<void> {
     tools,
     skills: skillBridge,
     logger: logger.child('agent'),
+    traceEnabled: () => settings!.snapshot().advanced.trace.enabled,
+    traceSink: (record) => traceWriter?.write(record),
     countTokens: countTokensWithTiktoken,
     validateToolInput: createToolInputValidator(logger.child('tool-schema')),
     // settingsHint / todoSummary / projectInstructions 走 agent-core 正式通道
@@ -7420,6 +7430,7 @@ async function runSmokeTest(userData: string): Promise<void> {
     logger?.warn('自测清理失败', { error: String(error) })
   }
 
+  await traceWriter?.close()
   await logger?.close()
   // 临时 userData 是整个自测的产物，清理掉避免堆在系统临时目录。
   // ⚠️ 固定工作区（两次启动验证）**绝不能删**：第二次启动正要读它 ——
@@ -7572,6 +7583,7 @@ async function runResumePhase(userData: string): Promise<void> {
     `${SMOKE_RESULT_PREFIX} SUMMARY ${results.length - failed.length}/${results.length} passed`,
   )
   await resumeStub?.close().catch(() => undefined)
+  await traceWriter?.close()
   await logger?.close()
   // 固定工作区**不删**：它是这两次启动的共同产物，留着便于人工复核 job 文件
   void userData
@@ -8057,6 +8069,7 @@ async function shutdown(): Promise<void> {
     logger?.warn('退出前落盘配置失败', { error: String(error) })
   }
   tray?.destroy()
+  await traceWriter?.close()
   await logger?.close()
 }
 

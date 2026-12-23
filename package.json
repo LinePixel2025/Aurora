@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify": "node scripts/verify-p1.mjs",
+    "eval:agent": "node scripts/eval-agent-core.mjs",
     "verify:release": "node scripts/verify-update.mjs",
     "verify:update": "node scripts/verify-update-e2e.mjs",
     "officecli:fetch": "node scripts/fetch-officecli.mjs",

@@ -30,6 +30,7 @@ import type {
   ToolSource,
 } from '../tools/registry.js'
 import type { NewMessage, StoredMessage, StoredToolCall } from '../session/types.js'
+import type { AgentLoopTraceEvent } from '../trace/types.js'
 import { repairToolCallPairs } from '../session/history.js'
 import { createToolNameCodec, type ToolNameCodec } from '../llm/toolNames.js'
 import { toLlmError } from '../llm/transport.js'
@@ -289,6 +290,11 @@ export interface AgentLoopOptions {
   /** 落盘一条消息（用户 / 助手 / 工具结果） */
   append(message: NewMessage): Promise<StoredMessage>
   /**
+   * 旁路 trace 采集点（阶段 4）：只有开启 trace 时由 host 注入。
+   * 只传元数据、不得改变循环行为；缺省 = 空操作。
+   */
+  onTrace?(event: AgentLoopTraceEvent): void
+  /**
    * 预领一个助手消息 id（正文流式的前提；缺省时循环内部生成一个）。
    *
    * 装配层注入 `SessionStore.nextMessageId`：与 `append` 共用同一计数器，
@@ -424,6 +430,7 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
       yield { type: 'done', pending: true, pendingReason: 'aborted', round, usedTokens }
       return
     }
+    const roundStartedAt = Date.now()
 
     // 轮首刷新工具面（v39.1）：装配层在这里按运行档重新算一次视图 —— 同一个请求内
     // 新建的能力（Computer Use 的 computer_start）下一轮就进请求体。提示词仍按请求
@@ -450,6 +457,15 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
         force: stickyCompacting,
       })
       if (compacted.compacted) stickyCompacting = true
+      if (compacted.compacted) {
+        options.onTrace?.({
+          type: 'compaction',
+          scope: 'in-round',
+          round,
+          beforeTokens: compacted.beforeTokens,
+          afterTokens: compacted.afterTokens,
+        })
+      }
       messages = compacted.messages
     }
 
@@ -577,12 +593,26 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
       ) {
         overflowRetried = true
         stickyCompacting = true
-        messages = compactChatContext(messages, {
+        const overflowCompacted = compactChatContext(messages, {
           maxTokens: Math.max(1, historyBudget ?? 1),
           countTokens,
           keepRecentGroups: 1,
           force: true,
-        }).messages
+        })
+        messages = overflowCompacted.messages
+        options.onTrace?.({
+          type: 'retry',
+          round,
+          kind: 'overflow',
+          reason: 'context-overflow',
+        })
+        options.onTrace?.({
+          type: 'compaction',
+          scope: 'overflow',
+          round,
+          beforeTokens: overflowCompacted.beforeTokens,
+          afterTokens: overflowCompacted.afterTokens,
+        })
         continue
       }
       if (
@@ -602,10 +632,25 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
         retryPrefixCalls = calls.map((call) => ({ ...call }))
         retryTextBuffer = ''
         retryTextDiverged = false
+        options.onTrace?.({
+          type: 'retry',
+          round,
+          kind: 'stream',
+          reason: failed.code,
+        })
         continue
       }
       break
     }
+
+    options.onTrace?.({
+      type: 'round-end',
+      round,
+      finishReason,
+      durationMs: Math.max(0, Date.now() - roundStartedAt),
+      ...(usage === undefined ? {} : { usage }),
+      ...(failed === null ? {} : { error: { code: failed.code, message: failed.message } }),
+    })
 
     if (failed) {
       if (streamRetryUsed && calls.length === 0 && retryPrefixCalls.length > 0) {

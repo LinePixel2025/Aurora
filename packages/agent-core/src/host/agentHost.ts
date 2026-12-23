@@ -48,6 +48,8 @@ import {
 } from '../session/history.js'
 import type { SessionStore } from '../session/store.js'
 import type { NewMessage, StoredMessage, StoredToolCall } from '../session/types.js'
+import { AgentTraceCollector } from '../trace/collector.js'
+import type { AgentTraceRecord, AgentTraceSink } from '../trace/types.js'
 import {
   allowTools,
   capToolFace,
@@ -281,6 +283,12 @@ export interface AgentHostDeps {
   maxRounds?: () => number
   /** 时钟注入（单测用它造确定性的时间戳；缺省 `new Date()`） */
   clock?: () => Date
+  /**
+   * 结构化 trace（阶段 4）：开关 getter 在每次请求开始时读一次；关闭时不创建采集器。
+   * `traceSink` 只接收不含正文 / 工具入参的元数据记录，落盘由主进程实现。
+   */
+  traceEnabled?: () => boolean
+  traceSink?: AgentTraceSink
 }
 
 export const ERROR_NO_MODEL = 'E_NO_MODEL'
@@ -761,6 +769,37 @@ export class KernelAgentHost implements AgentHostContract {
     )
     const maxRoundsLimit = Math.max(1, this.deps.maxRounds?.() ?? RUNAWAY_MAX_ROUNDS)
     /**
+     * trace 默认关闭：只有开关为真且装配层注入了 sink 才创建采集器。
+     * 关闭时整条链只有这一次布尔判断，后续所有采集点均为 `trace === undefined` 空操作。
+     */
+    const trace =
+      this.deps.traceEnabled?.() === true && this.deps.traceSink !== undefined
+        ? new AgentTraceCollector(
+            {
+              requestId,
+              sessionId,
+              origin: input.origin,
+              model: input.config.model,
+              providerId: input.config.provider.id,
+              startedAt: clock().toISOString(),
+            },
+            () => clock().getTime(),
+          )
+        : undefined
+    const finishTrace = (info: {
+      status: AgentTraceRecord['status']
+      pendingReason?: string
+      error?: { code?: string; message: string }
+      truncated?: boolean
+    }): void => {
+      if (trace === undefined) return
+      try {
+        this.deps.traceSink?.(trace.finish(info))
+      } catch (error) {
+        this.logger.warn('trace 记录失败', { requestId, error: String(error) })
+      }
+    }
+    /**
      * 本次请求的运行档与工具面快照（v20 / v39.1）：人设与「## 本次运行」按这里定稿，
      * 而**工具面每轮现取**（见下面的 `loopTools`）—— Computer Use 的 `computer_start`
      * 在同一次请求内建立授权，动作工具必须立刻可用，不能等用户再发一条消息。
@@ -885,6 +924,8 @@ export class KernelAgentHost implements AgentHostContract {
       /** 收尾结论（在下面 switch 的 `done` / `error` 分支里捕获） */
       let pendingReason: JobPendingReason | undefined
       let errorMessage: string | undefined
+      let errorCode: string | undefined
+      let truncated = false
       // 历史与系统提示**在每个 attempt 内重算**（docs/06 §4.1）：自动续轮等价于一次自动
       // resume，`appendUserMessage = false` 的语义前提正是"提问已在 history 里"——只有
       // 在这里重读会话才成立。放在循环外算的话，续轮拿到的是**请求前**的旧快照：
@@ -1016,6 +1057,20 @@ export class KernelAgentHost implements AgentHostContract {
           truncatedWithoutSummary: true,
         })
       }
+      if (
+        trace !== undefined &&
+        (compression.compressed || compression.summaryIssue !== undefined)
+      ) {
+        trace.recordHistoryCompaction({
+          droppedMessages: compression.dropped,
+          summaryChars: compression.summary?.length ?? 0,
+          persisted:
+            !quickWindowActive &&
+            compression.summary !== undefined &&
+            compression.summary !== persistedAuto?.summary,
+          summarizerFailed: compression.summaryIssue !== undefined,
+        })
+      }
       const history = compression.messages
 
       /**
@@ -1122,6 +1177,8 @@ export class KernelAgentHost implements AgentHostContract {
         onRoundStart: () => {
           roundTools = this.buildToolSurface(sessionId, input.origin).tools
         },
+        // trace 关闭时不注入回调（真正零开销）；开启时只记元数据，不改变循环输出。
+        ...(trace === undefined ? {} : { onTrace: (event) => trace.recordLoopEvent(event) }),
         // 每轮结束（工具都跑完、结果都回填）时把游标 / 进度 / 用量落盘，
         // **在决定是否继续之前**：顺序反过来的话，"暂停"会把最后一轮的进度一起丢掉，
         // 续跑只能重跑它
@@ -1245,6 +1302,20 @@ export class KernelAgentHost implements AgentHostContract {
             break
           }
           case 'tool': {
+            const definition = this.deps.tools.get(event.call.name)
+            const started =
+              event.call.startedAt === undefined ? NaN : Date.parse(event.call.startedAt)
+            const ended = event.call.endedAt === undefined ? NaN : Date.parse(event.call.endedAt)
+            trace?.recordTool(event.round, {
+              name: event.call.name,
+              ...(definition === undefined ? {} : { sensitivity: definition.sensitivity }),
+              isError: event.call.state === 'error',
+              ...(event.call.startedAt === undefined ? {} : { startedAt: event.call.startedAt }),
+              ...(event.call.endedAt === undefined ? {} : { endedAt: event.call.endedAt }),
+              ...(Number.isFinite(started) && Number.isFinite(ended)
+                ? { durationMs: Math.max(0, ended - started) }
+                : {}),
+            })
             this.emit({
               type: 'tool',
               sessionId,
@@ -1269,6 +1340,7 @@ export class KernelAgentHost implements AgentHostContract {
             break
           }
           case 'usage': {
+            trace?.recordUsage(event.round, event.usage)
             // token 用量（docs/06 §16.2）：展示之外，本轮起同步累加进会话 meta
             //（meta.usage，随会话落盘）——渲染层切回会话时以它为种子恢复累计口径。
             // 刻意**先累计、后广播**：渲染层若在「累计之后、种子之前」的窗口里收到事件，
@@ -1287,6 +1359,7 @@ export class KernelAgentHost implements AgentHostContract {
             // 收尾原因先收下来：终态判定靠它（渲染层同样需要，
             // 客户端据此把"静默收尾"变成"可解释的暂停"）
             pendingReason = event.pendingReason
+            if (event.truncated === true) truncated = true
             this.emit({
               type: 'done',
               sessionId,
@@ -1301,6 +1374,7 @@ export class KernelAgentHost implements AgentHostContract {
           }
           case 'error': {
             errorMessage = event.message
+            errorCode = event.code
             this.emit({
               type: 'error',
               sessionId,
@@ -1318,6 +1392,13 @@ export class KernelAgentHost implements AgentHostContract {
       // 循环自报的 error 事件 = 本次请求就此结束（`error` 在循环里就是终止语义）
       if (errorMessage !== undefined) {
         await finishJob({ status: 'error', error: errorMessage })
+        finishTrace({
+          status: 'error',
+          error: {
+            ...(errorCode === undefined ? {} : { code: errorCode }),
+            message: errorMessage,
+          },
+        })
         return
       }
 
@@ -1325,16 +1406,20 @@ export class KernelAgentHost implements AgentHostContract {
       // `aborted` → `aborted`，**没有 pendingReason** = 正常收敛 → `done`
       if (pendingReason === 'max-rounds' || pendingReason === 'budget') {
         await finishJob({ status: 'paused', pendingReason })
+        finishTrace({ status: 'paused', pendingReason, truncated })
       } else if (pendingReason === 'aborted') {
         await finishJob({ status: 'aborted' })
+        finishTrace({ status: 'aborted', pendingReason: 'aborted', truncated })
       } else {
         await finishJob({ status: 'done' })
+        finishTrace({ status: 'done', ...(truncated ? { truncated: true } : {}) })
       }
       return
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       this.logger.error('Agent 请求失败', { requestId, sessionId, error: message })
       this.emit({ type: 'error', sessionId, requestId, code: 'E_UNKNOWN', message })
+      finishTrace({ status: 'error', error: { code: 'E_UNKNOWN', message } })
       // 异常也要落终态（v15）：否则 job 会永远停在 `running` —— 界面上"一直在跑"，
       // 而续跑入口只认 `paused`，这条任务既看不到结束、也接不上。
       // 已经落过终态（paused / done / aborted）的不覆盖：那是这条 job 的真实结论，

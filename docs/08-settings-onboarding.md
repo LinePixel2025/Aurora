@@ -371,8 +371,10 @@
   表示该服务器只向 Agent 暴露只读能力。`mcp.servers` 整棵子树仍在默认黑名单里，
   两个字段都只能由用户配置，AI 的 `set_setting` 改不动。
 - `advanced.trace.enabled`（**v52 新增**）：结构化 trace 总开关，布尔值，默认 `false`。
-  该组在 `SETTINGS_READONLY_PREFIXES` 中，AI 不得自行打开可能包含请求与工具输入的落盘链路；
-  本轮只预留配置口径，不新增设置页 UI，也不改变现有请求体。
+  该组在 `SETTINGS_READONLY_PREFIXES` 中，AI 不得自行打开旁路落盘链路。开启后主进程把
+  一次 Agent 请求的轮次、token、工具名与耗时、压缩 / 重试 / 终态写到
+  `<userData>/traces/trace-YYYY-MM-DD.jsonl`（按天、保留 7 份，异步写入、失败只告警）；
+  不落用户正文、工具入参原值或凭据，不经过 IPC，也不新增设置页 UI。
 - MCP 环境变量的**变量名**由 `envEnc` 的键表达，设置页据此展示"已配置的变量名"，
   因此 Schema 不额外维护一份 `env` 列表（避免两处数据不一致）。
   自定义请求头（`headersEnc`，v9 新增）同款：header 名由键表达，设置页展示"已配置的请求头名"。

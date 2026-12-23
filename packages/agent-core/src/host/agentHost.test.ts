@@ -21,6 +21,7 @@ import { createFakeProvider, type ScriptRound } from '../testing/fakeProvider.js
 import { SESSION_DIR, TestFileSystem } from '../testing/fileSystem.js'
 import type { ReasoningEffortLevel } from '../llm/types.js'
 import type { AgentEvent } from '@aurora/shared'
+import type { AgentTraceRecord } from '../trace/types.js'
 
 async function createSkills(): Promise<SkillsRegistry> {
   const { promises: nodeFs } = await import('node:fs')
@@ -105,6 +106,9 @@ async function createHarness(options: {
    * 内核必须把发起会话的 id 传下去，否则装配层永远解析不到会话覆盖。
    */
   onCreate?: (options: { allowFallback?: boolean; sessionId?: string } | undefined) => void
+  /** 结构化 trace 开关与接收端口（阶段 4） */
+  traceEnabled?: () => boolean
+  traceSink?: (record: AgentTraceRecord) => void
 }): Promise<Harness> {
   const fs = options.fs ?? new TestFileSystem()
   const sessions = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0 })
@@ -172,6 +176,8 @@ async function createHarness(options: {
     ...(options.confirmTool === undefined ? {} : { confirmTool: options.confirmTool }),
     ...(options.runProfileFor === undefined ? {} : { runProfileFor: options.runProfileFor }),
     ...(options.loadImages === undefined ? {} : { loadImages: options.loadImages }),
+    ...(options.traceEnabled === undefined ? {} : { traceEnabled: options.traceEnabled }),
+    ...(options.traceSink === undefined ? {} : { traceSink: options.traceSink }),
   })
   host.onEvent((event) => events.push(event))
 
@@ -726,6 +732,71 @@ describe('KernelAgentHost', () => {
     await harness.waitForDone()
     const roles = harness.provider.calls[1]?.messages.map((item) => item.role)
     expect(roles).toEqual(['system', 'user', 'assistant', 'user'])
+  })
+})
+
+describe('结构化 trace（阶段 4）', () => {
+  it('开关关闭时即使注入了 sink 也不产出记录', async () => {
+    const records: AgentTraceRecord[] = []
+    const harness = await createHarness({
+      rounds: [{ text: '好' }],
+      traceEnabled: () => false,
+      traceSink: (record) => records.push(record),
+    })
+    await harness.send('你好')
+    await harness.waitForDone()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(records).toEqual([])
+  })
+
+  it('开启时一次请求产出一条记录，含轮次、用量、工具与终态', async () => {
+    const records: AgentTraceRecord[] = []
+    const harness = await createHarness({
+      rounds: [
+        {
+          toolCalls: [{ id: 'e1', name: 'echo', arguments: '{"text":"a"}' }],
+          usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12 },
+          finishReason: 'tool_calls',
+        },
+        {
+          text: '完成',
+          usage: { promptTokens: 20, completionTokens: 3, totalTokens: 23 },
+          finishReason: 'stop',
+        },
+      ],
+      traceEnabled: () => true,
+      traceSink: (record) => records.push(record),
+    })
+    await harness.send('你好')
+    for (let attempt = 0; attempt < 100 && records.length === 0; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    expect(records).toHaveLength(1)
+    const record = records[0]!
+    expect(record).toMatchObject({
+      requestId: expect.any(String),
+      sessionId: 'quick',
+      model: 'fake-model',
+      providerId: 'fake',
+      status: 'done',
+    })
+    expect(record.rounds).toHaveLength(2)
+    expect(record.rounds[0]).toMatchObject({
+      round: 0,
+      promptTokens: 10,
+      completionTokens: 2,
+      finishReason: 'tool_calls',
+    })
+    expect(record.rounds[0]!.toolCalls[0]).toMatchObject({ name: 'echo', isError: false })
+    expect(record.rounds[1]).toMatchObject({
+      round: 1,
+      promptTokens: 20,
+      completionTokens: 3,
+      finishReason: 'stop',
+    })
+    // 正文与工具入参绝不进入 trace
+    expect(JSON.stringify(record)).not.toContain('完成')
+    expect(JSON.stringify(record)).not.toContain('"text":"a"')
   })
 })
 

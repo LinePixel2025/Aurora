@@ -197,3 +197,9 @@ OS 级沙箱（AppContainer / 受限令牌 / 作业对象）· Anthropic 原生�
   全仓 3763 条单测、全量冒烟 317/317、typecheck / build 通过，桌面截图 2/2、Center 定向 2/2。
   提交 `ef8bcb4` 已提交到 `main`，记录见 `artifacts/03-subagent-and-tool-face.md`；
   后续阶段从该提交继续。
+- 2026-12-23：阶段 4（T4.1–T4.3）完成实现与验收：结构化 trace（内核纯内存采集 + 主进程
+  按天 JSONL 落盘 / 7 份保留 / 脱敏 / 异步降级 / 默认关闭零采集）、16 条 cassette 评测语料与
+  基线回放脚本、手动触发可选 CI job 全部落地；相关单测 175/175、全量冒烟 317/317、
+  typecheck / 包构建通过，评测自检与基线对比 no regression。
+  记录见 `artifacts/04-observability-and-eval.md` 与 `artifacts/04-eval-baseline.json`；
+  CI 改动走 `risk/agent-eval-ci` 分支与自审 PR，其余改动在主树。

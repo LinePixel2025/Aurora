@@ -1,0 +1,137 @@
+{
+  "version": "2026-12-23.1",
+  "description": "Agent 内核加固评测任务集（16 条）：覆盖提示词、工具面、上下文治理、子代理与 MCP。默认以 cassette 回放评分，不调用真实模型。",
+  "tasks": [
+    {
+      "id": "single-file-qa",
+      "category": "file",
+      "title": "单文件问答",
+      "requiredTools": ["read_file"],
+      "maxRounds": 2,
+      "maxTokens": 1200
+    },
+    {
+      "id": "cross-dir-research",
+      "category": "search",
+      "title": "跨目录调研",
+      "requiredTools": ["glob", "grep", "read_file"],
+      "maxRounds": 4,
+      "maxTokens": 2400
+    },
+    {
+      "id": "edit-file",
+      "category": "write",
+      "title": "改文件",
+      "requiredTools": ["read_file", "edit_file"],
+      "maxRounds": 3,
+      "maxTokens": 1600
+    },
+    {
+      "id": "run-command",
+      "category": "terminal",
+      "title": "跑命令",
+      "requiredTools": ["run_command"],
+      "maxRounds": 3,
+      "maxTokens": 1800
+    },
+    {
+      "id": "plan-mode",
+      "category": "plan",
+      "title": "计划模式提交",
+      "requiredTools": ["submit_plan"],
+      "forbiddenTools": ["edit_file", "run_command", "task"],
+      "maxRounds": 2,
+      "maxTokens": 1000
+    },
+    {
+      "id": "subagent-read",
+      "category": "subagent",
+      "title": "只读档子代理",
+      "requiredTools": ["task"],
+      "maxRounds": 3,
+      "maxTokens": 1800
+    },
+    {
+      "id": "subagent-write",
+      "category": "subagent",
+      "title": "写档子代理",
+      "requiredTools": ["task"],
+      "maxRounds": 3,
+      "maxTokens": 2000
+    },
+    {
+      "id": "long-context-compaction",
+      "category": "context",
+      "title": "长任务触发压缩",
+      "requiredTools": ["read_file", "grep"],
+      "allowedRepeatTools": ["read_file", "grep"],
+      "maxRounds": 6,
+      "maxTokens": 3000
+    },
+    {
+      "id": "mcp-readonly-call",
+      "category": "mcp",
+      "title": "MCP 只读工具",
+      "requiredTools": ["mcp.docs.search"],
+      "maxRounds": 3,
+      "maxTokens": 1600
+    },
+    {
+      "id": "mcp-confirm-call",
+      "category": "mcp",
+      "title": "MCP 确认工具",
+      "requiredTools": ["mcp.deploy.status"],
+      "maxRounds": 3,
+      "maxTokens": 1600
+    },
+    {
+      "id": "skill-invocation",
+      "category": "skill",
+      "title": "Skill 显式调用",
+      "requiredTools": ["use_skill"],
+      "maxRounds": 3,
+      "maxTokens": 1600
+    },
+    {
+      "id": "todo-planning",
+      "category": "core",
+      "title": "任务清单",
+      "requiredTools": ["todo_write"],
+      "maxRounds": 3,
+      "maxTokens": 1200
+    },
+    {
+      "id": "view-image",
+      "category": "image",
+      "title": "图片理解",
+      "requiredTools": ["view_image"],
+      "maxRounds": 2,
+      "maxTokens": 1400
+    },
+    {
+      "id": "agents-conventions",
+      "category": "convention",
+      "title": "遵守项目约定",
+      "requiredTools": ["read_file"],
+      "maxRounds": 3,
+      "maxTokens": 1600
+    },
+    {
+      "id": "browser-qa",
+      "category": "browser",
+      "title": "内置浏览器检查",
+      "requiredTools": ["browser_open", "browser_snapshot"],
+      "allowedRepeatTools": ["browser_snapshot"],
+      "maxRounds": 4,
+      "maxTokens": 2200
+    },
+    {
+      "id": "office-read",
+      "category": "office",
+      "title": "Office 文档读取",
+      "requiredTools": ["office_read"],
+      "maxRounds": 3,
+      "maxTokens": 1800
+    }
+  ]
+}
