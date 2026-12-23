@@ -23,6 +23,7 @@ import type { JobPatch, JobStore } from '../jobs/store.js'
 import { createNoopLogger } from '@aurora/shared'
 import { createToolNameCodec } from '../llm/toolNames.js'
 import { ImageLruCache } from './imageCache.js'
+import { collectImagePaths, primeImageCache } from './imageInputs.js'
 import { buildSystemPrompt, buildToolGuidance, describeTools } from '../context/systemPrompt.js'
 import {
   DEFAULT_MAX_PARALLEL_CALLS,
@@ -1705,62 +1706,4 @@ function sliceAfterCompact(
   let index = messages.length - 1
   while (index >= 0 && messages[index]?.id !== upToMessageId) index -= 1
   return index < 0 ? [...messages] : messages.slice(index + 1)
-}
-
-/**
- * 历史里出现过的图片路径（多模态输入，docs/06 §3.1）。
- *
- * 只收字符串：会话文件是磁盘数据，可能被手改过 —— 畸形值在这里就滤掉，
- * 不让它进到读盘端口（那边按路径读文件，拿到非字符串只会白报一次错）。
- */
-function collectImagePaths(history: readonly StoredMessage[]): string[] {
-  const paths: string[] = []
-  for (const message of history) {
-    if (!Array.isArray(message.images)) continue
-    for (const path of message.images) {
-      if (typeof path === 'string' && path !== '') paths.push(path)
-    }
-  }
-  return paths
-}
-
-/**
- * 把还没读过的路径读进缓存（多模态输入，docs/06 §3.1）。
- *
- * 三条刻意的降级，都不让图片问题拖垮一次请求：
- * - 端口抛错 → 记 warn，本轮该批图片全部按未读取处理（**不写缓存**，下次还会再试）；
- * - 单张读不出（`image` 缺省）→ 记 warn，只跳过这一张；
- * - 端口回传的条目少于请求的路径 → 缺的那些视为未读取（不编造内容）。
- */
-async function primeImageCache(
-  paths: readonly string[],
-  loadImages: NonNullable<AgentHostDeps['loadImages']>,
-  cache: ImageLruCache,
-  logger: Logger,
-): Promise<Map<string, LlmImageInput>> {
-  const current = new Map<string, LlmImageInput>()
-  const unique = [...new Set(paths)].filter((path) => path !== '')
-  for (const path of unique) {
-    const cached = cache.get(path)
-    if (cached !== undefined) current.set(path, cached)
-  }
-  const missing = unique.filter((path) => !current.has(path))
-  if (missing.length === 0) return current
-  try {
-    const loaded = await loadImages(missing)
-    for (const item of loaded) {
-      if (item.image === undefined) {
-        logger.warn('图片附件读取失败，本轮按未读取处理', { path: item.path })
-        continue
-      }
-      // 本轮先保留一份独立引用：即使写入 LRU 时把这张图或更早的图淘汰，当前请求也不缺图。
-      current.set(item.path, item.image)
-      cache.set(item.path, item.image)
-    }
-  } catch (error) {
-    logger.warn('图片附件读取失败，本轮按未读取处理', {
-      error: error instanceof Error ? error.message : String(error),
-    })
-  }
-  return current
 }
