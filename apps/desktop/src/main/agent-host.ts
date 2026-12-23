@@ -282,6 +282,7 @@ export function createProviderFactory(
             reasoningEffort: model?.reasoningEffort ?? 'auto',
             contextWindow: model?.contextWindow ?? 0,
             vision: model?.vision === true,
+            maxOutputTokens: 0,
           },
         },
       }

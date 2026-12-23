@@ -22,6 +22,8 @@ function server(overrides: Partial<McpServerConfig> = {}): McpServerConfig {
     envEnc: {},
     headersEnc: {},
     enabled: true,
+    autoApprove: false,
+    readonly: false,
     ...overrides,
   }
 }

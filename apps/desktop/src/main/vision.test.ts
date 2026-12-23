@@ -24,6 +24,7 @@ function settingsWith(options: { active?: string; vision?: boolean; model?: stri
         reasoningEffort: 'auto',
         contextWindow: 0,
         vision: options.vision === true,
+        maxOutputTokens: 0,
       },
     },
   }
@@ -62,7 +63,12 @@ describe('visionEnabledForSession（Computer Use）', () => {
       model: 'text-only',
       modelList: ['text-only'],
       modelParams: {
-        'text-only': { reasoningEffort: 'auto', contextWindow: 0, vision: false },
+        'text-only': {
+          reasoningEffort: 'auto',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens: 0,
+        },
       },
     }
     expect(visionEnabledForSession(settings, { providerId: 'p2', model: 'text-only' })).toBe(false)

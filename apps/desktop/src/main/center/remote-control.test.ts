@@ -170,8 +170,18 @@ describe('buildClientStatus · llm 快照（docs/12 §6.3，v0.2.3；v23 起思�
       modelList: ['gpt-x', 'gpt-mini'],
       // v23：思考等级按**模型 id** 键；快照取的是当前 `model` 那一条
       modelParams: {
-        'gpt-x': { reasoningEffort: 'high', contextWindow: 0, vision: false },
-        'gpt-mini': { reasoningEffort: 'low', contextWindow: 0, vision: false },
+        'gpt-x': {
+          reasoningEffort: 'high',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens: 0,
+        },
+        'gpt-mini': {
+          reasoningEffort: 'low',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens: 0,
+        },
       },
     }
 
@@ -193,7 +203,14 @@ describe('buildClientStatus · llm 快照（docs/12 §6.3，v0.2.3；v23 起思�
       model: 'gpt-new',
       modelList: [],
       // 表里只有别的模型 —— 键未命中
-      modelParams: { 'gpt-old': { reasoningEffort: 'high', contextWindow: 0, vision: false } },
+      modelParams: {
+        'gpt-old': {
+          reasoningEffort: 'high',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens: 0,
+        },
+      },
     }
     expect(buildClientStatus(settings, '0.2.3', 'win32').llm).toEqual({
       activeProviderId: 'p1',
@@ -217,7 +234,9 @@ describe('buildClientStatus · llm 快照（docs/12 §6.3，v0.2.3；v23 起思�
       apiKeyEnc: 'x',
       model: 'm',
       modelList: [],
-      modelParams: { m: { reasoningEffort: 'low', contextWindow: 0, vision: false } },
+      modelParams: {
+        m: { reasoningEffort: 'low', contextWindow: 0, vision: false, maxOutputTokens: 0 },
+      },
     }
     expect(buildClientStatus(settings, '0.2.3', 'win32').llm).toEqual({
       activeProviderId: 'ghost',

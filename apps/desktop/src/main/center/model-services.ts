@@ -160,6 +160,7 @@ export class CenterModelServices {
             reasoningEffort: entry.reasoningEffort ?? 'auto',
             contextWindow: entry.contextWindow ?? 0,
             vision: entry.vision === true,
+            maxOutputTokens: 0,
           },
         ]),
       )

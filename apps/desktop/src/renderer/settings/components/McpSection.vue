@@ -233,6 +233,8 @@ async function addServer(payload: McpServerAddPayload): Promise<void> {
     envEnc: env,
     headersEnc: headers,
     enabled: true,
+    autoApprove: false,
+    readonly: false,
   }
 
   adding.value = true

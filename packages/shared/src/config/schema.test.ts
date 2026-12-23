@@ -211,7 +211,12 @@ describe('SettingsSchema / defaults 一致性', () => {
   it('modelParams 的越界 / 类型错 / 非法枚举值会被 Schema 拒绝（v23）', () => {
     // 边界值本身合法（上限 2_000_000）
     expect(
-      acceptsModelParams({ reasoningEffort: 'auto', contextWindow: 2_000_000, vision: true }),
+      acceptsModelParams({
+        reasoningEffort: 'auto',
+        contextWindow: 2_000_000,
+        vision: true,
+        maxOutputTokens: 2_000_000,
+      }),
     ).toBe(true)
     // 越界：contextWindow 上限 2_000_000
     expect(
@@ -231,12 +236,30 @@ describe('SettingsSchema / defaults 一致性', () => {
     expect(acceptsModelParams({ reasoningEffort: 'ultra', contextWindow: 0, vision: false })).toBe(
       false,
     )
-    // 三个子字段**都有默认值**（`auto` / `0` / `false`），所以条目缺字段是合法的、按默认补齐 ——
+    // 四个子字段**都有默认值**（`auto` / `0` / `false` / `0`），所以条目缺字段合法、按默认补齐 ——
     // 这点很要紧：`modelParams` 落在 `llm.providers`（`z.record`）之下、字段级回退**不下钻**
     // 这棵子树，一旦有一项是「必填」，手改配置漏写它就会让 `SettingsSchema.parse` 抛错，
     // 走「备份 + 重建出厂配置」（provider / 凭据 / 项目配置一起丢）。宁可回落默认。
     expect(acceptsModelParams({ contextWindow: 0, vision: false })).toBe(true)
     expect(acceptsModelParams({})).toBe(true)
+    expect(
+      acceptsModelParams({
+        reasoningEffort: 'auto',
+        contextWindow: 0,
+        vision: false,
+        maxOutputTokens: 4_096,
+      }),
+    ).toBe(true)
+    for (const maxOutputTokens of [-1, 2_000_001, 1.5, '4096']) {
+      expect(
+        acceptsModelParams({
+          reasoningEffort: 'auto',
+          contextWindow: 0,
+          vision: false,
+          maxOutputTokens,
+        }),
+      ).toBe(false)
+    }
     // 值非法仍然判非法（默认值兜的是"缺"，不是"错"）
     expect(acceptsModelParams({ reasoningEffort: 'ultra' })).toBe(false)
   })
@@ -257,6 +280,7 @@ describe('SettingsSchema / defaults 一致性', () => {
       reasoningEffort: 'auto',
       contextWindow: 0,
       vision: false,
+      maxOutputTokens: 0,
     })
   })
 
@@ -566,7 +590,12 @@ describe('SettingsSchema / defaults 一致性', () => {
           'deepseek-chat': { reasoningEffort: 'high', contextWindow: 128_000, vision: true },
         }),
       ),
-    ).toEqual({ reasoningEffort: 'high', contextWindow: 128_000, vision: true })
+    ).toEqual({
+      reasoningEffort: 'high',
+      contextWindow: 128_000,
+      vision: true,
+      maxOutputTokens: 0,
+    })
 
     // 未命中（模型不在表里 / `modelParams` 为空）→ 回落默认值，**不是** undefined
     expect(resolveModelParams(paramsFor('ghost', {}))).toEqual(LLM_MODEL_PARAM_DEFAULTS)
@@ -574,11 +603,17 @@ describe('SettingsSchema / defaults 一致性', () => {
       reasoningEffort: 'auto',
       contextWindow: 0,
       vision: false,
+      maxOutputTokens: 0,
     })
 
     // 条目存在但缺字段 → 按字段回落（`reasoningEffort` 保留，另两项取默认），绝不返回 undefined
     const partial = resolveModelParams(paramsFor('a', { a: { reasoningEffort: 'high' } }))
-    expect(partial).toEqual({ reasoningEffort: 'high', contextWindow: 0, vision: false })
+    expect(partial).toEqual({
+      reasoningEffort: 'high',
+      contextWindow: 0,
+      vision: false,
+      maxOutputTokens: 0,
+    })
     expect(partial.contextWindow).toBe(0)
     expect(partial.vision).toBe(false)
 
@@ -587,13 +622,23 @@ describe('SettingsSchema / defaults 一致性', () => {
       resolveModelParams(
         paramsFor('a', { a: { reasoningEffort: 'low', contextWindow: 1, vision: true } }),
       ),
-    ).toEqual({ reasoningEffort: 'low', contextWindow: 1, vision: true })
+    ).toEqual({
+      reasoningEffort: 'low',
+      contextWindow: 1,
+      vision: true,
+      maxOutputTokens: 0,
+    })
     expect(
       resolveModelParams(
         paramsFor('a', { b: { reasoningEffort: 'low', contextWindow: 1, vision: true } }),
         'b',
       ),
-    ).toEqual({ reasoningEffort: 'low', contextWindow: 1, vision: true })
+    ).toEqual({
+      reasoningEffort: 'low',
+      contextWindow: 1,
+      vision: true,
+      maxOutputTokens: 0,
+    })
     // 显式 id 未命中时同样回落（不会偷偷按 `provider.model` 再试一次）
     expect(resolveModelParams(paramsFor('a', { a: { reasoningEffort: 'high' } }), 'other')).toEqual(
       LLM_MODEL_PARAM_DEFAULTS,
@@ -610,6 +655,7 @@ describe('SettingsSchema / defaults 一致性', () => {
       reasoningEffort: 'auto',
       contextWindow: 0,
       vision: false,
+      maxOutputTokens: 0,
     })
   })
 
