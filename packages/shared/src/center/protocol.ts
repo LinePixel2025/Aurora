@@ -130,6 +130,8 @@ export interface ClientCapabilities {
    * 网页端据此不提供图片粘贴，服务器也拒绝带附件的命令（避免图片被静默丢掉）。
    */
   inputAttachments?: boolean
+  /** 是否支持项目登记与目录浏览（project.add / browse / mkdir）。可选，旧客户端缺省 = 不支持 */
+  projectManagement?: boolean
 }
 
 /** 客户端握手信息（连接后第一条消息） */
@@ -184,6 +186,8 @@ export interface ClientStatus {
      * 网页端据此决定粘贴图片是否可用，服务器转发前再校验一次。
      */
     inputAttachments?: boolean
+    /** 是否支持项目登记与客户端目录浏览（project.add / browse / mkdir）。可选，旧客户端缺省 = 不支持 */
+    projectManagement?: boolean
   }
   /** 生效 LLM 快照（网页端据此展示/切换模型与思考等级，docs/12 §6.3） */
   llm: { activeProviderId: string; model: string; reasoningEffort: ReasoningEffort }
@@ -524,6 +528,18 @@ export type CenterCommand =
     }
   /** 客户端项目选项列表；`result.data` 携带 `CenterProjectOption[]` */
   | { kind: 'project.list'; requestId: string }
+  /** 登记项目目录到客户端 projects.list（专用命令，不走 config.update 白名单） */
+  | {
+      kind: 'project.add'
+      requestId: string
+      root: string
+      name?: string
+      createDirectory?: boolean
+    }
+  /** 浏览客户端本机目录（只列子目录，不读文件正文） */
+  | { kind: 'project.browse'; requestId: string; path?: string }
+  /** 在客户端指定父目录下新建子目录，返回 { path } */
+  | { kind: 'project.mkdir'; requestId: string; parent: string; name: string }
   /**
    * 历史回放（v0.2.4，docs/12 §5 第 7 步 / §6.3）：客户端从 SessionStore 读该会话的
    * 渲染层历史（`rendererHistory`，最近 200 条），经 `result.data` 携带
@@ -691,6 +707,26 @@ export interface CenterSessionSummary {
 export interface CenterProjectOption {
   id: string
   name: string
+  /** 项目根目录绝对路径（可选：兼容旧客户端 `project.list` 只回 id/name） */
+  root?: string
+}
+
+/** 客户端目录浏览条目（`project.browse` 只列子目录） */
+export interface CenterDirectoryEntry {
+  name: string
+  path: string
+}
+
+/** 客户端目录浏览回执（`project.browse` 的 `result.data`） */
+export interface CenterDirectoryListing {
+  /** 当前目录完整路径（根目录列表时也有确定路径） */
+  path: string
+  /** 上级目录完整路径；已在盘符根或无法上溯时省略 */
+  parent?: string
+  /** 可用盘符根列表（Windows 盘符浏览时提供，其余情况可省略） */
+  drives?: string[]
+  /** 子目录列表（最多 500 条，按名称排序） */
+  entries: CenterDirectoryEntry[]
 }
 
 /** 网页 → 服务器 */
@@ -799,6 +835,22 @@ export type CenterWebMessage =
   /** 把暂存文件推给该客户端落盘（本轮，docs/12 §5）：先 `POST /api/uploads` 拿到 fileId 再发它 */
   | { type: 'file.send'; requestId: string; clientId: string; fileId: string }
   | { type: 'project.list'; requestId: string; clientId: string }
+  | {
+      type: 'project.add'
+      requestId: string
+      clientId: string
+      root: string
+      name?: string
+      createDirectory?: boolean
+    }
+  | { type: 'project.browse'; requestId: string; clientId: string; path?: string }
+  | {
+      type: 'project.mkdir'
+      requestId: string
+      clientId: string
+      parent: string
+      name: string
+    }
   /** 历史回放（v0.2.4，docs/12 §6.3）：客户端读盘回传，`result.data` 携带历史消息数组 */
   | { type: 'session.history'; requestId: string; clientId: string; sessionId: string }
   | {

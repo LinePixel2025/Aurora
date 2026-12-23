@@ -129,6 +129,21 @@ export interface CenterConnectorDeps {
     setProject(sessionId: string, projectId: string): Promise<{ ok: boolean; error?: string }>
     /** 客户端项目选项（`project.list` 的 `result.data`） */
     listProjects(): CenterProjectOption[]
+    /** 登记项目目录到 projects.list（`project.add`，专用命令） */
+    addProject?(input: {
+      root: string
+      name?: string
+      createDirectory?: boolean
+    }): Promise<{ ok: boolean; data?: CenterProjectOption; error?: string }>
+    /** 浏览客户端目录（`project.browse`） */
+    browseDirectory?(input: {
+      path?: string
+    }): Promise<{ ok: boolean; data?: unknown; error?: string }>
+    /** 新建子目录（`project.mkdir`） */
+    mkdir?(input: {
+      parent: string
+      name: string
+    }): Promise<{ ok: boolean; data?: unknown; error?: string }>
     /**
      * 历史回放（docs/12 §5 第 7 步，v0.2.4）：读 SessionStore 的渲染层历史，
      * `result.data` 携带 `CenterSessionHistoryMessage[]`（仅 `center-` 前缀会话）。
@@ -571,6 +586,7 @@ export class CenterConnector {
               // 本端支持随 `session.input` 接收图片附件（2026-10-18）：服务器据此决定是否
               // 转发带附件的命令、网页端据此渲染粘贴入口。缺省（旧客户端）不报 = 不支持。
               inputAttachments: true,
+              projectManagement: true,
             },
           },
         }),
@@ -715,7 +731,10 @@ export class CenterConnector {
       case 'session.setModel':
       case 'session.history':
       case 'session.readImage':
-      case 'project.list': {
+      case 'project.list':
+      case 'project.add':
+      case 'project.browse':
+      case 'project.mkdir': {
         // 会话管理属 session 类别：受 allowRemoteSession 闸门
         if (!config.allowRemoteSession) {
           reply(false, undefined, 'E_REMOTE_DISABLED')
@@ -736,6 +755,9 @@ export class CenterConnector {
         if (
           cmd.kind !== 'session.list' &&
           cmd.kind !== 'project.list' &&
+          cmd.kind !== 'project.add' &&
+          cmd.kind !== 'project.browse' &&
+          cmd.kind !== 'project.mkdir' &&
           !automationRead &&
           !cmd.sessionId.startsWith(CENTER_SESSION_PREFIX)
         ) {
@@ -775,6 +797,41 @@ export class CenterConnector {
             }
             case 'project.list': {
               reply(true, manager.listProjects())
+              return
+            }
+            case 'project.add': {
+              if (manager.addProject === undefined) {
+                reply(false, undefined, 'E_UNSUPPORTED')
+                return
+              }
+              const result = await manager.addProject({
+                root: cmd.root,
+                ...(cmd.name === undefined ? {} : { name: cmd.name }),
+                ...(cmd.createDirectory === undefined
+                  ? {}
+                  : { createDirectory: cmd.createDirectory }),
+              })
+              reply(result.ok, result.data, result.error)
+              return
+            }
+            case 'project.browse': {
+              if (manager.browseDirectory === undefined) {
+                reply(false, undefined, 'E_UNSUPPORTED')
+                return
+              }
+              const result = await manager.browseDirectory(
+                cmd.path === undefined ? {} : { path: cmd.path },
+              )
+              reply(result.ok, result.data, result.error)
+              return
+            }
+            case 'project.mkdir': {
+              if (manager.mkdir === undefined) {
+                reply(false, undefined, 'E_UNSUPPORTED')
+                return
+              }
+              const result = await manager.mkdir({ parent: cmd.parent, name: cmd.name })
+              reply(result.ok, result.data, result.error)
               return
             }
             case 'session.history': {

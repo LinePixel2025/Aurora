@@ -37,6 +37,7 @@ import {
   updateConfig,
 } from '../../state'
 import { formatTime, modeLabel } from '../../lib/format'
+import ProjectPickerDialog from './ProjectPickerDialog.vue'
 
 const props = defineProps<{ entry: ClientEntry | null; session: SessionState | null }>()
 
@@ -83,7 +84,9 @@ const sessionBusy = ref(false)
 const llmBusy = ref(false)
 const configBusy = ref(false)
 const error = ref('')
-const projects = ref<CenterProjectOption[]>([])
+const projects = computed<CenterProjectOption[]>(() => props.entry?.projects ?? [])
+const projectDialogOpen = ref(false)
+const projectDialogTargetSessionId = ref('')
 /** 行内提示（如「跟随全局需在客户端操作」），键 = sessionId */
 const rowHints = ref(new Map<string, string>())
 
@@ -133,7 +136,23 @@ async function refresh(): Promise<void> {
     (result): result is PromiseRejectedResult => result.status === 'rejected',
   )
   if (failure) error.value = failureText(failure.reason)
-  if (projectsResult.status === 'fulfilled') projects.value = projectsResult.value
+}
+
+function onProjectPicked(project: CenterProjectOption | null): void {
+  projectDialogOpen.value = false
+  const targetSessionId = projectDialogTargetSessionId.value
+  projectDialogTargetSessionId.value = ''
+  if (clientId.value === '' || targetSessionId === '') return
+  const id = clientId.value
+  void run(sessionBusy, async () => {
+    await setSessionProject(id, targetSessionId, project?.id ?? '')
+    await listSessions(id)
+  })
+}
+
+function openProjectDialog(sessionId: string): void {
+  projectDialogTargetSessionId.value = sessionId
+  projectDialogOpen.value = true
 }
 
 /** 操作统一入口：失败后重拉列表，把本地视图对齐回客户端的真实状态 */
@@ -155,7 +174,6 @@ watch(
   () => clientId.value,
   (id) => {
     error.value = ''
-    projects.value = []
     rowHints.value = new Map()
     tab.value = 'sessions'
     if (id !== '') void refresh()
@@ -226,7 +244,10 @@ function onProject(sessionId: string, event: Event): void {
   const id = clientId.value
   if (id === '') return
   const projectId = (event.target as HTMLSelectElement).value
-  void run(sessionBusy, () => setSessionProject(id, sessionId, projectId))
+  void run(sessionBusy, async () => {
+    await setSessionProject(id, sessionId, projectId)
+    await listSessions(id)
+  })
 }
 
 /** 全会话级的模型判据（会话行的模型下拉用，docs/06 §3 / §6.3 本轮） */
@@ -441,6 +462,16 @@ function toolValue(path: string): boolean | undefined {
                   {{ project.name }}
                 </option>
               </select>
+              <button
+                type="button"
+                class="mini hover-fill"
+                data-action="panel.project-pick"
+                :disabled="sessionBusy || !online"
+                title="选择客户端上的项目文件夹或添加新项目"
+                @click="openProjectDialog(item.sessionId)"
+              >
+                选择文件夹
+              </button>
               <!--
                 会话级模型（docs/06 §3，本轮）：空串 = 跟随客户端全局默认（选项文案里有具体模型名）。
                 只在这台设备的配置切片已拉回、且该会话生效 provider 有候选时渲染可用下拉。
@@ -560,6 +591,13 @@ function toolValue(path: string): boolean | undefined {
       </template>
     </div>
   </section>
+  <ProjectPickerDialog
+    :open="projectDialogOpen"
+    :entry="entry"
+    :busy="sessionBusy"
+    @close="projectDialogOpen = false"
+    @pick="onProjectPicked"
+  />
 </template>
 
 <style scoped>

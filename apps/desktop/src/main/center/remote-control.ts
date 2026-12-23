@@ -123,6 +123,7 @@ export function buildClientStatus(
       // 本端支持随远程消息接收图片附件（2026-10-18，docs/12 §5）：网页端据此渲染粘贴入口，
       // 服务器转发前也按它与 hello 的能力位校验（旧客户端缺省 = 不支持）。
       inputAttachments: true,
+      projectManagement: true,
     },
     llm: {
       activeProviderId: settings.llm.active,

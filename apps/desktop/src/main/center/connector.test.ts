@@ -173,6 +173,7 @@ describe('CenterConnector · 连接状态机', () => {
       fileTransfer: true,
       // 2026-10-18：本端支持远程图片附件（docs/12 §5）
       inputAttachments: true,
+      projectManagement: true,
     })
     expect(JSON.parse(socket.sent[1] as string).type).toBe('status')
   })
@@ -689,6 +690,9 @@ describe('CenterConnector · 远程会话管理命令（docs/12 §6.3）', () =>
     setPermissionMode: ReturnType<typeof vi.fn>
     setProject: ReturnType<typeof vi.fn>
     listProjects: ReturnType<typeof vi.fn>
+    addProject: ReturnType<typeof vi.fn>
+    browseDirectory: ReturnType<typeof vi.fn>
+    mkdir: ReturnType<typeof vi.fn>
     switchLlm: ReturnType<typeof vi.fn>
     history: ReturnType<typeof vi.fn>
     setModel: ReturnType<typeof vi.fn>
@@ -715,6 +719,18 @@ describe('CenterConnector · 远程会话管理命令（docs/12 §6.3）', () =>
       setPermissionMode: vi.fn(async () => ({ ok: true })),
       setProject: vi.fn(async () => ({ ok: true })),
       listProjects: vi.fn(() => [{ id: 'proj-1', name: '演示项目' }]),
+      addProject: vi.fn(async (input: { root: string; name?: string }) => ({
+        ok: true,
+        data: { id: 'proj-new', name: input.name ?? '新项目', root: input.root },
+      })),
+      browseDirectory: vi.fn(async () => ({
+        ok: true,
+        data: { path: 'D:\\', entries: [{ name: 'Projects', path: 'D:\\Projects' }] },
+      })),
+      mkdir: vi.fn(async (input: { parent: string; name: string }) => ({
+        ok: true,
+        data: { path: `${input.parent}\\${input.name}` },
+      })),
       switchLlm: vi.fn(async () => ({ ok: true })),
       history: vi.fn(async () => ({ ok: true, data: [] })),
       setModel: vi.fn(async () => ({ ok: true })),
@@ -726,6 +742,9 @@ describe('CenterConnector · 远程会话管理命令（docs/12 §6.3）', () =>
       setPermissionMode: spies.setPermissionMode,
       setProject: spies.setProject,
       listProjects: spies.listProjects,
+      addProject: spies.addProject,
+      browseDirectory: spies.browseDirectory,
+      mkdir: spies.mkdir,
       switchLlm: spies.switchLlm,
       history: spies.history,
       setModel: spies.setModel,
@@ -818,6 +837,23 @@ describe('CenterConnector · 远程会话管理命令（docs/12 §6.3）', () =>
       ok: true,
       data: [{ id: 'proj-1', name: '演示项目' }],
     })
+
+    await sendCmd(socket, {
+      kind: 'project.add',
+      requestId: 'm-6a',
+      root: 'D:\\Demo',
+      name: 'Demo',
+    })
+    expect(spies.addProject).toHaveBeenCalledWith({ root: 'D:\\Demo', name: 'Demo' })
+    await sendCmd(socket, { kind: 'project.browse', requestId: 'm-6b', path: 'D:\\' })
+    expect(spies.browseDirectory).toHaveBeenCalledWith({ path: 'D:\\' })
+    await sendCmd(socket, {
+      kind: 'project.mkdir',
+      requestId: 'm-6c',
+      parent: 'D:\\',
+      name: 'NewDir',
+    })
+    expect(spies.mkdir).toHaveBeenCalledWith({ parent: 'D:\\', name: 'NewDir' })
   })
 
   it('session.history：分派 history 并把历史消息数组放进 result.data', async () => {

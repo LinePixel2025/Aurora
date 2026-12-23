@@ -18,6 +18,7 @@ import {
 } from 'node:fs'
 import { hostname as osHostname, tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
+import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   BrowserWindow,
@@ -158,6 +159,7 @@ import {
   voiceReadiness,
 } from './center/remote-control.js'
 import { buildPluginCatalog } from './center/plugin-panels.js'
+import { browseClientDirectory, mkdirClientDirectory } from './center/project-commands.js'
 import { SkillsService } from './skills.js'
 import { ClassIslandNotifier, ClassIslandProvider } from './classisland.js'
 import { applyProxy, createNetFetch } from './net.js'
@@ -3286,7 +3288,76 @@ async function bootstrap(): Promise<void> {
         return { ok: true }
       },
       listProjects: () =>
-        settings!.get().projects.list.map((project) => ({ id: project.id, name: project.name })),
+        settings!.get().projects.list.map((project) => ({
+          id: project.id,
+          name: project.name,
+          root: project.root,
+        })),
+      addProject: async (input) => {
+        const root = typeof input.root === 'string' ? input.root.trim() : ''
+        if (
+          root === '' ||
+          root.length > 2048 ||
+          (!path.isAbsolute(root) && !/^[a-zA-Z]:[\\/]/.test(root) && !root.startsWith('\\\\'))
+        ) {
+          return { ok: false, error: 'E_INVALID_ARGUMENT: 项目路径必须是绝对路径' }
+        }
+        const resolvedRoot = path.resolve(root)
+        try {
+          if (input.createDirectory === true) {
+            await fs.mkdir(resolvedRoot, { recursive: true })
+          }
+          const stat = await fs.stat(resolvedRoot)
+          if (!stat.isDirectory()) {
+            return { ok: false, error: 'E_NOT_DIRECTORY: 所选路径不是文件夹' }
+          }
+        } catch (error) {
+          const code = (error as { code?: string } | null)?.code
+          if (code === 'ENOENT') return { ok: false, error: 'E_NOT_FOUND: 文件夹不存在' }
+          return {
+            ok: false,
+            error: `E_IO: ${error instanceof Error ? error.message : String(error)}`,
+          }
+        }
+
+        const projects = settings!.get().projects
+        const normalizeKey = (value: string): string =>
+          process.platform === 'win32' ? value.toLowerCase() : value
+        const normalized = normalizeKey(resolvedRoot)
+        const existing = projects.list.find(
+          (item) => normalizeKey(path.resolve(item.root)) === normalized,
+        )
+        if (existing !== undefined) {
+          return {
+            ok: true,
+            data: { id: existing.id, name: existing.name, root: existing.root },
+          }
+        }
+
+        const rawName = typeof input.name === 'string' ? input.name.trim() : ''
+        const name = (rawName !== '' ? rawName : path.basename(resolvedRoot)).slice(0, 120)
+        const entry = {
+          id: `proj-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`,
+          name: name !== '' ? name : resolvedRoot,
+          root: resolvedRoot,
+        }
+        const updated = settings!.mutate((draft) => {
+          draft.projects.list = [...draft.projects.list, entry]
+        })
+        if (updated === undefined) return { ok: false, error: '配置校验失败：无法保存项目' }
+        logger?.info('已从 Aurora Center 登记项目目录', { projectId: entry.id, root: resolvedRoot })
+        return { ok: true, data: entry }
+      },
+      browseDirectory: async (input) => {
+        const result = await browseClientDirectory(input.path)
+        if (!result.ok) return { ok: false, error: result.code }
+        return { ok: true, data: result.data }
+      },
+      mkdir: async (input) => {
+        const result = await mkdirClientDirectory(input.parent, input.name)
+        if (!result.ok) return { ok: false, error: result.code }
+        return { ok: true, data: result.data }
+      },
       // 历史回放（docs/12 §5 第 7 步，v0.2.4；本轮加提问留痕）：
       // rendererHistoryWithAsks 过滤 tool/system 角色、把工具卡参数解析成对象，
       // 并把提问留痕按时间交错进去（`kind: 'ask'`），形状即协议的 CenterSessionHistoryMessage。

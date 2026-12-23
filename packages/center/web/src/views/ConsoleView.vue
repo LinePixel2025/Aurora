@@ -11,21 +11,25 @@
  *   250ms 窗口按之后的读数重判、非跟随时显示「回到最新」）；
  * - ≤720px 单栏：设备列表与控制面板收进覆盖式抽屉，点开会话自动收起。
  */
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import type { CenterProjectOption } from '@aurora/shared'
 import {
   activeSession,
   clientsSorted,
+  listProjects,
+  listSessions,
   openRemoteSession,
   selectedEntry,
   selectClient,
   sessionViewTick,
+  setSessionProject,
   showNotice,
-  startSession,
+  startProjectSession,
   state,
 } from '../state'
 import { transferFile } from '../lib/file-transfer'
 import { transferMode } from '../lib/transfer-mode'
-import { PanelRight, Paperclip, Plus, useStickToBottom } from '@aurora/shared/browser'
+import { FolderOpen, PanelRight, Paperclip, Plus, useStickToBottom } from '@aurora/shared/browser'
 import ClientRail from '../components/console/ClientRail.vue'
 import MessageStream from '../components/console/MessageStream.vue'
 import Composer from '../components/console/Composer.vue'
@@ -34,6 +38,7 @@ import PendingBar from '../components/console/PendingBar.vue'
 import UsageStrip from '../components/console/UsageStrip.vue'
 import FileStrip from '../components/console/FileStrip.vue'
 import TransferModePicker from '../components/TransferModePicker.vue'
+import ProjectPickerDialog from '../components/console/ProjectPickerDialog.vue'
 
 const PANEL_KEY = 'aurora-center-panel-collapsed'
 
@@ -44,6 +49,41 @@ const panelCollapsed = ref(window.localStorage.getItem(PANEL_KEY) === '1')
 const drawer = ref<'none' | 'rail' | 'panel'>('none')
 const creating = ref(false)
 const createError = ref('')
+const projectPickerOpen = ref(false)
+const pendingProjectId = ref('')
+const pickerCreateOnPick = ref(false)
+
+const projects = computed<CenterProjectOption[]>(() => entry.value?.projects ?? [])
+const knownProjectIds = computed(() => new Set(projects.value.map((item) => item.id)))
+const unboundSessionList = computed(() =>
+  sessionList.value.filter(
+    (item) =>
+      item.projectId === undefined ||
+      item.projectId === '' ||
+      !knownProjectIds.value.has(item.projectId),
+  ),
+)
+const pendingProject = computed<CenterProjectOption | undefined>(() =>
+  projects.value.find((item) => item.id === pendingProjectId.value),
+)
+
+watch(
+  [() => entry.value?.client.clientId, () => entry.value?.client.online],
+  ([id, isOnline]) => {
+    pendingProjectId.value = ''
+    if (typeof id === 'string' && id !== '' && isOnline) {
+      void listProjects(id).catch(() => undefined)
+    }
+  },
+  { immediate: true },
+)
+
+onMounted(() => {
+  const id = entry.value?.client.clientId
+  if (id !== undefined && id !== '' && entry.value?.client.online) {
+    void listProjects(id).catch(() => undefined)
+  }
+})
 
 watch(panelCollapsed, (collapsed) => {
   window.localStorage.setItem(PANEL_KEY, collapsed ? '1' : '0')
@@ -71,17 +111,59 @@ const emptyHint = computed(() => {
   return ''
 })
 
-async function create(): Promise<void> {
+async function create(projectId = pendingProjectId.value): Promise<void> {
   const target = entry.value
   if (target === null || creating.value) return
   creating.value = true
   createError.value = ''
   try {
-    await startSession(target.client.clientId)
+    await startProjectSession(target.client.clientId, projectId)
+    await listSessions(target.client.clientId).catch(() => undefined)
   } catch (error) {
     createError.value = error instanceof Error ? error.message : String(error)
   } finally {
     creating.value = false
+  }
+}
+
+function shortRoot(root?: string): string {
+  if (!root) return ''
+  const parts = root.split(/[\\/]+/).filter(Boolean)
+  return parts[parts.length - 1] ?? root
+}
+
+async function createFor(clientId: string, projectId = ''): Promise<void> {
+  if (state.selectedClientId !== clientId) selectClient(clientId)
+  await create(projectId)
+}
+
+function openSessionOn(clientId: string, sessionId: string): void {
+  if (state.selectedClientId !== clientId) selectClient(clientId)
+  openRemoteSession(clientId, sessionId)
+}
+
+function openProjectPickerFor(clientId?: string, createOnPick = false): void {
+  if (clientId !== undefined && state.selectedClientId !== clientId) selectClient(clientId)
+  pickerCreateOnPick.value = createOnPick
+  projectPickerOpen.value = true
+}
+
+async function onProjectPicked(project: CenterProjectOption | null): Promise<void> {
+  const createAfter = pickerCreateOnPick.value
+  projectPickerOpen.value = false
+  const target = entry.value
+  if (target === null) return
+  const projectId = project?.id ?? ''
+  if (createAfter || session.value === null) {
+    pendingProjectId.value = projectId
+    if (createAfter) await create(projectId)
+    return
+  }
+  try {
+    await setSessionProject(target.client.clientId, session.value.sessionId, projectId)
+    await listSessions(target.client.clientId).catch(() => undefined)
+  } catch (error) {
+    showNotice(`切换项目失败：${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
@@ -91,11 +173,6 @@ function onSelect(clientId: string): void {
 }
 
 /** 设备列表点「新建会话」：先切到该设备再建（列表项与当前选中项可能不是同一台） */
-async function createFor(clientId: string): Promise<void> {
-  if (state.selectedClientId !== clientId) selectClient(clientId)
-  await create()
-}
-
 /**
  * 「回到最新」走平滑滚动，但尊重系统「减少动态效果」：命中的用户是**主动**关掉动画的，
  * 平滑滚动的时间轴对他们同样属于"多余的动态"（与桌面端 `MessageList.jumpToLatest` 同款）。
@@ -166,8 +243,11 @@ async function onFilePicked(event: Event): Promise<void> {
       <ClientRail
         :entries="clientsSorted"
         :selected-id="state.selectedClientId"
+        :active-session-id="session?.sessionId ?? ''"
         @select="onSelect"
         @create="createFor"
+        @open-session="openSessionOn"
+        @add-project="(clientId) => openProjectPickerFor(clientId)"
       />
     </aside>
     <Transition name="fade">
@@ -256,37 +336,93 @@ async function onFilePicked(event: Event): Promise<void> {
             <div v-else class="centered-note thread-empty">
               <span class="ed-eyebrow">No session</span>
               <template v-if="emptyHint === '' && entry !== null">
-                <p class="thread-empty-line">这台设备还没有打开的会话。</p>
-                <button
-                  type="button"
-                  class="btn-primary"
-                  :disabled="creating"
-                  data-action="console.new-session"
-                  @click="create()"
-                >
-                  <Plus :size="14" :stroke-width="1.8" aria-hidden="true" />
-                  {{ creating ? '正在创建…' : '新建远程会话' }}
-                </button>
+                <p class="thread-empty-line">选择项目开始工作，或直接新建不绑定项目的对话。</p>
+                <div class="empty-actions">
+                  <button
+                    type="button"
+                    class="btn-primary"
+                    :disabled="creating"
+                    data-action="console.new-session"
+                    @click="create()"
+                  >
+                    <Plus :size="14" :stroke-width="1.8" aria-hidden="true" />
+                    {{ creating ? '正在创建…' : '新建远程会话' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-secondary"
+                    :disabled="creating"
+                    data-action="console.new-project-session"
+                    @click="openProjectPickerFor(undefined, true)"
+                  >
+                    <FolderOpen :size="14" :stroke-width="1.8" aria-hidden="true" />
+                    选择项目文件夹并新建
+                  </button>
+                </div>
                 <p v-if="createError" class="err">{{ createError }}</p>
-                <ul v-if="sessionList.length > 0" class="session-choices">
-                  <li v-for="item in sessionList.slice(0, 6)" :key="item.sessionId">
-                    <button
-                      type="button"
-                      class="session-choice"
-                      data-action="console.open-session"
-                      @click="openSession(item.sessionId)"
+                <div
+                  v-if="pendingProject"
+                  class="pending-project"
+                  data-field="console.pending-project"
+                >
+                  <FolderOpen :size="13" :stroke-width="1.8" aria-hidden="true" />
+                  <span>已选项目：{{ pendingProject.name }}（下次新建将绑定此项目）</span>
+                  <button
+                    type="button"
+                    class="pending-clear"
+                    aria-label="取消预选项目"
+                    @click="pendingProjectId = ''"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div v-if="projects.length > 0 || sessionList.length > 0" class="empty-projects">
+                  <div v-if="projects.length > 0" class="empty-project-grid">
+                    <div
+                      v-for="project in projects.slice(0, 6)"
+                      :key="project.id"
+                      class="empty-project-card"
+                      data-field="console.project-card"
                     >
-                      {{ item.title || item.sessionId }}
-                    </button>
-                  </li>
-                </ul>
+                      <button
+                        type="button"
+                        class="empty-project-open"
+                        :title="`在「${project.name}」下新建会话`"
+                        @click="create(project.id)"
+                      >
+                        <FolderOpen :size="15" :stroke-width="1.7" aria-hidden="true" />
+                        <span class="empty-project-name">{{ project.name }}</span>
+                        <small v-if="project.root" class="empty-project-root">
+                          {{ shortRoot(project.root) }}
+                        </small>
+                      </button>
+                    </div>
+                  </div>
+                  <ul v-if="unboundSessionList.length > 0" class="session-choices">
+                    <li v-for="item in unboundSessionList.slice(0, 6)" :key="item.sessionId">
+                      <button
+                        type="button"
+                        class="session-choice"
+                        data-action="console.open-session"
+                        @click="openSession(item.sessionId)"
+                      >
+                        {{ item.title || item.sessionId }}
+                      </button>
+                    </li>
+                  </ul>
+                </div>
               </template>
               <p v-else class="thread-empty-line">{{ emptyHint }}</p>
             </div>
           </div>
         </div>
 
-        <Composer v-if="session && entry" :session="session" :entry="entry" />
+        <Composer
+          v-if="session && entry"
+          :session="session"
+          :entry="entry"
+          @open-project-picker="openProjectPickerFor()"
+        />
       </div>
     </section>
 
@@ -297,6 +433,14 @@ async function onFilePicked(event: Event): Promise<void> {
     >
       <SessionPanel :entry="entry" :session="session" />
     </aside>
+
+    <ProjectPickerDialog
+      :open="projectPickerOpen"
+      :entry="entry"
+      :busy="creating"
+      @close="projectPickerOpen = false"
+      @pick="onProjectPicked"
+    />
 
     <nav class="mobile-tabs">
       <button
@@ -340,6 +484,7 @@ async function onFilePicked(event: Event): Promise<void> {
 }
 
 .main {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -361,8 +506,9 @@ async function onFilePicked(event: Event): Promise<void> {
 
 .masthead {
   display: grid;
+  flex: 1 1 180px;
   gap: 3px;
-  min-width: 0;
+  min-width: 120px;
 }
 
 .masthead-kicker {
@@ -378,6 +524,8 @@ async function onFilePicked(event: Event): Promise<void> {
 }
 
 .main-title {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -388,7 +536,11 @@ async function onFilePicked(event: Event): Promise<void> {
 }
 
 .main-sub {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -533,6 +685,88 @@ async function onFilePicked(event: Event): Promise<void> {
     border-color var(--transition-fast);
 }
 
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--hit-target);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: var(--center-signal);
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.empty-projects {
+  display: grid;
+  gap: var(--space-3);
+  width: min(560px, 100%);
+  margin-top: var(--space-3);
+}
+
+.empty-project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-2);
+}
+
+.empty-project-card {
+  min-width: 0;
+}
+
+.empty-project-open {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 8px;
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 12px;
+  border: 1px solid var(--ed-rule);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.empty-project-open:hover {
+  border-color: var(--center-signal);
+  color: var(--accent-text);
+}
+
+.empty-project-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.empty-project-root {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
 .btn-primary:hover {
   background: var(--center-signal-hover);
   border-color: var(--center-signal-hover);
@@ -546,6 +780,28 @@ async function onFilePicked(event: Event): Promise<void> {
 .err {
   color: var(--danger-text);
   font-size: var(--text-xs);
+}
+
+.pending-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
+  color: var(--accent-text);
+  font-size: 11.5px;
+}
+
+.pending-clear {
+  margin-left: 4px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  cursor: pointer;
 }
 
 .panel-drawer {
@@ -565,6 +821,14 @@ async function onFilePicked(event: Event): Promise<void> {
   width: 0;
   opacity: 0;
   border-color: transparent;
+}
+
+/* 三栏并排时主列可能只有 600px 上下：先收起刊头副标，保住设备名不被截成 1 个字 */
+@container (max-width: 680px) {
+  .main-sub,
+  .masthead-kicker {
+    display: none;
+  }
 }
 
 .mobile-tabs,

@@ -71,6 +71,7 @@ export function defaultStatus() {
       // 随消息接收图片附件（2026-10-18，docs/12 §5）：网页端据此提供图片粘贴，
       // 服务器转发前也按这个能力位裁决 —— 缺省不带 = 旧客户端。
       inputAttachments: true,
+      projectManagement: true,
     },
     llm: { activeProviderId: 'p1', model: 'aurora-test-1', reasoningEffort: 'medium' },
     voice: { stt: true, tts: true },
@@ -96,6 +97,7 @@ const CAPABILITIES = {
   remoteConfig: true,
   fileTransfer: true,
   inputAttachments: true,
+  projectManagement: true,
 }
 
 /**
@@ -165,11 +167,24 @@ export function fixtureSessionList(count = 2) {
   return base
 }
 
-/** `project.list` 回执：两条选项（会话面板的「绑定项目」下拉） */
+/** `project.list` 初始选项（`project.add` 会动态追加并复位） */
 export const FIXTURE_PROJECTS = [
-  { id: 'proj-1', name: '课堂资料' },
-  { id: 'proj-2', name: '个人项目' },
+  { id: 'proj-1', name: '课堂资料', root: 'D:\\课件' },
+  { id: 'proj-2', name: '个人项目', root: 'D:\\Work\\demo' },
 ]
+
+/** 桩机模拟的目录树：path → 子目录名数组（新建文件夹 / 项目添加共用） */
+function initialFsTree() {
+  return new Map([
+    ['D:\\', ['Projects', 'Work', '课件', 'Downloads']],
+    ['D:\\Projects', ['AlphaApp', 'BetaDocs']],
+    ['D:\\Projects\\AlphaApp', ['src', 'docs']],
+    ['D:\\Work', ['demo', 'notes']],
+    ['D:\\Work\\demo', []],
+    ['D:\\课件', ['数学', '英语']],
+    ['D:\\Downloads', []],
+  ])
+}
 
 /**
  * 历史回放夹具：1 条用户消息 + 1 条带工具调用的助手消息。
@@ -386,6 +401,10 @@ export class StubClient {
     this.sessionCount = 2
     /** sessionId → CenterSessionHistoryMessage[]（缺省 = 空历史） */
     this.history = new Map()
+    this.fsTree = initialFsTree()
+    this.projects = structuredClone(FIXTURE_PROJECTS)
+    this.projectBySession = new Map()
+    this.extraSessions = new Map()
     /**
      * 局域网直传的默认报价（docs/12 §1）：空数组 = 无可用私网地址，
      * 用来钉住「lan 模式失败不回落中转」；需要成功路径的场景可改这里。
@@ -499,6 +518,39 @@ export class StubClient {
 
   /** 每类命令的回执数据（形状取自 protocol.ts 的注释与 docs/12；未知一律 `{}`） */
   respond(cmd) {
+    if (cmd.kind === 'project.browse') {
+      const target = cmd.path === undefined || cmd.path === '' ? 'D:\\' : cmd.path
+      if (!this.fsTree.has(target)) {
+        this.sendRaw({
+          type: 'result',
+          requestId: cmd.requestId,
+          ok: false,
+          error: 'E_NOT_FOUND',
+        })
+        return
+      }
+      const parentPath = target.replace(/\\[^\\]+$/, '')
+      const parent =
+        target === '' || target === 'D:\\' || parentPath === '' || parentPath === target
+          ? undefined
+          : parentPath
+      const entries = (this.fsTree.get(target) ?? []).map((name) => ({
+        name,
+        path: target.endsWith('\\') ? `${target}${name}` : `${target}\\${name}`,
+      }))
+      this.sendRaw({
+        type: 'result',
+        requestId: cmd.requestId,
+        ok: true,
+        data: {
+          path: target,
+          ...(parent ? { parent } : {}),
+          drives: ['D:\\'],
+          entries,
+        },
+      })
+      return
+    }
     const data = this.dataFor(cmd)
     this.sendRaw({ type: 'result', requestId: cmd.requestId, ok: true, data })
   }
@@ -508,7 +560,32 @@ export class StubClient {
       case 'session.input':
         return { agentRequestId: 'req-1' }
       case 'session.list':
-        return fixtureSessionList(this.sessionCount)
+        return [
+          ...fixtureSessionList(this.sessionCount).map((item) => ({
+            ...item,
+            ...(this.projectBySession.has(item.sessionId)
+              ? { projectId: this.projectBySession.get(item.sessionId) }
+              : {}),
+          })),
+          ...[...this.extraSessions.values()].map((item) => ({
+            ...item,
+            ...(this.projectBySession.has(item.sessionId)
+              ? { projectId: this.projectBySession.get(item.sessionId) }
+              : {}),
+          })),
+        ]
+      case 'session.setProject':
+        if (cmd.projectId) {
+          this.projectBySession.set(cmd.sessionId, cmd.projectId)
+          this.extraSessions.set(cmd.sessionId, {
+            sessionId: cmd.sessionId,
+            title: `项目会话 ${cmd.sessionId.slice(-4)}`,
+            updatedAt: new Date().toISOString(),
+          })
+        } else {
+          this.projectBySession.delete(cmd.sessionId)
+        }
+        return {}
       case 'session.history':
         return this.history.get(cmd.sessionId) ?? []
       case 'session.readImage':
@@ -519,7 +596,31 @@ export class StubClient {
           mime: 'image/png',
         }
       case 'project.list':
-        return FIXTURE_PROJECTS
+        return this.projects
+      case 'project.mkdir': {
+        const sep = cmd.parent.endsWith('\\') ? '' : '\\'
+        const target = `${cmd.parent}${sep}${cmd.name}`
+        if (!this.fsTree.has(cmd.parent)) return {}
+        if (!this.fsTree.has(target)) {
+          this.fsTree.set(target, [])
+          this.fsTree.get(cmd.parent).push(cmd.name)
+        }
+        return { path: target }
+      }
+      case 'project.add': {
+        const found = this.projects.find(
+          (item) => item.root.toLowerCase() === cmd.root.toLowerCase(),
+        )
+        if (found) return found
+        const added = {
+          id: `proj-added-${this.projects.length}`,
+          name: cmd.name || cmd.root.split('\\').filter(Boolean).at(-1) || cmd.root,
+          root: cmd.root,
+        }
+        this.projects.push(added)
+        if (!this.fsTree.has(cmd.root)) this.fsTree.set(cmd.root, [])
+        return added
+      }
       case 'config.get':
         return FIXTURE_LLM_CONFIG
       case 'automation.list':
@@ -596,6 +697,10 @@ export class StubClient {
     this.pluginCount = 3
     this.status = defaultStatus()
     this.sendRaw({ type: 'status', status: this.status })
+    this.fsTree = initialFsTree()
+    this.projects = structuredClone(FIXTURE_PROJECTS)
+    this.projectBySession = new Map()
+    this.extraSessions = new Map()
   }
 
   nextSeq() {

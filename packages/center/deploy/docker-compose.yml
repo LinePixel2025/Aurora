@@ -3,7 +3,7 @@ services:
     mem_limit: 256m
     memswap_limit: 384m
     build: .
-    image: aurora-center:0.9.7
+    image: aurora-center:0.9.8
     container_name: aurora-center
     restart: unless-stopped
     ports:

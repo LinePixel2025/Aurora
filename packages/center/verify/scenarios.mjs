@@ -2356,6 +2356,144 @@ export const SCENARIOS = [
     },
   },
 
+  // ── 26z. 项目工作区：浏览客户端文件夹 → 新建子目录 → 添加并选项目 → 项目下建会话 ──
+  {
+    name: 'project-workspace',
+    async run(ctx) {
+      await fresh(ctx)
+      await ctx.page.waitForSelector('[data-action="rail.add-project"]', { timeout: TIMEOUT })
+      const initial = await ctx.page.evaluate(() => ({
+        groups: document.querySelectorAll('[data-field="rail.project-group"]').length,
+        hasProjectPlus: document.querySelector('[data-action="rail.project-new"]') !== null,
+        hasProjectChip: document.querySelector('[data-field="chat.project"]') !== null,
+        workspaceVisible: (() => {
+          const node = document.querySelector('[data-field="rail.workspace"]')
+          const rect = node?.getBoundingClientRect()
+          return rect !== null && rect !== undefined && rect.width > 0 && rect.height > 40
+        })(),
+      }))
+
+      // 从左栏「添加项目」打开弹窗：默认列出桩机 D:\ 下的子目录
+      await ctx.page.click('[data-action="rail.add-project"]')
+      await ctx.page.waitForSelector('[data-panel="project-picker"] .dir-row', {
+        timeout: TIMEOUT,
+      })
+      await ctx.page.waitForFunction(
+        () => {
+          const node = document.querySelector('[data-panel="project-picker"]')
+          return node !== null && Number(getComputedStyle(node).opacity) >= 0.99
+        },
+        { timeout: TIMEOUT },
+      )
+      const browseInitial = await ctx.page.evaluate(() => ({
+        open: document.querySelectorAll('[data-panel="project-picker"]').length,
+        dirs: document.querySelectorAll('[data-panel="project-picker"] .dir-row').length,
+        path: document.querySelector('[data-field="project-picker.path"]')?.value ?? '',
+      }))
+      await ctx.page
+        .screenshot({
+          path: join(ctx.outDir, `project-picker-dialog-${ctx.theme}.png`),
+          fullPage: false,
+        })
+        .catch(() => undefined)
+
+      // 点进 Projects 目录，新建子文件夹 `FreshProject` 并直接选用
+      await ctx.page.evaluate(() => {
+        const rows = [...document.querySelectorAll('[data-action="project-picker.enter-dir"]')]
+        const target = rows.find((el) => el.getAttribute('data-dir-path') === 'D:\\Projects')
+        if (target) target.click()
+      })
+      await ctx.page.waitForFunction(
+        (expected) =>
+          document.querySelector('[data-field="project-picker.path"]')?.value === expected,
+        { timeout: TIMEOUT },
+        'D:\\Projects',
+      )
+      await ctx.page.click('[data-action="project-picker.toggle-mkdir"]')
+      await ctx.page.type('[data-field="project-picker.mkdir-name"]', 'FreshProject')
+      const mkdirSince = ctx.stub.mark()
+      await ctx.page.click('[data-action="project-picker.mkdir-submit"]')
+      const mkdirCmd = await ctx.stub.waitForCommand('project.mkdir', {
+        since: mkdirSince,
+        timeout: 4000,
+      })
+      const addCmd = await ctx.stub.waitForCommand('project.add', {
+        since: mkdirSince,
+        timeout: 4000,
+      })
+
+      // 弹窗选用新项目后关闭：空态显示已预选该项目，再点「新建远程会话」即在该项目下建会话
+      await ctx.page.waitForFunction(
+        () => document.querySelector('[data-panel="project-picker"]') === null,
+        { timeout: TIMEOUT },
+      )
+      await ctx.page.waitForSelector('[data-field="console.pending-project"]', { timeout: TIMEOUT })
+      await ctx.page.click('[data-action="console.new-session"]')
+      await ctx.page.waitForSelector('[data-field="chat.project"]', { timeout: TIMEOUT })
+      await ctx.page.waitForFunction(
+        (expected) =>
+          (document.querySelector('[data-field="chat.project"] .chip-label')?.textContent ?? '') ===
+          expected,
+        { timeout: TIMEOUT },
+        'FreshProject',
+      )
+      const newSessionId = await ctx.page
+        .$eval('.thread', (el) => el.getAttribute('data-session-id') ?? '')
+        .catch(() => '')
+      const boundNewProjectId = ctx.stub.projectBySession.get(newSessionId) ?? ''
+
+      // 在输入卡切到已有项目「课堂资料」：验证会话内改绑
+      await ctx.page.click('[data-field="chat.project"]')
+      await ctx.page.waitForSelector('[data-field="chat.project-menu"]', { timeout: TIMEOUT })
+      const switchSince = ctx.stub.mark()
+      await ctx.page.click('[data-field="chat.project-option"][data-project-id="proj-1"]')
+      const switchCmd = await ctx.stub.waitForCommand('session.setProject', {
+        since: switchSince,
+        timeout: 4000,
+      })
+      await ctx.page.waitForFunction(
+        () =>
+          (document.querySelector('[data-field="chat.project"] .chip-label')?.textContent ?? '') ===
+          '课堂资料',
+        { timeout: TIMEOUT },
+      )
+
+      // 最后点左栏「课堂资料」组头的 +，验证在该项目下直接新建会话
+      await ctx.page.click('[data-project-plus="proj-1"]')
+      await ctx.page.waitForFunction(
+        () =>
+          (document.querySelector('[data-field="chat.project"] .chip-label')?.textContent ?? '') ===
+          '课堂资料',
+        { timeout: TIMEOUT },
+      )
+      const sessionId = await ctx.page
+        .$eval('.thread', (el) => el.getAttribute('data-session-id') ?? '')
+        .catch(() => '')
+
+      return verdict(
+        {
+          initialGroups: initial.groups >= 2,
+          workspaceVisible: initial.workspaceVisible,
+          hasProjectPlus: initial.hasProjectPlus,
+          browseOpened: browseInitial.open === 1 && browseInitial.dirs >= 2,
+          mkdirSent:
+            mkdirCmd !== null &&
+            mkdirCmd.name === 'FreshProject' &&
+            mkdirCmd.parent === 'D:\\Projects',
+          addSent:
+            addCmd !== null &&
+            typeof addCmd.root === 'string' &&
+            addCmd.root.includes('FreshProject'),
+          autoBoundNewProject: sessionId !== '',
+          boundInitialProject: ctx.stub.projectBySession.get(sessionId) === 'proj-1',
+          boundNewProjectBeforeSwitch: boundNewProjectId !== '' && boundNewProjectId !== 'proj-1',
+          switchedProject: switchCmd !== null && switchCmd.projectId === 'proj-1',
+        },
+        { initial, browseInitial, mkdirCmd, addCmd, switchCmd, sessionId },
+      )
+    },
+  },
+
   // ── 27. 右栏「会话管理」：会话行 + 权限 / 项目下拉 ──
   {
     name: 'panel-sessions',
@@ -3156,14 +3294,19 @@ export const SCENARIOS = [
       await openFixtureSession(ctx)
       await ctx.page.waitForSelector('[data-field="chat.permission"]', { timeout: TIMEOUT })
 
-      // 三枚触发器必须是**按钮**（原生 `<select>` 做不出图标 + 标签 + 箭头的芯片观感）
+      // 触发器必须是**按钮**（原生 `<select>` 做不出图标 + 标签 + 箭头的芯片观感）
       const triggerTags = await ctx.page.evaluate(() =>
-        ['chat.permission', 'chat.model', 'chat.reasoningEffort'].map(
+        ['chat.permission', 'chat.model', 'chat.reasoningEffort', 'chat.project'].map(
           (field) => document.querySelector(`[data-field="${field}"]`)?.tagName ?? '',
         ),
       )
 
-      const MENU_FIELDS = ['chat.permission-menu', 'chat.model-menu', 'chat.effort-menu']
+      const MENU_FIELDS = [
+        'chat.permission-menu',
+        'chat.model-menu',
+        'chat.effort-menu',
+        'chat.project-menu',
+      ]
 
       /**
        * 等某一层**入场动画跑完**、且其它层都已从 DOM 消失，再读几何。
@@ -3179,7 +3322,12 @@ export const SCENARIOS = [
               const menu = document.querySelector(`[data-field="${field}"]`)
               if (menu === null) return false
               const transform = getComputedStyle(menu).transform
-              const others = ['chat.permission-menu', 'chat.model-menu', 'chat.effort-menu'].filter(
+              const others = [
+                'chat.permission-menu',
+                'chat.model-menu',
+                'chat.effort-menu',
+                'chat.project-menu',
+              ].filter(
                 (name) =>
                   name !== field && document.querySelector(`[data-field="${name}"]`) !== null,
               )
@@ -3220,15 +3368,22 @@ export const SCENARIOS = [
           const box = document.querySelector('.composer-box')
           const menu = document.querySelector(`[data-field="${field}"]`)
           const triggerField =
-            field === 'chat.effort-menu' ? 'chat.reasoningEffort' : field.replace('-menu', '')
+            field === 'chat.effort-menu'
+              ? 'chat.reasoningEffort'
+              : field === 'chat.project-menu'
+                ? 'chat.project'
+                : field.replace('-menu', '')
           const trigger = document.querySelector(`[data-field="${triggerField}"]`)
           const boxRect = box === null ? null : box.getBoundingClientRect()
           const triggerRect = trigger === null ? null : trigger.getBoundingClientRect()
           const rect = menu === null ? null : menu.getBoundingClientRect()
           const style = menu === null ? null : getComputedStyle(menu)
-          const openMenus = ['chat.permission-menu', 'chat.model-menu', 'chat.effort-menu'].filter(
-            (name) => document.querySelector(`[data-field="${name}"]`) !== null,
-          )
+          const openMenus = [
+            'chat.permission-menu',
+            'chat.model-menu',
+            'chat.effort-menu',
+            'chat.project-menu',
+          ].filter((name) => document.querySelector(`[data-field="${name}"]`) !== null)
           // 2026-10-18 用户口径：浮层横向贴住自己的触发按钮；靠右时按卡右缘夹取。
           const expectedLeft =
             rect === null || triggerRect === null || boxRect === null
@@ -3296,6 +3451,9 @@ export const SCENARIOS = [
         timeout: 4000,
       })
       const effortMenuClosed = await waitMenusClosed()
+      const projectMenu = await probeMenu('chat.project', 'chat.project-menu')
+      await ctx.page.keyboard.press('Escape')
+      await waitMenusClosed()
 
       // 2) 权限 → session.setPermission（会话级覆盖）
       await ctx.page.click('[data-field="chat.permission"]')
@@ -3333,6 +3491,26 @@ export const SCENARIOS = [
         timeout: 4000,
       })
       const modelMenuClosed = await waitMenusClosed()
+      // 4) 项目 → session.setProject（会话级项目绑定）
+      await ctx.page.click('[data-field="chat.project"]')
+      await waitMenuSettled('chat.project-menu')
+      const projectSince = ctx.stub.mark()
+      await ctx.page.click('[data-field="chat.project-option"][data-project-id="proj-2"]')
+      const projectCmd = await ctx.stub.waitForCommand('session.setProject', {
+        since: projectSince,
+        timeout: 4000,
+      })
+      const projectMenuClosed = await waitMenusClosed()
+      const projectLabel = await ctx.page
+        .waitForFunction(
+          () =>
+            (
+              document.querySelector('[data-field="chat.project"] .chip-label')?.textContent ?? ''
+            ).trim(),
+          { timeout: 3000 },
+        )
+        .then((handle) => handle.jsonValue())
+        .catch(() => '')
       // 芯片文案跟着会话摘要的乐观更新变（只改会话，不动客户端全局）
       await ctx.page
         .waitForFunction(
@@ -3363,11 +3541,13 @@ export const SCENARIOS = [
       const sameWidth =
         permissionMenu.width > 0 &&
         permissionMenu.width === modelMenu.width &&
-        modelMenu.width === effortMenu.width
+        modelMenu.width === effortMenu.width &&
+        effortMenu.width === projectMenu.width
       const triggerAligned =
         permissionMenu.triggerAligned === true &&
         modelMenu.triggerAligned === true &&
-        effortMenu.triggerAligned === true
+        effortMenu.triggerAligned === true &&
+        projectMenu.triggerAligned === true
 
       return verdict(
         {
@@ -3379,6 +3559,11 @@ export const SCENARIOS = [
             modelMenu.openMenus.length === 1 && modelMenu.openMenus[0] === 'chat.model-menu',
           effortMenuExclusive:
             effortMenu.openMenus.length === 1 && effortMenu.openMenus[0] === 'chat.effort-menu',
+          projectMenuExclusive:
+            projectMenu.openMenus.length === 1 && projectMenu.openMenus[0] === 'chat.project-menu',
+          projectSwitchCmd: projectCmd !== null && projectCmd.projectId === 'proj-2',
+          projectMenuClosed: projectMenuClosed && projectLabel === '个人项目',
+          projectAboveCard: projectMenu.aboveCard && projectMenu.inViewport,
           triggerAligned,
           sameWidth: sameWidth,
           sharedPositionAndLayer:

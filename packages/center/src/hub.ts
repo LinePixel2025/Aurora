@@ -501,6 +501,98 @@ export class Hub {
           requestId: message.requestId,
         })
         break
+      case 'project.add':
+        if (this.statusByClient.get(message.clientId)?.center.projectManagement !== true) {
+          conn.send({
+            type: 'result',
+            requestId: message.requestId,
+            ok: false,
+            error: 'E_UNSUPPORTED',
+          })
+          break
+        }
+        if (
+          typeof message.root !== 'string' ||
+          message.root.trim() === '' ||
+          message.root.length > 2048
+        ) {
+          conn.send({
+            type: 'result',
+            requestId: message.requestId,
+            ok: false,
+            error: 'E_INVALID_ARGUMENT',
+          })
+          break
+        }
+        this.forwardCommand(conn, message.clientId, {
+          kind: 'project.add',
+          requestId: message.requestId,
+          root: message.root,
+          ...(message.name === undefined ? {} : { name: message.name.slice(0, 120) }),
+          ...(message.createDirectory === true ? { createDirectory: true } : {}),
+        })
+        break
+      case 'project.browse':
+        if (this.statusByClient.get(message.clientId)?.center.projectManagement !== true) {
+          conn.send({
+            type: 'result',
+            requestId: message.requestId,
+            ok: false,
+            error: 'E_UNSUPPORTED',
+          })
+          break
+        }
+        if (
+          message.path !== undefined &&
+          (typeof message.path !== 'string' || message.path.length > 2048)
+        ) {
+          conn.send({
+            type: 'result',
+            requestId: message.requestId,
+            ok: false,
+            error: 'E_INVALID_ARGUMENT',
+          })
+          break
+        }
+        this.forwardCommand(conn, message.clientId, {
+          kind: 'project.browse',
+          requestId: message.requestId,
+          ...(message.path === undefined ? {} : { path: message.path }),
+        })
+        break
+      case 'project.mkdir':
+        if (this.statusByClient.get(message.clientId)?.center.projectManagement !== true) {
+          conn.send({
+            type: 'result',
+            requestId: message.requestId,
+            ok: false,
+            error: 'E_UNSUPPORTED',
+          })
+          break
+        }
+        if (
+          typeof message.parent !== 'string' ||
+          message.parent.trim() === '' ||
+          message.parent.length > 2048 ||
+          typeof message.name !== 'string' ||
+          message.name.trim() === '' ||
+          message.name.length > 120
+        ) {
+          conn.send({
+            type: 'result',
+            requestId: message.requestId,
+            ok: false,
+            error: 'E_INVALID_ARGUMENT',
+          })
+          break
+        }
+        this.forwardCommand(conn, message.clientId, {
+          kind: 'project.mkdir',
+          requestId: message.requestId,
+          parent: message.parent,
+          name: message.name,
+        })
+        break
       case 'session.history':
         // 历史回放（docs/12 §5 第 7 步 / §6.3）：普通命令转发，授权 / 离线 / 超时判定
         // 同其他命令；客户端从 SessionStore 读盘回传，`result.data` 携带历史消息数组。

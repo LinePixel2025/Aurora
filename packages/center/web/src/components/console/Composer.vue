@@ -33,9 +33,11 @@ import {
   sendInput,
   setSessionModel,
   setSessionPermission,
+  setSessionProject,
   showNotice,
   switchLlm,
   transcribeAudio,
+  listProjects,
 } from '../../state'
 import { api } from '../../lib/api'
 import {
@@ -49,6 +51,7 @@ import {
   ChevronDown,
   Cpu,
   Mic,
+  FolderOpen,
   REASONING_EFFORT_LABELS,
   ShieldCheck,
   Sparkles,
@@ -59,13 +62,16 @@ import ComposerAttachments from './composer/ComposerAttachments.vue'
 import ComposerPermissionMenu from './composer/ComposerPermissionMenu.vue'
 import ComposerModelMenu from './composer/ComposerModelMenu.vue'
 import ComposerEffortMenu from './composer/ComposerEffortMenu.vue'
+import ComposerProjectMenu from './composer/ComposerProjectMenu.vue'
 
 const props = defineProps<{
   session: SessionState
   entry: ClientEntry
 }>()
 
-type ComposerMenuId = 'permission' | 'model' | 'effort'
+type ComposerMenuId = 'permission' | 'model' | 'effort' | 'project'
+
+const emit = defineEmits<{ 'open-project-picker': [] }>()
 
 const composerRoot = ref<HTMLElement | null>(null)
 const draft = ref('')
@@ -78,10 +84,12 @@ const openMenu = ref<ComposerMenuId | null>(null)
 const permissionBtn = ref<HTMLElement | null>(null)
 const modelBtn = ref<HTMLElement | null>(null)
 const effortBtn = ref<HTMLElement | null>(null)
+const projectBtn = ref<HTMLElement | null>(null)
 const activeMenuTrigger = computed<HTMLElement | null>(() => {
   if (openMenu.value === 'permission') return permissionBtn.value
   if (openMenu.value === 'model') return modelBtn.value
   if (openMenu.value === 'effort') return effortBtn.value
+  if (openMenu.value === 'project') return projectBtn.value
   return null
 })
 const { left: menuLeft, update: updateMenuLeft } = useComposerFlyoutLeft(
@@ -189,6 +197,23 @@ const effortLabel = computed(() => {
   const current = effortCurrent.value
   if (current === '') return '未上报'
   return REASONING_EFFORT_LABELS[current as ReasoningEffort]?.short ?? current
+})
+
+const projectOptions = computed(() => props.entry.projects)
+const currentProjectId = computed(() => sessionSummary.value?.projectId ?? '')
+const currentProjectLabel = computed(() => {
+  const id = currentProjectId.value
+  if (id === '') return '未绑定项目'
+  const project = projectOptions.value.find((item) => item.id === id)
+  return project?.name ?? '项目已移除'
+})
+const projectDisabled = computed(() => permissionDisabled.value)
+const projectLoading = ref(false)
+const projectTitle = computed(() => {
+  const full = `会话项目：${currentProjectLabel.value}`
+  if (!online.value) return `${full}｜设备离线`
+  if (!remoteSessionAllowed.value) return `${full}｜该设备未允许远程会话`
+  return `${full}｜决定本会话的工作目录与项目指令`
 })
 
 /* ── 发送能力 ── */
@@ -418,7 +443,29 @@ watch(openMenu, (menu) => {
   document.addEventListener('pointerdown', onDocumentPointerDown, true)
   document.addEventListener('keydown', onDocumentKeydown)
   if (menu === 'model') void ensureRemoteLlm()
+  if (menu === 'project') void ensureProjects()
 })
+
+async function ensureProjects(): Promise<void> {
+  if (projectLoading.value) return
+  projectLoading.value = true
+  try {
+    await listProjects(props.entry.client.clientId)
+  } catch {
+    // 项目列表拉取失败不阻断手动输入：菜单里保留「新建 / 选择项目文件夹…」
+  } finally {
+    projectLoading.value = false
+  }
+}
+
+async function selectProject(projectId: string): Promise<void> {
+  openMenu.value = null
+  try {
+    await setSessionProject(props.entry.client.clientId, props.session.sessionId, projectId)
+  } catch (error) {
+    noticeError('切换项目失败', error)
+  }
+}
 
 /** 模型候选来自 `config.get`：打开浮层时若还没拉过就补一次（失败不弹错，菜单里给空态） */
 async function ensureRemoteLlm(): Promise<void> {
@@ -655,6 +702,23 @@ const effortTitle = computed(() => {
         <div class="bar-inner">
           <div class="bar-pickers">
             <button
+              ref="projectBtn"
+              type="button"
+              class="chip chip--project"
+              :class="{ open: openMenu === 'project' }"
+              data-field="chat.project"
+              :disabled="projectDisabled"
+              :title="projectTitle"
+              aria-haspopup="menu"
+              :aria-expanded="openMenu === 'project'"
+              @click="toggleMenu('project')"
+            >
+              <FolderOpen class="chip-icon" :size="13" :stroke-width="1.7" aria-hidden="true" />
+              <span class="chip-label">{{ currentProjectLabel }}</span>
+              <ChevronDown class="chev" :size="12" :stroke-width="1.8" aria-hidden="true" />
+            </button>
+
+            <button
               ref="permissionBtn"
               type="button"
               class="chip chip--permission"
@@ -779,6 +843,17 @@ const effortTitle = computed(() => {
         @select="selectEffort"
         @close="openMenu = null"
       />
+      <ComposerProjectMenu
+        :open="openMenu === 'project'"
+        :left="menuLeft"
+        :current-id="currentProjectId"
+        :projects="projectOptions"
+        :disabled="projectDisabled"
+        :loading="projectLoading"
+        @select="selectProject"
+        @add-project="emit('open-project-picker')"
+        @close="openMenu = null"
+      />
     </div>
   </div>
 </template>
@@ -898,6 +973,31 @@ const effortTitle = computed(() => {
 .chip--permission {
   flex: 0 0 auto;
   max-width: none;
+}
+
+.chip--project {
+  max-width: 170px;
+  min-width: 96px;
+  color: var(--text-secondary);
+}
+
+@container (max-width: 640px) {
+  .composer-hint {
+    display: none;
+  }
+
+  .chip-label--optional {
+    display: none;
+  }
+
+  .chip {
+    max-width: 150px;
+  }
+}
+
+.chip--project:hover:not(:disabled),
+.chip--project.open {
+  color: var(--accent-text);
 }
 
 .chip-icon,

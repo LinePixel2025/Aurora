@@ -407,7 +407,12 @@ GET /api/client/device/info?code=<userCode>                      （无需登录
    **客户端左栏可见性**（`session.visibility`，缺省可见，隐藏仍可远程输入）、覆盖
    **会话级权限档**（`session.setPermission`，SessionMeta 数据，不动全局
    `agent.permissionMode`）、绑定**会话级项目**（`session.setProject`，复用 docs/06 §5.1
-   会话级项目链）、覆盖**会话级模型**（`session.setModel`，本轮：写会话文件
+   会话级项目链；带项目新建时网页在 `session.create` 拿到新 `sessionId` 后先执行
+   `session.setProject` 并等落盘回执，成功后才切入会话视图，失败则留在原处报错）、
+   **管理项目与选择客户端文件夹**（`project.add` 登记已有或新建目录、`project.browse` 浏览
+   客户端目录、`project.mkdir` 在客户端磁盘新建文件夹；项目清单变更不经 `config.update`
+   白名单，而走这三条专用命令，仍受 `allowRemoteSession` 闸门约束；`project.list` 返回项
+   扩展可选 `root` 供界面显示目录路径）、覆盖**会话级模型**（`session.setModel`，本轮：写会话文件
    `meta.llm = { providerId, model }`，`model` 为空串 = 清除覆盖回落全局，
    与全局 `llm.switch` 是两份数据 —— 详见 §6.3）。历史 center- 会话（客户端侧已存在、
    非本页签创建）的事件流对属主可见
@@ -555,7 +560,10 @@ Center 的远程修改**不走** AI 的 `set_setting` 通道，也不受 `SETTIN
 | `session.setPermission` | **会话级权限档覆盖**（`SessionMeta.permissionMode`，生效于该会话的确认判定：会话覆盖 > 全局档）。不动全局 `agent.permissionMode`——全局档仍只能由用户在本机设置页调 |
 | `session.setProject` | 会话绑定项目（复用 docs/06 §5.1 会话级项目链；`''` 清除；projectId 必须在客户端 `projects.list` 内） |
 | `session.setModel`（本轮） | **会话级模型覆盖**（`SessionMeta.llm = { providerId, model }`，docs/06 §3：会话覆盖 > 全局 `llm.active`）。`model` 为空串 = 清除覆盖；providerId 缺省沿用全局激活 provider。与 `llm.switch` 是**两份数据**：后者改的是全局默认（所有未覆盖会话立刻跟随），本命令只作用于该会话 |
-| `project.list` | 客户端项目选项（`CenterProjectOption[]`，绑定下拉用） |
+| `project.list` | 客户端项目选项（`CenterProjectOption[]`：`id / name` + 可选 `root`；会话管理与项目选择器用） |
+| `project.add` | `{ name?, root, createDirectory? }`：把客户端本机目录登记进 `projects.list`。`createDirectory: true` 时先 `mkdir(recursive)` 创建目录，否则目录必须已存在且是目录；`root` 必须绝对路径，名称缺省取目录末段；同一解析路径（Windows 大小写不敏感）去重复用。`result.data` 返回登记后的 `CenterProjectOption`（含 `root`）。**只登记不生效**，不设全局当前项目；`projects` 仍不在 `config.update` 白名单里（这三条专用命令代替它） |
+| `project.browse` | `{ path? }` 浏览客户端磁盘目录，返回 `CenterDirectoryListing`：`{ path, parent?, drives?, entries: [{ name, path }] }`。只列子目录（按名称排序，最多 500 条），不读文件内容；`path` 为空 / 省略时：Windows 列盘符（`drives`）并给当前工作目录作 `path` 回退浏览，其它平台回用户主目录。拒绝相对路径与 > 2048 字符路径；不存在 / 非目录 / 无权限分别回 `E_NOT_FOUND` / `E_NOT_DIRECTORY` / `E_FORBIDDEN_PATH` |
+| `project.mkdir` | `{ parent, name }` 在客户端 `parent` 下新建名为 `name` 的子目录（不允许 `\ / :` 与 `.` / `..` 名，长度 ≤ 120）；父目录必须是已存在的目录，回执返回新目录完整路径 `{ path }`（重名不覆盖，直接复用已有同名目录并返回其路径）。供「新建项目」时顺手建项目文件夹，不会自动执行其中脚本 |
 | `llm.switch` | 切客户端模型 / 思考等级：`providerId`（→ `llm.active`）、`model` / `reasoningEffort`（→ 激活 provider 的对应字段，经 `settings.mutate` 即时生效）。**绝不触碰** `apiKeyEnc` / `baseUrl`；可选项列表由网页端从 `config.get` 的脱敏配置取 |
 | `automation.list` | 枚举客户端的自动化（`AutomationListResult`：`user` 自建 + `builtin` 内置），docs/13 §10 |
 | `automation.catalog` | 组件目录（`AutomationCatalog`：触发器 7 类 + 操作组件 3 类的表单元数据，`available` 现取），供网页端渲染动态表单 |
@@ -941,9 +949,26 @@ aurora-center version
   （`session.list` 拉取），每项提供：切换查看（网页本地）、「在客户端打开」
   （`session.activate`）、可见性开关（`session.visibility`）、权限档下拉
   （`session.setPermission`，含「跟随全局」）、项目下拉（`session.setProject` +
-  `project.list`）、**模型下拉（本轮）**（`session.setModel`，选项 = 该会话生效 provider 的
+  `project.list`）、**模型下拉**（`session.setModel`，选项 = 该会话生效 provider 的
   `modelList`，含「跟随全局」清除项；provider 的切换仍只在「模型」页签的全局默认上做）。
   同一面板的「模型」页签改的是**全局默认**（`llm.switch`），与这里的会话级覆盖是两份数据。
+- **项目工作区与文件夹选择（本轮）**：控制台不再只靠右侧栏的项目下拉。
+  - **左栏按项目组织远程会话**：选中在线且允许远程会话的设备后，左栏展示「项目」分区
+    （`project.list` 带 `root`）与「未绑定项目」分区；每个项目行显示名称与根目录末段，
+    组头 `+` 直接在该项目下新建远程会话（`session.create` 带 `projectId`），组内列出该项目
+    最近的远程会话；未绑定项目的新会话放在「通用对话」入口。
+  - **会话内项目芯片**：输入卡工具行新增「项目」芯片（与权限 / 模型 / 思考同一浮层规则），
+    显示当前会话绑定的项目名或「未绑定项目」；浮层列出全部项目（含根目录路径）与
+    「添加 / 选择项目文件夹…」，切换即 `session.setProject` 并刷新会话摘要。空态的新建入口
+    旁同样提供项目选择器，可在创建前选定项目。
+  - **添加 / 选择项目弹窗**：弹窗打开时调 `project.browse` 浏览**客户端电脑**的目录（浏览器
+    无法直接打开被控机系统目录框）。支持盘符切换、返回上级、路径输入直达、目录过滤搜索、
+    「新建文件夹」（`project.mkdir`）与「选择此文件夹」（已登记目录直接选中；未登记目录经
+    `project.add` 追加进客户端 `projects.list`，可选 `createDirectory` 创建尚不存在的路径）。
+    项目登记只追加 `projects.list`（完整子树 `settings.mutate`），不修改权限档、不碰
+    `config.update` 白名单；桌面客户端已打开的设置 / 会话列表靠 `settings:changed` 与重拉同步。
+    旧客户端没有这三条命令回执时，前端收到超时前若 `project.browse` 不可用，提示「客户端版本
+    过旧，请升级 Aurora 客户端后再远程选择文件夹」，已有 `project.list` 项目仍可正常选择绑定。
 - **全局待批复确认卡栏（v0.2.3）**：ConsoleView 顶部常驻，展示所有未过期的
   `confirm.request`，行内批准 / 拒绝；与会话视图内的卡先到先得。
   （v0.2.4 起只有 `center-` 会话来源的请求 —— 本地会话的 `center_send_file` 已改为

@@ -69,7 +69,12 @@ const STATUS: ClientStatus = {
     permissionMode: 'confirm',
     tools: { enabled: true, files: true, search: true, open: true, terminal: true },
   },
-  center: { allowRemoteSession: true, allowRemoteConfig: true, allowFileTransfer: true },
+  center: {
+    allowRemoteSession: true,
+    allowRemoteConfig: true,
+    allowFileTransfer: true,
+    projectManagement: true,
+  },
   llm: { activeProviderId: 'p1', model: 'model-1', reasoningEffort: 'medium' },
 }
 
@@ -896,6 +901,30 @@ describe('Hub · 远程会话管理与 LLM 切换（docs/12 §6.3）', () => {
       {
         message: { type: 'project.list', requestId: 'r6', clientId: 'c1' },
         expectCmd: { kind: 'project.list', requestId: 'r6' },
+      },
+      {
+        message: {
+          type: 'project.add',
+          requestId: 'r6-p1',
+          clientId: 'c1',
+          root: 'D:\\Repo',
+          name: 'Repo',
+        },
+        expectCmd: { kind: 'project.add', requestId: 'r6-p1', root: 'D:\\Repo', name: 'Repo' },
+      },
+      {
+        message: { type: 'project.browse', requestId: 'r6-p2', clientId: 'c1', path: 'D:\\' },
+        expectCmd: { kind: 'project.browse', requestId: 'r6-p2', path: 'D:\\' },
+      },
+      {
+        message: {
+          type: 'project.mkdir',
+          requestId: 'r6-p3',
+          clientId: 'c1',
+          parent: 'D:\\',
+          name: 'Sub',
+        },
+        expectCmd: { kind: 'project.mkdir', requestId: 'r6-p3', parent: 'D:\\', name: 'Sub' },
       },
       {
         // 会话级模型（本轮，docs/06 §3）：原样透传 providerId + model

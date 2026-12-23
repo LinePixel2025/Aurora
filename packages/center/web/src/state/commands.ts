@@ -11,6 +11,7 @@ import type {
   AutomationHistoryQuery,
   AutomationListResult,
   AutomationRun,
+  CenterDirectoryListing,
   CenterProjectOption,
   CenterSessionHistoryMessage,
   ChatDisplayImageReadResult,
@@ -44,12 +45,19 @@ import {
 
 /** 新建远程会话：session.create → result 回执 data.sessionId → 进入会话视图 */
 export async function startSession(clientId: string): Promise<void> {
+  return startSessionInProject(clientId, '')
+}
+
+async function startSessionInProject(clientId: string, projectId: string): Promise<void> {
   const data = await command<{ sessionId: string }>({
     type: 'session.create',
     requestId: nextRequestId(),
     clientId,
   })
+  if (projectId !== '') await setSessionProject(clientId, data.sessionId, projectId)
   const entry = state.clients.get(clientId)
+  const project = entry?.projects.find((item) => item.id === projectId)
+  const title = project !== undefined ? `${project.name} · 远程会话` : '远程会话'
   const session: SessionState = {
     clientId,
     sessionId: data.sessionId,
@@ -57,22 +65,29 @@ export async function startSession(clientId: string): Promise<void> {
     agentRequestId: null,
     pending: false,
     historyLoaded: true, // 新建的会话没有历史可拉
-    title: '远程会话',
+    title,
   }
   state.sessions.set(sessionKey(clientId, data.sessionId), session)
-  // 移动端抽屉联动：新建会话同样算「打开了会话」（与 openRemoteSession 同口径）
   sessionViewTick.value += 1
-  // 会话列表合并：本页签新建的会话若还没在 session.list 结果里，先插占位条目
   if (entry && !entry.remoteSessions.some((s) => s.sessionId === data.sessionId)) {
     mergeRemoteSessions(entry, [
       {
         sessionId: data.sessionId,
-        title: '远程会话',
+        title,
         updatedAt: new Date().toISOString(),
+        ...(projectId === '' ? {} : { projectId }),
       },
     ])
   }
+  const created = entry?.remoteSessions.find((s) => s.sessionId === data.sessionId)
+  if (created && projectId !== '') created.projectId = projectId
+  if (entry && !entry.sessionIds.includes(data.sessionId)) entry.sessionIds.push(data.sessionId)
   state.activeSessionKey = sessionKey(clientId, data.sessionId)
+}
+
+/** 带项目新建远程会话：先 `session.create` 再 `session.setProject` 等落盘回执，成功后才切入 */
+export async function startProjectSession(clientId: string, projectId: string): Promise<void> {
+  return startSessionInProject(clientId, projectId)
 }
 
 /** 打开某个远程会话（含 session.list 拉回的历史会话）：无本地会话态时先建空壳再切过去 */
@@ -345,7 +360,63 @@ export async function listProjects(clientId: string): Promise<CenterProjectOptio
     requestId: nextRequestId(),
     clientId,
   })
-  return Array.isArray(data) ? data : []
+  const list = Array.isArray(data) ? data : []
+  const entry = state.clients.get(clientId)
+  if (entry) entry.projects = list
+  return list
+}
+
+/** 刷新会话摘要与项目清单（项目选择弹窗、项目列表变更后对齐） */
+export async function refreshProjectWorkspace(clientId: string): Promise<void> {
+  await Promise.allSettled([listProjects(clientId), listSessions(clientId)])
+}
+
+/** 把客户端本机目录登记进 `projects.list`（`project.add` 专用命令），成功后重拉项目清单 */
+export async function addProjectDirectory(
+  clientId: string,
+  input: { root: string; name?: string; createDirectory?: boolean },
+): Promise<CenterProjectOption> {
+  const data = await command<CenterProjectOption>(
+    {
+      type: 'project.add',
+      requestId: nextRequestId(),
+      clientId,
+      root: input.root,
+      ...(input.name === undefined || input.name.trim() === '' ? {} : { name: input.name.trim() }),
+      ...(input.createDirectory === true ? { createDirectory: true } : {}),
+    },
+    15_000,
+  )
+  await listProjects(clientId).catch(() => undefined)
+  return data
+}
+
+/** 浏览客户端本机目录（`project.browse`，只返回子目录与盘符） */
+export async function browseClientFolders(
+  clientId: string,
+  path?: string,
+): Promise<CenterDirectoryListing> {
+  return command<CenterDirectoryListing>({
+    type: 'project.browse',
+    requestId: nextRequestId(),
+    clientId,
+    ...(path === undefined ? {} : { path }),
+  })
+}
+
+/** 在客户端指定父目录下新建子文件夹（`project.mkdir`），返回新目录路径 */
+export async function makeClientFolder(
+  clientId: string,
+  parent: string,
+  name: string,
+): Promise<{ path: string }> {
+  return command<{ path: string }>({
+    type: 'project.mkdir',
+    requestId: nextRequestId(),
+    clientId,
+    parent,
+    name,
+  })
 }
 
 /**

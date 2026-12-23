@@ -21,6 +21,7 @@ import type {
   AutomationListResult,
   AutomationRun,
   CenterSessionSummary,
+  CenterProjectOption,
   ChatDisplayImage,
   ClientInfo,
   ClientStatus,
@@ -164,6 +165,8 @@ export interface ClientEntry {
   sessionIds: string[]
   /** 该客户端的 center- 会话（session.list 结果 ∪ 本页签新建占位，updatedAt 倒序） */
   remoteSessions: CenterSessionSummary[]
+  /** 客户端项目清单缓存（`project.list`；左栏 / 输入卡 / 弹窗共用一份） */
+  projects: CenterProjectOption[]
   /** 每会话的 token 用量聚合（键 = sessionId；事件先到、会话未见也照常累计） */
   usageBySession: Map<string, SessionUsage>
   /** 最近一次 config.get（脱敏）解析出的 LLM 配置切片；未拉取 / 失败为 null */
@@ -313,6 +316,7 @@ export function replaceClients(list: ClientInfo[]): void {
       status: buffered,
       sessionIds: [],
       remoteSessions: [],
+      projects: [],
       usageBySession: new Map(),
       remoteLlm: null,
       files: [],
@@ -335,6 +339,7 @@ export function replaceClients(list: ClientInfo[]): void {
 export function selectClient(clientId: string): void {
   state.selectedClientId = clientId
   const entry = state.clients.get(clientId)
+  if (activeSession.value?.clientId === clientId) return
   const last = entry?.sessionIds.at(-1)
   state.activeSessionKey = last ? sessionKey(clientId, last) : ''
 }

@@ -9,20 +9,52 @@
  * 不出现」这类问题在网页端第一眼就能看出是哪一位没到位；状态快照未到时整行显示
  * 「等待状态…」，而不是把能力位当成 false 静默隐藏。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { motion } from 'motion-v'
+import type { CenterProjectOption } from '@aurora/shared'
+import { FolderOpen, Plus } from '@aurora/shared/browser'
 import type { ClientEntry } from '../../state'
 import { formatTime, modeLabel, platformLabel } from '../../lib/format'
 
-const props = defineProps<{ entries: ClientEntry[]; selectedId: string }>()
+const props = defineProps<{
+  entries: ClientEntry[]
+  selectedId: string
+  activeSessionId?: string
+}>()
 
 const emit = defineEmits<{
   (event: 'select', clientId: string): void
-  (event: 'create', clientId: string): void
+  (event: 'create', clientId: string, projectId: string): void
+  (event: 'openSession', clientId: string, sessionId: string): void
+  (event: 'addProject', clientId: string): void
 }>()
 
 const onlineCount = computed(() => props.entries.filter((entry) => entry.client.online).length)
 const countLabel = computed(() => `${props.entries.length} 台 · ${onlineCount.value} 在线`)
+
+const selectedEntry = computed(
+  () => props.entries.find((entry) => entry.client.clientId === props.selectedId) ?? null,
+)
+const selectedProjects = computed<CenterProjectOption[]>(() => selectedEntry.value?.projects ?? [])
+const sessions = computed(() => selectedEntry.value?.remoteSessions ?? [])
+
+function projectSessions(projectId: string) {
+  return sessions.value.filter((item) => (item.projectId ?? '') === projectId).slice(0, 5)
+}
+
+const unboundSessions = computed(() => projectSessions(''))
+const showWorkspace = computed(() => {
+  const entry = selectedEntry.value
+  return entry !== null && entry.client.online && entry.status?.center.allowRemoteSession === true
+})
+
+const collapsedProjects = ref(new Set<string>())
+function toggleProject(projectId: string): void {
+  const next = new Set(collapsedProjects.value)
+  if (next.has(projectId)) next.delete(projectId)
+  else next.add(projectId)
+  collapsedProjects.value = next
+}
 
 /** 账本编号（01 / 02 …）；前 8 条错峰入场，再多就不叠延迟 */
 function folio(index: number): string {
@@ -114,19 +146,127 @@ function stagger(index: number): number {
         <!-- 新建会话只对选中的设备出现：它是"选中项的操作"，不占未选中行的版面 -->
         <div v-if="entry.client.clientId === selectedId" class="rail-actions">
           <button
-            v-if="entry.status?.center.allowRemoteSession === true"
             type="button"
             class="rail-new"
             data-action="rail.new-session"
-            :title="`在 ${entry.client.name} 上新建远程会话`"
-            @click="emit('create', entry.client.clientId)"
+            :title="`在 ${entry.client.name} 上新建未绑定项目的会话`"
+            @click="emit('create', entry.client.clientId, '')"
           >
+            <Plus :size="12" :stroke-width="1.8" aria-hidden="true" />
             新建会话
           </button>
-          <span v-else class="rail-blocked">该设备未允许远程会话</span>
         </div>
       </motion.li>
     </ul>
+
+    <!-- 选中设备的对话工作区：项目分组 + 各组会话 + 添加项目 -->
+    <section v-if="showWorkspace && selectedEntry" class="workspace" data-field="rail.workspace">
+      <div class="workspace-head">
+        <span class="workspace-title ed-eyebrow">Projects · 对话项目</span>
+        <button
+          type="button"
+          class="workspace-add"
+          data-action="rail.add-project"
+          title="选择客户端文件夹并添加项目"
+          @click="emit('addProject', selectedEntry.client.clientId)"
+        >
+          <FolderOpen :size="13" :stroke-width="1.8" aria-hidden="true" />
+          <span>添加项目</span>
+        </button>
+      </div>
+
+      <div class="workspace-scroll">
+        <div
+          v-for="project in selectedProjects"
+          :key="project.id"
+          class="project-group"
+          data-field="rail.project-group"
+          :data-project-id="project.id"
+        >
+          <div class="project-head">
+            <button
+              type="button"
+              class="project-toggle"
+              :title="project.root || project.name"
+              @click="toggleProject(project.id)"
+            >
+              <FolderOpen :size="13" :stroke-width="1.8" aria-hidden="true" />
+              <span class="project-label">{{ project.name }}</span>
+              <span class="project-count">{{ projectSessions(project.id).length }}</span>
+            </button>
+            <button
+              type="button"
+              class="project-plus"
+              :data-project-plus="project.id"
+              data-action="rail.project-new"
+              title="在此项目下新建会话"
+              @click="emit('create', selectedEntry.client.clientId, project.id)"
+            >
+              <Plus :size="13" :stroke-width="1.9" aria-hidden="true" />
+            </button>
+          </div>
+          <ul v-if="!collapsedProjects.has(project.id)" class="project-sessions">
+            <li v-for="item in projectSessions(project.id)" :key="item.sessionId">
+              <button
+                type="button"
+                class="session-link"
+                :class="{ active: item.sessionId === activeSessionId }"
+                data-field="rail.session-item"
+                :data-session-id="item.sessionId"
+                @click="emit('openSession', selectedEntry.client.clientId, item.sessionId)"
+              >
+                {{ item.title || '远程会话' }}
+              </button>
+            </li>
+            <li v-if="projectSessions(project.id).length === 0" class="group-empty">
+              <button
+                type="button"
+                class="group-start"
+                @click="emit('create', selectedEntry.client.clientId, project.id)"
+              >
+                在此项目开始第一段对话
+              </button>
+            </li>
+          </ul>
+        </div>
+
+        <div v-if="selectedProjects.length === 0" class="workspace-empty">
+          还没有项目。添加客户端上的一个文件夹，就能围绕它组织对话。
+        </div>
+
+        <div class="project-group unbound-group" data-field="rail.unbound-group">
+          <div class="project-head">
+            <span class="project-toggle">
+              <span class="project-label">未绑定项目</span>
+              <span class="project-count">{{ unboundSessions.length }}</span>
+            </span>
+            <button
+              type="button"
+              class="project-plus"
+              data-action="rail.unbound-new"
+              title="新建未绑定项目的会话"
+              @click="emit('create', selectedEntry.client.clientId, '')"
+            >
+              <Plus :size="13" :stroke-width="1.9" aria-hidden="true" />
+            </button>
+          </div>
+          <ul v-if="unboundSessions.length > 0" class="project-sessions">
+            <li v-for="item in unboundSessions" :key="item.sessionId">
+              <button
+                type="button"
+                class="session-link"
+                :class="{ active: item.sessionId === activeSessionId }"
+                data-field="rail.session-item"
+                :data-session-id="item.sessionId"
+                @click="emit('openSession', selectedEntry.client.clientId, item.sessionId)"
+              >
+                {{ item.title || '远程会话' }}
+              </button>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
   </aside>
 </template>
 
@@ -207,7 +347,8 @@ function stagger(index: number): number {
   margin: 0;
   padding: 0;
   list-style: none;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  max-height: 46%;
   overflow-y: auto;
   min-height: 0;
 }
@@ -340,6 +481,9 @@ function stagger(index: number): number {
 }
 
 .rail-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-height: 32px;
   padding: 0 10px;
   border: 1px solid var(--center-signal);
@@ -366,10 +510,179 @@ function stagger(index: number): number {
   font-size: var(--text-xs);
 }
 
+.workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--ed-rule-strong);
+}
+
+.workspace-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+.workspace-title {
+  font-size: 9px;
+  letter-spacing: 0.16em;
+}
+
+.workspace-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: 2px;
+  background: var(--ed-paper-raised);
+  color: var(--accent-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.workspace-add:hover {
+  border-color: var(--center-signal);
+}
+
+.workspace-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.project-group {
+  border-radius: 2px;
+}
+
+.project-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.project-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.project-count {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.project-plus {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.project-plus:hover {
+  background: var(--fill-2);
+  color: var(--center-signal);
+}
+
+.project-sessions {
+  margin: 0 0 4px 20px;
+  padding: 0 0 0 8px;
+  border-left: 1px solid var(--ed-rule);
+  list-style: none;
+}
+
+.session-link {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 8px;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.session-link:hover {
+  background: var(--fill-2);
+  color: var(--text-primary);
+}
+
+.session-link.active {
+  background: var(--center-active);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.group-empty {
+  padding: 0 8px 4px;
+}
+
+.group-start {
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.group-start:hover {
+  color: var(--accent-text);
+}
+
+.workspace-empty {
+  padding: var(--space-2);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
 /* 窄屏（抽屉态）：设备列表保持竖排，卡片占满抽屉宽度，纵向滚动挑选 */
 @media (max-width: 720px) {
   .rail {
-    flex: 0 0 auto;
+    flex: 1 1 auto;
+    height: 100%;
     min-width: 0;
   }
 
