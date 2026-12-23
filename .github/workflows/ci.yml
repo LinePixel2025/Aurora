@@ -11,6 +11,12 @@ name: CI
 #   Actions 页面 → Run workflow，或 `gh workflow run ci.yml`
 on:
   workflow_dispatch:
+    inputs:
+      run_agent_eval:
+        description: '额外运行 Agent 内核 cassette 评测回归（默认不跑）'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -58,3 +64,24 @@ jobs:
 
       - name: Build (packages + Electron bundles)
         run: pnpm build
+
+  agent-eval:
+    name: agent-core eval (cassette)
+    # 默认 CI 路径与耗时不变：只有手动触发并显式勾选 run_agent_eval 才跑。
+    # 纯 Node 脚本回放固定语料，不安装依赖、不调用模型、不需要 API Key。
+    if: ${{ inputs.run_agent_eval == true }}
+    runs-on: windows-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Eval self-test
+        run: node scripts/eval-agent-core.mjs --self-test
+
+      - name: Replay cassette baseline
+        run: node scripts/eval-agent-core.mjs --compare plans/agent-core-hardening/artifacts/04-eval-baseline.json
