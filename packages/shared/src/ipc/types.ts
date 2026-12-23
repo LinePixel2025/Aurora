@@ -2053,6 +2053,8 @@ export interface TokenUsage {
    * 因此解析侧遇到非法值宁可整条省略，也**不要**填 0。
    */
   cachedTokens?: number
+  /** 流中断时由已收字符估算；只展示统计，不作为真实计费或硬闸门依据。 */
+  estimated?: boolean
 }
 
 /**
@@ -2310,7 +2312,7 @@ export type AgentJobStatus = 'queued' | 'running' | 'paused' | 'done' | 'error' 
  * v34 起少了 `'budget'`：token 预算这个上限被取消（只统计不限制，docs/06 §4.1 / §5），
  * 而轮次上限退回内核常量 `RUNAWAY_MAX_ROUNDS`（防失控，不再是用户可配的 32/128）。
  */
-export type JobPendingReason = 'max-rounds' | 'aborted'
+export type JobPendingReason = 'max-rounds' | 'budget' | 'aborted'
 /** job 已完成的一步（工具调用）—— 界面画时间线用 */
 export interface JobStep {
   round: number
@@ -2460,6 +2462,8 @@ export type AgentEvent =
       pendingReason?: JobPendingReason
       round?: number
       usedTokens?: number
+      /** 正文因输出长度上限截断（工具调用截断会直接以错误收尾）。 */
+      truncated?: boolean
     }
   | {
       /**

@@ -3,6 +3,7 @@ import type { TokenUsage } from '@aurora/shared'
 import type {
   ChatEvent,
   ChatRequestMessage,
+  FinishReason,
   LlmToolDefinition,
   ReasoningEffortLevel,
 } from '../llm/types.js'
@@ -15,6 +16,7 @@ export interface RecordedCall {
   temperature?: number
   /** 思考等级；`undefined` 表示本次请求没有下发思考等级字段 */
   reasoningEffort?: ReasoningEffortLevel
+  maxTokens?: number
 }
 
 export interface ScriptRound {
@@ -25,7 +27,8 @@ export interface ScriptRound {
   toolCalls?: Array<{ id: string; name: string; arguments?: string }>
   /** 本轮的 token 用量（`done` 事件带回，用于 usage 事件断言） */
   usage?: TokenUsage
-  error?: { code: string; message: string }
+  finishReason?: FinishReason
+  error?: { code: string; message: string; streamInterrupted?: boolean }
 }
 
 /** 把脚本轮次展开为事件流（每轮以 done 收尾）。 */
@@ -48,6 +51,7 @@ export function createFakeProvider(
         ...(req.tools === undefined ? {} : { tools: req.tools }),
         ...(req.temperature === undefined ? {} : { temperature: req.temperature }),
         ...(req.reasoningEffort === undefined ? {} : { reasoningEffort: req.reasoningEffort }),
+        ...(req.maxTokens === undefined ? {} : { maxTokens: req.maxTokens }),
       })
       return iterate(round, signal)
     },
@@ -74,12 +78,18 @@ async function* iterate(round: ScriptRound, signal?: AbortSignal): AsyncIterable
     }
   }
   if (round.error !== undefined) {
-    yield { type: 'error', code: round.error.code as never, message: round.error.message }
+    yield {
+      type: 'error',
+      code: round.error.code as never,
+      message: round.error.message,
+      ...(round.error.streamInterrupted === true ? { streamInterrupted: true } : {}),
+    }
     return
   }
   yield {
     type: 'done',
-    finishReason: (round.toolCalls?.length ?? 0) > 0 ? 'tool_calls' : 'stop',
+    finishReason:
+      round.finishReason ?? ((round.toolCalls?.length ?? 0) > 0 ? 'tool_calls' : 'stop'),
     ...(round.usage === undefined ? {} : { usage: round.usage }),
   }
 }

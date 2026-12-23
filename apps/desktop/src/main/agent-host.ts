@@ -335,6 +335,8 @@ export function createProviderFactory(
       // 能力开关（docs/06 §3.1）：内核据它决定要不要把历史里的图片读出来重放。
       // 默认档是**关**（模型级表未命中时 `resolveModelParams` 回落 `false`），与 Schema 一致。
       vision: params.vision === true,
+      contextWindow: params.contextWindow,
+      maxOutputTokens: params.maxOutputTokens,
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     }
   }

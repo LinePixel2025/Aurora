@@ -1592,3 +1592,41 @@ describe('SessionStore · 会话级计划模式（/plan，docs/06 §29）', () =
     expect(await second.planOf('quick')).toEqual({ active: true, record: record('call-9') })
   })
 })
+
+describe('SessionStore · 自动摘要持久化', () => {
+  it('自动摘要与手动 compact 分离，重启后恢复；失败状态也可恢复', async () => {
+    const fs = new TestFileSystem()
+    const first = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0 })
+    await first.append('quick', { role: 'user', content: '很早的消息' })
+    await first.setAutoSummary('quick', {
+      summary: '自动摘要',
+      at: '2026-01-01T00:00:00.000Z',
+      truncatedWithoutSummary: false,
+    })
+    await first.setCompact('quick', {
+      summary: '手动摘要',
+      at: '2026-01-02T00:00:00.000Z',
+      upToMessageId: 'm1',
+    })
+    await first.flush()
+
+    const second = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0 })
+    expect(await second.autoSummaryOf('quick')).toEqual({
+      summary: '自动摘要',
+      at: '2026-01-01T00:00:00.000Z',
+      truncatedWithoutSummary: false,
+    })
+    expect((await second.compactOf('quick'))?.summary).toBe('手动摘要')
+
+    await second.setAutoSummary('quick', {
+      at: '2026-01-03T00:00:00.000Z',
+      truncatedWithoutSummary: true,
+    })
+    await second.flush()
+    const third = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0 })
+    expect(await third.autoSummaryOf('quick')).toEqual({
+      at: '2026-01-03T00:00:00.000Z',
+      truncatedWithoutSummary: true,
+    })
+  })
+})

@@ -61,6 +61,7 @@ export class OpenAiResponsesProvider implements LlmProvider {
     // 语义与释放时机见 `HttpTransport.createScope` 的注释。
     const scope = this.http.createScope(signal)
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    let receivedBytes = 0
     try {
       const body = toResponsesBody(req, this.defaultModel)
       const response = await this.http.fetchWithPolicy(
@@ -90,6 +91,7 @@ export class OpenAiResponsesProvider implements LlmProvider {
       while (!finished) {
         const { done, value } = await Promise.race([reader.read(), aborted])
         if (done) break
+        receivedBytes += value.byteLength
         scope.rearm()
         buffer += decoder.decode(value, { stream: true })
         const parsedChunk = parseSseChunk(buffer)
@@ -144,7 +146,12 @@ export class OpenAiResponsesProvider implements LlmProvider {
       yield { type: 'done', finishReason, ...(usage === undefined ? {} : { usage }) }
     } catch (error) {
       const llmError = toLlmError(error)
-      yield { type: 'error', code: llmError.code, message: llmError.message }
+      yield {
+        type: 'error',
+        code: llmError.code,
+        message: llmError.message,
+        ...(receivedBytes > 0 ? { streamInterrupted: true } : {}),
+      }
     } finally {
       await reader?.cancel().catch(() => undefined)
       scope.release()

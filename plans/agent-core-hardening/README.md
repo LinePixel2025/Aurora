@@ -182,3 +182,6 @@ OS 级沙箱（AppContainer / 受限令牌 / 作业对象）· Anthropic 原生�
   `artifacts/00-stage-summary.md`。
 - 2026-12-23：T0.3 经 PR #34 squash 合并进 `main`（`4372bc8`），风险分支与 worktree 已删除；
   阶段 0 全部集成并推送。按用户要求停在阶段 0，不开始 T1.1。
+- 2026-12-23：阶段 1（T1.1–T1.9）完成实现与验收：相关单测 360/360、全仓 typecheck、
+  全量冒烟 317/317、定向界面截图 2/2；记录见 `artifacts/01-context-and-recovery.md`。
+  涉及共享 IPC 契约的改动提交在 `risk/agent-context-recovery`，等待自审合并。

@@ -29,6 +29,7 @@ import {
   SESSION_FILE_VERSION,
   type NewMessage,
   type SessionCompact,
+  type SessionAutoSummary,
   type SessionMeta,
   type SessionModelOverride,
   type SessionSpace,
@@ -781,6 +782,27 @@ export class SessionStore {
     const id = normalizeSessionId(sessionId)
     await this.ensureLoaded(id)
     return this.metaCache.get(id)?.compact
+  }
+
+  /** 持久化自动滚动摘要；摘要失败时只记状态，不伪造摘要文本。 */
+  async setAutoSummary(sessionId: string, value: SessionAutoSummary | null): Promise<void> {
+    const id = normalizeSessionId(sessionId)
+    await this.ensureLoaded(id)
+    const current = this.metaCache.get(id) ?? {}
+    const next: SessionMeta = { ...current }
+    if (value === null) delete next.autoSummary
+    else next.autoSummary = value
+    this.metaCache.set(id, next)
+    this.dirty.add(id)
+    this.scheduleWrite(id, 0)
+    await (this.writing.get(id) ?? Promise.resolve())
+  }
+
+  /** 读自动滚动摘要；旧会话没有该字段。 */
+  async autoSummaryOf(sessionId: string): Promise<SessionAutoSummary | undefined> {
+    const id = normalizeSessionId(sessionId)
+    await this.ensureLoaded(id)
+    return this.metaCache.get(id)?.autoSummary
   }
 
   /**
@@ -1651,6 +1673,8 @@ function normalizeMeta(value: unknown): SessionMeta {
   // 手动压缩留痕（/compact，本轮）：三个字段齐全且 summary 非空才算有效
   const compact = normalizeCompact(candidate['compact'])
   if (compact !== undefined) meta.compact = compact
+  const autoSummary = normalizeAutoSummary(candidate['autoSummary'])
+  if (autoSummary !== undefined) meta.autoSummary = autoSummary
   // 计划模式（/plan，docs/06 §29）：active 或有效记录至少一个成立才保留
   const plan = normalizePlan(candidate['plan'])
   if (plan !== undefined) meta.plan = plan
@@ -1705,6 +1729,26 @@ function normalizeCompact(value: unknown): SessionCompact | undefined {
     return undefined
   }
   return { summary, at, upToMessageId }
+}
+
+function normalizeAutoSummary(value: unknown): SessionAutoSummary | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const candidate = value as Record<string, unknown>
+  const at = candidate['at']
+  const truncatedWithoutSummary = candidate['truncatedWithoutSummary']
+  const summary = candidate['summary']
+  if (
+    typeof at !== 'string' ||
+    typeof truncatedWithoutSummary !== 'boolean' ||
+    (summary !== undefined && (typeof summary !== 'string' || summary.trim() === ''))
+  ) {
+    return undefined
+  }
+  return {
+    at,
+    truncatedWithoutSummary,
+    ...(typeof summary === 'string' ? { summary } : {}),
+  }
 }
 
 /** 计划记录归化：id / markdown / status / 两个时间戳齐全才算有效 */
@@ -1905,6 +1949,7 @@ function isEmptyMeta(meta: SessionMeta): boolean {
         meta.usage.cachedTokens === 0 &&
         meta.usage.rounds === 0)) &&
     meta.compact === undefined &&
+    meta.autoSummary === undefined &&
     // 计划模式（/plan）：未进入 / 已清空时不落键
     meta.plan === undefined &&
     // space 只有 'work' 才有信息量（'agent' = 缺省空间），setSpace / createSession 写入侧已归一

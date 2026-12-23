@@ -25,11 +25,17 @@ import { createToolNameCodec } from '../llm/toolNames.js'
 import { buildSystemPrompt, buildToolGuidance, describeTools } from '../context/systemPrompt.js'
 import {
   DEFAULT_MAX_PARALLEL_CALLS,
+  DEFAULT_REQUEST_TOKEN_HARD_LIMIT,
   RUNAWAY_MAX_ROUNDS,
   runAgentLoop,
   type ConfirmDecision,
   type LoopProvider,
 } from '../loop/agentLoop.js'
+import {
+  calculateHistoryTokenBudget,
+  conservativeTokenCount,
+  type CountTokens,
+} from '../loop/contextBudget.js'
 import type { LlmImageInput, LlmImageResolver, ReasoningEffortLevel } from '../llm/types.js'
 import type { SkillsBridge } from '../skills/bridge.js'
 import {
@@ -56,6 +62,10 @@ export interface ProviderConfig {
    * 因此「没说不支持」不能当成支持；关闭时图片按未读取降级为一行文字。
    */
   vision?: boolean
+  /** 当前生效模型的上下文窗口；0 表示未知。 */
+  contextWindow?: number
+  /** 当前生效模型的请求级输出上限；0 / 缺省表示不下发。 */
+  maxOutputTokens?: number
 }
 
 /** 一次图片读盘的结果（`image` 缺省 = 这张图读不出来，按未读取处理）。 */
@@ -113,6 +123,11 @@ export interface RunProfile {
    * 白名单先生效，再应用隐藏项。空数组 = 无工具（文件自感知分析使用）。
    */
   allowedTools?: readonly string[]
+  /**
+   * 可选的本任务 token 硬闸门。它不是用户配置，只有代码侧运行档可给；
+   * 缺省 / <= 0 = 关闭，正常交互行为逐字不变。
+   */
+  maxRequestTokens?: number
 }
 
 export interface AgentHostDeps {
@@ -139,6 +154,8 @@ export interface AgentHostDeps {
   perceptionSummary?(): Promise<string>
   /** 单次请求的会话历史字符预算 */
   maxChars?: number
+  /** 预算 token 计数端口；缺省为保守字符估算，T2.3 可注入真实 tokenizer。 */
+  countTokens?: CountTokens
   /**
    * 长上下文摘要（docs/06 §4）：截断丢弃的旧消息交给它压成一段摘要，
    * 跨轮次累计后注入系统提示词。未注入 / 失败时行为与纯截断一致。
@@ -276,7 +293,7 @@ type AgentEventInput = AgentEvent extends infer T
  * `{ status: 'error' }`（没有 error）这种自相矛盾的终态，落盘后界面就只剩一个红点。
  */
 type JobTerminal =
-  | { status: 'paused'; pendingReason: 'max-rounds' }
+  | { status: 'paused'; pendingReason: 'max-rounds' | 'budget' }
   | { status: 'aborted' }
   | { status: 'done' }
   | { status: 'error'; error: string }
@@ -797,6 +814,36 @@ export class KernelAgentHost implements AgentHostContract {
       // undefined，buildSystemPrompt 的 historySummary 小节随之自动省略。
       const quickWindowMs = this.deps.quickContextWindowMs ?? 0
       const quickWindowActive = sessionId === 'quick' && quickWindowMs > 0
+      // 这些提示片段与压缩相互独立，先读取；预算要靠完整系统提示才能只扣一次。
+      const settingsHint = this.readSettingsHint()
+      const todoSummary = await this.readTodoSummary(sessionId)
+      const projectInstructions = await this.readProjectInstructions(sessionId)
+      const workspaceHint = await this.readWorkspaceHint(sessionId)
+      const perceptionSummary =
+        this.deps.perceptionSummary === undefined ? undefined : await this.deps.perceptionSummary()
+      const requestToolList = tools.toLlmTools()
+      const requestWireTools = createToolNameCodec(requestToolList).toWireTools(requestToolList)
+      const makeSystemPrompt = (historySummary: string | undefined): string =>
+        buildSystemPrompt({
+          ...(profile?.persona === undefined ? {} : { persona: profile.persona }),
+          ...(profile?.runContext === undefined ? {} : { runContext: profile.runContext }),
+          ...(this.deps.modePrompt === undefined ? {} : { modePrompt: this.deps.modePrompt() }),
+          ...(perceptionSummary === undefined ? {} : { perceptionSummary }),
+          ...(historySummary === undefined ? {} : { historySummary }),
+          ...(todoSummary === undefined ? {} : { todoSummary }),
+          ...(workspaceHint === undefined ? {} : { workspaceHint }),
+          ...(projectInstructions === undefined ? {} : { projectInstructions }),
+          skillCatalog: this.deps.skills.catalogPrompt,
+          ...(() => {
+            const catalog = describeTools(requestWireTools)
+            return catalog === undefined ? {} : { toolCatalog: catalog }
+          })(),
+          ...(() => {
+            const guidance = buildToolGuidance(tools.list().map((tool) => tool.name))
+            return guidance === undefined ? {} : { toolGuidance: guidance }
+          })(),
+          ...(settingsHint === undefined ? {} : { settingsHint }),
+        })
       const storedMessages = await this.deps.sessions.get(sessionId)
       // 手动压缩游标（/compact，docs/06 §4）：`upToMessageId` **之前**的消息不进组装，
       // 由 `meta.compact.summary` 顶替（元文本进 systemPrompt，下一条 compressHistory
@@ -811,30 +858,66 @@ export class KernelAgentHost implements AgentHostContract {
           : storedMessages,
         compacted?.upToMessageId,
       )
-      const inMemorySummary = this.summaries.get(sessionId)
+      const persistedAuto = quickWindowActive
+        ? undefined
+        : await this.deps.sessions.autoSummaryOf(sessionId)
+      const persistedCompact = compacted?.summary === '' ? undefined : compacted?.summary
+      // 两份摘要各有独立语义：手动压缩可能晚于最后一次自动压缩，重启后取时间较新的一份，
+      // 不能让更早的自动摘要反压用户刚做过的手动压缩。
+      const persistedSummary =
+        persistedAuto?.summary !== undefined && persistedCompact !== undefined
+          ? Date.parse(persistedCompact) >= Date.parse(persistedAuto.at)
+            ? persistedCompact
+            : persistedAuto.summary
+          : (persistedAuto?.summary ?? persistedCompact)
+      const inMemorySummary = this.summaries.get(sessionId) ?? persistedSummary
+      const previousSummary = quickWindowActive ? undefined : inMemorySummary
+      const countTokens = this.deps.countTokens ?? conservativeTokenCount
+      const historyTokenBudget = calculateHistoryTokenBudget({
+        contextWindow: input.config.contextWindow ?? 0,
+        systemPrompt: makeSystemPrompt(previousSummary),
+        tools: requestWireTools,
+        ...(input.config.maxOutputTokens === undefined || input.config.maxOutputTokens <= 0
+          ? {}
+          : { maxOutputTokens: input.config.maxOutputTokens }),
+        countTokens,
+      })
       const compression = await compressHistory(scopedMessages, {
-        maxChars: this.deps.maxChars ?? DEFAULT_MAX_CHARS,
+        ...(historyTokenBudget === undefined
+          ? { maxChars: this.deps.maxChars ?? DEFAULT_MAX_CHARS }
+          : { maxChars: 0, maxTokens: historyTokenBudget, countTokens }),
         ...(quickWindowActive || this.deps.summarize === undefined
           ? {}
           : { summarize: this.deps.summarize }),
-        ...(quickWindowActive
-          ? {}
-          : {
-              previousSummary:
-                inMemorySummary ??
-                (compacted === undefined || compacted.summary === ''
-                  ? undefined
-                  : compacted.summary),
-            }),
+        ...(previousSummary === undefined ? {} : { previousSummary }),
       })
       if (!quickWindowActive && compression.summary !== undefined) {
         this.summaries.set(sessionId, compression.summary)
+        if (compression.compressed && compression.summary !== persistedAuto?.summary) {
+          await this.deps.sessions.setAutoSummary(sessionId, {
+            summary: compression.summary,
+            at: clock().toISOString(),
+            truncatedWithoutSummary: false,
+          })
+        }
       }
       if (compression.compressed) {
         this.logger.info('已完成历史摘要压缩', {
           sessionId,
           dropped: compression.dropped,
           summaryChars: compression.summary?.length ?? 0,
+        })
+      }
+      if (!quickWindowActive && compression.summaryIssue !== undefined) {
+        this.logger.warn('历史已截断但自动摘要不可用', {
+          sessionId,
+          reason: compression.summaryIssue,
+          dropped: compression.dropped,
+        })
+        await this.deps.sessions.setAutoSummary(sessionId, {
+          ...(compression.summary === undefined ? {} : { summary: compression.summary }),
+          at: clock().toISOString(),
+          truncatedWithoutSummary: true,
         })
       }
       const history = compression.messages
@@ -879,41 +962,7 @@ export class KernelAgentHost implements AgentHostContract {
       }
       const userImages = resolveImages(input.images ?? [])
 
-      // 三个可选提示片段：读取失败一律降级为省略该小节，不让提示词问题拖垮请求
-      const settingsHint = this.readSettingsHint()
-      const todoSummary = await this.readTodoSummary(sessionId)
-      const projectInstructions = await this.readProjectInstructions(sessionId)
-      const workspaceHint = await this.readWorkspaceHint(sessionId)
-
-      const systemPrompt = buildSystemPrompt({
-        ...(profile?.persona === undefined ? {} : { persona: profile.persona }),
-        ...(profile?.runContext === undefined ? {} : { runContext: profile.runContext }),
-        ...(this.deps.modePrompt === undefined ? {} : { modePrompt: this.deps.modePrompt() }),
-        ...(this.deps.perceptionSummary === undefined
-          ? {}
-          : { perceptionSummary: await this.deps.perceptionSummary() }),
-        ...(compression.summary === undefined ? {} : { historySummary: compression.summary }),
-        ...(todoSummary === undefined ? {} : { todoSummary }),
-        ...(workspaceHint === undefined ? {} : { workspaceHint }),
-        ...(projectInstructions === undefined ? {} : { projectInstructions }),
-        skillCatalog: this.deps.skills.catalogPrompt,
-        ...(() => {
-          // 用**同一个**有序列表（toLlmTools 已按名字排序）生成提示词里的工具清单：
-          // 与请求体的 tools 数组同序，否则缓存与展示会拧（docs/06 §21.2）。
-          // 注意这里用的是**本次请求的工具面**（可能是过滤视图）：命令行与清单必须一致，
-          // 否则模型会看到"清单里有、请求体里没有"的工具并反复尝试（docs/06 §5.2）。
-          // 名字必须与请求体同用**线路名**（docs/06 §21.5）：提示词里写点号、tools 数组里是下划线，
-          // 模型会照着提示词调用一个服务端不认识的名字。
-          const list = tools.toLlmTools()
-          const catalog = describeTools(createToolNameCodec(list).toWireTools(list))
-          return catalog === undefined ? {} : { toolCatalog: catalog }
-        })(),
-        ...(() => {
-          const guidance = buildToolGuidance(tools.list().map((tool) => tool.name))
-          return guidance === undefined ? {} : { toolGuidance: guidance }
-        })(),
-        ...(settingsHint === undefined ? {} : { settingsHint }),
-      })
+      const systemPrompt = makeSystemPrompt(compression.summary)
 
       /** 已计入 job 的累计用量（见 `onRoundComplete` 里的差值累加） */
       let countedTokens = 0
@@ -933,6 +982,14 @@ export class KernelAgentHost implements AgentHostContract {
         ...(input.config.reasoningEffort === undefined
           ? {}
           : { reasoningEffort: input.config.reasoningEffort }),
+        ...(input.config.contextWindow === undefined
+          ? {}
+          : { contextWindow: input.config.contextWindow }),
+        ...(input.config.maxOutputTokens === undefined
+          ? {}
+          : { maxTokens: input.config.maxOutputTokens }),
+        maxRequestTokens: profile?.maxRequestTokens ?? DEFAULT_REQUEST_TOKEN_HARD_LIMIT,
+        countTokens,
         systemPrompt,
         userInput,
         ...(extraContext === undefined ? {} : { extraContext }),
@@ -1139,6 +1196,7 @@ export class KernelAgentHost implements AgentHostContract {
               ...(event.pendingReason === undefined ? {} : { pendingReason: event.pendingReason }),
               round: event.round,
               ...(event.usedTokens === undefined ? {} : { usedTokens: event.usedTokens }),
+              ...(event.truncated === true ? { truncated: true } : {}),
             })
             break
           }
@@ -1166,7 +1224,7 @@ export class KernelAgentHost implements AgentHostContract {
 
       // 终态：`max-rounds`（防失控墙，正常碰不到）→ `paused`（可续跑），
       // `aborted` → `aborted`，**没有 pendingReason** = 正常收敛 → `done`
-      if (pendingReason === 'max-rounds') {
+      if (pendingReason === 'max-rounds' || pendingReason === 'budget') {
         await finishJob({ status: 'paused', pendingReason })
       } else if (pendingReason === 'aborted') {
         await finishJob({ status: 'aborted' })

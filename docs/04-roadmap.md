@@ -528,7 +528,8 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
   - **明确未做**：**仍无 OS 级沙箱** —— 三档权限与项目根 realpath 前缀校验**不是**沙箱
     （没有作业对象 / 容器 / 受限令牌，`run_command` 仍是当前用户权限）；
     子代理能力加强**已于 v46 落地**（自定义子代理 / 预设 Searcher·Coder / 独立模型 /
-    侧栏实时对话，见 [06 §19.6](./06-agent-core.md)）；上下文压缩修正**仍未开始**（属第二批）；
+    侧栏实时对话，见 [06 §19.6](./06-agent-core.md)）；上下文压缩修正**当时仍未开始**
+    （已于 2026-12-23 完成，见文末阶段 1 记录）；
     Code Mode 已删除（v45）。
     （**多模态输入与 Responses API 已于 2026-10-01 落地**，见下方「2026-10-01 多模态与 Responses API 轮」。）
     另需说明：上面「第二次启动」的续跑验证走的是**自测专用开关**
@@ -655,3 +656,16 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
   详见 `plans/artifacts/04-decision.md` 与 `04-metrics.json`。
 - 阶段 5（2026-12-17，首轮优化完成）：按用户新口径继续优化 Cua：快照元素表 + 后台 click token invoke 使 WinForms click p95 244.7→5.1 ms，WinForms scroll 后台 20/20（回退率 40%→20%）；Chromium 的 UIA scroll 隔次 no-op 不可靠，保留坐标前台路径；Electron 后台尝试 40/40=100%，3 轮整体 p95 中位约 1.29× PowerShell（单轮因 PS click 双峰波动 1.24–1.77×）。
 - 阶段 5 第二轮与决策（2026-12-18）：复核 Chromium x,y 元素像素形式 type/hotkey/press + 后台仍被拒（0.76.2 无合规后台路径，仅记录）；Electron 坐标 click 与 token click 同速（约 54 ms）；修复内部 `element_token` 失效（`view_stale`）时回退原坐标路径重试、清该窗口过期元素表（不再向模型抛 `E_CU_VIEW_STALE`）；回归 typecheck / 相关 vitest 144 / format / 定向冒烟 3.9 252/252 全绿。**用户确认**：整体聚合 p95 改用多轮取中位（三轮中位 1.29× ≤ 1.5× 达标）、Chromium 后台 typeText / hotkey / scroll 接受「不支持后台、仅记录」、阶段 5 改动提交到 `risk/cu-cua-sdk`（仅本议题文件，未 push）。详见 `plans/artifacts/05-optimization-notes.md` §6。
+
+## 2026-12-23 Agent 内核上下文与失败恢复（阶段 1）
+
+- 完成 `plans/agent-core-hardening` 的 T1.1–T1.9：模型窗口感知预算、工具循环内粘性裁剪、
+  上下文溢出单次恢复、`finishReason` 收尾、流中断重试与部分消息落盘、请求级输出上限、
+  自动滚动摘要持久化，以及默认关闭的运行档 token 硬闸门。行为口径见
+  [06 §4.0.1](./06-agent-core.md)。
+- 预算暂用保守字符 token 估算端口，只服务上下文安全、不作为计费口径；真实 tokenizer
+  替换留给阶段 2 的 T2.3。自动摘要写入独立 `meta.autoSummary`，与 `/compact` 的
+  `meta.compact` 分离，重启后取时间较新的一份继续使用。
+- 验收：相关单测 **360/360**、全仓 typecheck、工作区构建、格式检查、全量冒烟
+  **317/317**、任务面板 / 上下文详解定向截图 **2/2**。实施记录见
+  `plans/agent-core-hardening/artifacts/01-context-and-recovery.md`。

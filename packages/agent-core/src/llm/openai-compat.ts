@@ -69,6 +69,7 @@ export class OpenAiCompatProvider implements LlmProvider {
      */
     const scope = this.http.createScope(signal)
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    let receivedBytes = 0
     try {
       const response = await this.openStream(this.buildBody(req, true), signal, scope)
       reader = response.body?.getReader()
@@ -105,6 +106,7 @@ export class OpenAiCompatProvider implements LlmProvider {
       while (!finished) {
         const { done, value } = await Promise.race([reader.read(), aborted])
         if (done) break
+        receivedBytes += value.byteLength
         // 超时在整个流期间保持武装，但每收到一片就重新计时：服务端停滞 60s 即超时，
         // 而正常传输的长回复不会被"总时长"掐断（那会把正常完成也取消）。
         scope.rearm()
@@ -151,7 +153,12 @@ export class OpenAiCompatProvider implements LlmProvider {
       yield { type: 'done', finishReason, ...(usage === undefined ? {} : { usage }) }
     } catch (error) {
       const llmError = toLlmError(error)
-      yield { type: 'error', code: llmError.code, message: llmError.message }
+      yield {
+        type: 'error',
+        code: llmError.code,
+        message: llmError.message,
+        ...(receivedBytes > 0 ? { streamInterrupted: true } : {}),
+      }
     } finally {
       // 正常读完（含 `[DONE]` 提前收尾）/ 异常 / 生成器被提前 return 三条路径都要
       // 取消底层读取并释放作用域：不取消的话连接与 response.body 会一直挂到服务端自己关闭

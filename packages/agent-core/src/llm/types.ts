@@ -112,7 +112,13 @@ export type ChatEvent =
   | { type: 'reasoning'; delta: string }
   | { type: 'tool_call'; call: ToolCallRequest }
   | { type: 'done'; finishReason: FinishReason; usage?: TokenUsage }
-  | { type: 'error'; code: LlmErrorCode; message: string }
+  | {
+      type: 'error'
+      code: LlmErrorCode
+      message: string
+      /** 错误发生在响应体已开始传输之后；循环只能在不重放副作用的前提下恢复。 */
+      streamInterrupted?: boolean
+    }
 
 export interface ModelInfo {
   id: string
@@ -141,12 +147,14 @@ export type LlmErrorCode =
 export class LlmError extends Error {
   readonly code: LlmErrorCode
   readonly httpStatus: number | undefined
+  readonly retryAfterMs: number | undefined
 
-  constructor(code: LlmErrorCode, message: string, httpStatus?: number) {
+  constructor(code: LlmErrorCode, message: string, httpStatus?: number, retryAfterMs?: number) {
     super(message)
     this.name = 'LlmError'
     this.code = code
     this.httpStatus = httpStatus
+    this.retryAfterMs = retryAfterMs
   }
 }
 

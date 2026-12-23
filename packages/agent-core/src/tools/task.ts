@@ -494,6 +494,8 @@ async function runSubagent(
       model: config.model,
       ...(config.temperature === undefined ? {} : { temperature: config.temperature }),
       ...(config.reasoningEffort === undefined ? {} : { reasoningEffort: config.reasoningEffort }),
+      ...(config.contextWindow === undefined ? {} : { contextWindow: config.contextWindow }),
+      ...(config.maxOutputTokens === undefined ? {} : { maxTokens: config.maxOutputTokens }),
       systemPrompt: buildSystemPrompt({
         // 具名子代理：先给它的角色 / 工作方式 / 输出要求，再追加内核公共约束
         // （看不到父对话、不提问、一次跑完、如实报告）—— 用户配置改不了这几条底线。

@@ -974,6 +974,7 @@ describe('KernelAgentHost · 历史摘要压缩（docs/06 §4）', () => {
       tools,
       provider,
       counter,
+      logger,
       send: (text, sessionId = 'quick') => host.send({ sessionId, text, origin: 'chat' }),
       async waitForDone(timeoutMs = 2_000) {
         const deadline = Date.now() + timeoutMs
@@ -999,6 +1000,10 @@ describe('KernelAgentHost · 历史摘要压缩（docs/06 §4）', () => {
     const systemPrompt = harness.provider.calls[0]?.messages[0]?.content ?? ''
     expect(systemPrompt).toContain('更早对话的摘要')
     expect(systemPrompt).toContain('用户之前问过数学作业的事')
+    expect(await harness.sessions.autoSummaryOf('quick')).toMatchObject({
+      summary: '用户之前问过数学作业的事',
+      truncatedWithoutSummary: false,
+    })
   })
 
   it('summarizer 抛错时请求照常完成（退回纯截断，不让摘要拖垮对话）', async () => {
@@ -1015,6 +1020,10 @@ describe('KernelAgentHost · 历史摘要压缩（docs/06 §4）', () => {
     expect(harness.events.some((event) => event.type === 'text')).toBe(true)
     const systemPrompt = harness.provider.calls[0]?.messages[0]?.content ?? ''
     expect(systemPrompt).not.toContain('更早对话的摘要')
+    expect(harness.logger.entries.some((entry) => entry.includes('自动摘要不可用'))).toBe(true)
+    expect(await harness.sessions.autoSummaryOf('quick')).toMatchObject({
+      truncatedWithoutSummary: true,
+    })
   })
 
   it('quick 窗口模式下 summaries 不注入、不跨轮次累计（docs/06 §4 滑动窗口）', async () => {

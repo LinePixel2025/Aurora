@@ -128,6 +128,14 @@ export interface SessionCompact {
   upToMessageId: string
 }
 
+/** 自动滚动摘要的状态；与手动 `/compact` 游标完全分离。 */
+export interface SessionAutoSummary {
+  summary?: string
+  at: string
+  /** 旧历史已经被截断，但当前没有可用摘要；界面可据此给出轻提示。 */
+  truncatedWithoutSummary: boolean
+}
+
 /**
  * 会话级元信息（`userData/sessions/<sessionId>.json` 的 `meta` 字段，docs/06 §4）。
  *
@@ -223,6 +231,8 @@ export interface SessionMeta {
    * 重启后上下文仍然是压缩后的口径。同样是会话数据，零迁移。
    */
   compact?: SessionCompact
+  /** 自动滚动摘要（重启后恢复；不是配置项）。 */
+  autoSummary?: SessionAutoSummary
   /**
    * 会话级计划模式（`/plan`，docs/06 §29）：`active` + 最近一次 `submit_plan` 的记录。
    *

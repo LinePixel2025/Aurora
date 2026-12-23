@@ -77,6 +77,9 @@ export interface TransportOptions {
   /** 注入 fetch 便于单测（主进程注入 `netFetch` 以走代理） */
   fetchImpl?: typeof fetch
   onRetry?: (info: RetryInfo) => void
+  /** 可注入的随机源与等待器，生产用 Math.random / setTimeout，单测可完全确定。 */
+  random?: () => number
+  sleep?: (ms: number) => Promise<void>
 }
 
 export function normalizeBaseUrl(baseUrl: string): string {
@@ -162,6 +165,29 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/** `Retry-After` 支持秒数与 HTTP 日期；只认 0..60s，畸形值按没有处理。 */
+export function retryAfterMs(value: string | null, now = Date.now()): number | undefined {
+  if (value === null) return undefined
+  const trimmed = value.trim()
+  if (trimmed === '') return undefined
+  const seconds = Number(trimmed)
+  if (Number.isFinite(seconds)) return Math.max(0, Math.min(60_000, Math.ceil(seconds * 1000)))
+  const date = Date.parse(trimmed)
+  if (!Number.isFinite(date)) return undefined
+  return Math.max(0, Math.min(60_000, date - now))
+}
+
+export function retryDelayMs(
+  baseDelayMs: number,
+  attempt: number,
+  retryAfter: number | undefined,
+  random: () => number,
+): number {
+  if (retryAfter !== undefined) return retryAfter
+  const cap = Math.min(60_000, Math.max(0, baseDelayMs) * 2 ** attempt)
+  return Math.floor(cap * Math.min(1, Math.max(0, random())))
+}
+
 /**
  * 两个 provider 共用的 HTTP 传输：**只关心「可靠地拿到（或流式拿到）响应」**，
  * 请求体怎么拼、响应怎么解都归各自的 provider。
@@ -175,6 +201,8 @@ export class HttpTransport {
   private readonly retryBaseDelayMs: number
   private readonly fetchImpl: typeof fetch
   private readonly onRetry: TransportOptions['onRetry']
+  private readonly random: () => number
+  private readonly wait: (ms: number) => Promise<void>
 
   constructor(options: TransportOptions) {
     this.id = options.id
@@ -185,6 +213,8 @@ export class HttpTransport {
     this.retryBaseDelayMs = options.retryBaseDelayMs ?? 500
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch
     this.onRetry = options.onRetry
+    this.random = options.random ?? Math.random
+    this.wait = options.sleep ?? sleep
     if (typeof this.fetchImpl !== 'function') {
       throw new LlmError('E_UNKNOWN', '当前运行环境不提供 fetch，无法访问 LLM 服务')
     }
@@ -296,10 +326,15 @@ export class HttpTransport {
         // `E_ABORTED` 本就不在 RETRYABLE，这里提前拦一道是为了不打出与事实相反的「请求重试」日志。
         if (request.signal?.aborted === true) throw new LlmError('E_ABORTED', '请求已取消')
         if (!RETRYABLE.has(llmError.code) || attempt >= this.maxRetries) throw llmError
-        const delayMs = this.retryBaseDelayMs * 2 ** attempt
+        const delayMs = retryDelayMs(
+          this.retryBaseDelayMs,
+          attempt,
+          llmError.retryAfterMs,
+          this.random,
+        )
         attempt += 1
         this.onRetry?.({ attempt, code: llmError.code, delayMs })
-        await sleep(delayMs)
+        await this.wait(delayMs)
       }
     }
   }
@@ -386,10 +421,14 @@ export class HttpTransport {
       })
       if (!response.ok) {
         const body = await safeText(response)
+        const status = response.status
         throw new LlmError(
           statusToCode(response.status),
           describeHttpError(response.status, body),
           response.status,
+          status === 429 || status === 503
+            ? retryAfterMs(response.headers.get('retry-after'))
+            : undefined,
         )
       }
       return response

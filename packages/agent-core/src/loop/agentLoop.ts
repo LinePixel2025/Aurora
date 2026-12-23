@@ -14,6 +14,7 @@ import type { AgentToolCall, SubagentSnapshot, TokenUsage } from '@aurora/shared
 import type {
   ChatEvent,
   ChatRequestMessage,
+  FinishReason,
   LlmImageInput,
   LlmImageResolver,
   LlmToolDefinition,
@@ -30,6 +31,14 @@ import type {
 import type { NewMessage, StoredMessage, StoredToolCall } from '../session/types.js'
 import { repairToolCallPairs } from '../session/history.js'
 import { createToolNameCodec, type ToolNameCodec } from '../llm/toolNames.js'
+import { toLlmError } from '../llm/transport.js'
+import {
+  calculateHistoryTokenBudget,
+  compactChatContext,
+  conservativeTokenCount,
+  looksLikeContextOverflow,
+  type CountTokens,
+} from './contextBudget.js'
 
 /**
  * 一次请求的轮次兜底上限（docs/06 §5，v34 起是**内核常量、不是设置项**）。
@@ -62,6 +71,9 @@ export const DEFAULT_MAX_PARALLEL_CALLS = 8
  * 天生没有墙钟上限的（`task` 子代理，靠轮次与取消自限）显式声明 `timeoutMs: 0`。
  */
 export const DEFAULT_TOOL_TIMEOUT_MS = 600_000
+
+/** 请求级新增 token 硬闸门的内核缺省值：0 = 关闭；只能由代码侧 RunProfile 覆盖。 */
+export const DEFAULT_REQUEST_TOKEN_HARD_LIMIT = 0
 
 /**
  * 确认结果（四态，docs/06 §5、§11.2）：
@@ -123,9 +135,11 @@ export type AgentLoopEvent =
   | {
       type: 'done'
       pending?: boolean
-      pendingReason?: 'max-rounds' | 'aborted'
+      pendingReason?: 'max-rounds' | 'budget' | 'aborted'
       round: number
       usedTokens?: number
+      /** 模型因输出长度上限截断正文；工具调用截断会直接错误收尾而不置此标志。 */
+      truncated?: boolean
     }
   | { type: 'error'; code: string; message: string }
 
@@ -141,6 +155,8 @@ export interface LoopProvider {
       /** 思考等级；`undefined` = 不下发思考等级字段（见 `ReasoningEffortLevel`） */
       reasoningEffort?: ReasoningEffortLevel
       jsonObject?: boolean
+      /** 只有配置值 > 0 时才下发；未配置与旧请求体一致。 */
+      maxTokens?: number
     },
     signal?: AbortSignal,
   ): AsyncIterable<ChatEvent>
@@ -165,6 +181,14 @@ export interface AgentLoopOptions {
   temperature?: number
   /** 思考等级（v5）；`undefined` = 不下发思考等级字段 */
   reasoningEffort?: ReasoningEffortLevel
+  /** 当前模型的上下文窗口；0 / 缺省 = 未知，继续走 60k 字符旧口径。 */
+  contextWindow?: number
+  /** token 计数端口；缺省用保守字符估算，预算口径不是计费口径。 */
+  countTokens?: CountTokens
+  /** 请求级输出上限；0 / 缺省 = 不下发。 */
+  maxTokens?: number
+  /** 运行档的本次任务 token 硬闸门；缺省关闭。 */
+  maxRequestTokens?: number
   systemPrompt: string
   /** 本次用户输入 */
   userInput: string
@@ -321,7 +345,7 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
     startRound + 1,
     startRound + Math.max(1, options.maxRounds ?? RUNAWAY_MAX_ROUNDS),
   )
-  const messages: ChatRequestMessage[] = [
+  let messages: ChatRequestMessage[] = [
     { role: 'system', content: options.systemPrompt },
     ...toMessages(options.history, options.resolveImages),
   ]
@@ -363,9 +387,12 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
   // `toolNameScope`（完整注册表）把全集定死；缺省仍用首轮可见工具。
   const toolNames = createToolNameCodec(options.toolNameScope ?? options.tools.toLlmTools())
   let pending = false
-  let pendingReason: 'max-rounds' | 'aborted' | undefined
+  let pendingReason: 'max-rounds' | 'budget' | 'aborted' | undefined
   /** 本次请求累计消耗（只累加 provider 回传的真实用量，不估算）—— v34 起**只统计、不做闸门** */
   let usedTokens = 0
+  let addedTokens = 0
+  let stickyCompacting = false
+  const countTokens = options.countTokens ?? conservativeTokenCount
 
   for (let round = startRound; round < endRound; round += 1) {
     if (options.signal?.aborted) {
@@ -381,6 +408,25 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
     // 顺序只取决于名字集合，与注册先后无关 —— 请求体的 tools 是稳定前缀的一部分。
     const internalTools = options.tools.toLlmTools()
     const llmTools = toolNames.toWireTools(internalTools)
+    const historyBudget = calculateHistoryTokenBudget({
+      contextWindow: options.contextWindow ?? 0,
+      systemPrompt: options.systemPrompt,
+      tools: llmTools,
+      ...(options.maxTokens === undefined || options.maxTokens <= 0
+        ? {}
+        : { maxOutputTokens: options.maxTokens }),
+      countTokens,
+    })
+    if (historyBudget !== undefined) {
+      const compacted = compactChatContext(messages, {
+        maxTokens: historyBudget,
+        countTokens,
+        keepRecentGroups: 3,
+        force: stickyCompacting,
+      })
+      if (compacted.compacted) stickyCompacting = true
+      messages = compacted.messages
+    }
 
     // 本轮助手消息的 id 在**流开始之前**就领好：正文要边收边发（docs/06 §16.2），
     // 而落盘要等这条流结束 —— 见 `appendAssistant` 里把同一个 id 交给 append。
@@ -389,60 +435,176 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
     let text = ''
     let reasoning = ''
     const calls: StoredToolCall[] = []
-    let failed: { code: string; message: string } | null = null
+    let failed: { code: string; message: string; streamInterrupted?: boolean } | null = null
     let usage: TokenUsage | undefined
+    let finishReason: FinishReason = 'unknown'
+    let overflowRetried = false
+    let streamRetryUsed = false
+    let retryingPartial = false
+    let retryPrefixText = ''
+    let retryPrefixReasoning = ''
+    let retryPrefixCalls: StoredToolCall[] = []
+    let retryTextBuffer = ''
+    let retryTextDiverged = false
 
-    for await (const event of options.provider.chat(
-      {
-        model: options.model,
-        messages: toWireMessages(messages, toolNames),
-        ...(llmTools.length === 0 ? {} : { tools: llmTools }),
-        ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
-        ...(options.reasoningEffort === undefined
-          ? {}
-          : { reasoningEffort: options.reasoningEffort }),
-      },
-      options.signal,
-    )) {
-      if (event.type === 'reasoning') {
-        // 思考链增量边到边转发：与正文一样带上**预领的** messageId（2026-09 流式轮），
-        // 渲染层因此能在正文之前就把「正在思考」显示出来；同时累积进本轮助手消息的
-        // reasoning 字段，随 append 一起持久化
-        reasoning += event.delta
-        yield { type: 'reasoning', round, messageId, delta: event.delta }
+    /**
+     * 正常流失败不重放；只有服务端明确拒绝「上下文过长」时，才把同一轮改小后重发一次。
+     * 这时还没进入任何工具执行，因此不存在重放副作用。
+     */
+    for (;;) {
+      text = retryingPartial ? retryPrefixText : ''
+      reasoning = retryingPartial ? retryPrefixReasoning : ''
+      calls.length = 0
+      failed = null
+      usage = undefined
+      finishReason = 'unknown'
+      try {
+        for await (const event of options.provider.chat(
+          {
+            model: options.model,
+            messages: toWireMessages(messages, toolNames),
+            ...(llmTools.length === 0 ? {} : { tools: llmTools }),
+            ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
+            ...(options.reasoningEffort === undefined
+              ? {}
+              : { reasoningEffort: options.reasoningEffort }),
+            ...(options.maxTokens === undefined || options.maxTokens <= 0
+              ? {}
+              : { maxTokens: options.maxTokens }),
+          },
+          options.signal,
+        )) {
+          if (event.type === 'reasoning') {
+            if (retryingPartial && retryPrefixReasoning !== '') {
+              // 已有可见思考链时不重复投递重试流；正文仍按下方的前缀对账处理。
+              continue
+            }
+            reasoning += event.delta
+            yield { type: 'reasoning', round, messageId, delta: event.delta }
+            continue
+          }
+          if (event.type === 'text') {
+            if (retryingPartial) {
+              retryTextBuffer += event.delta
+              if (!retryTextDiverged) {
+                if (retryPrefixText.startsWith(retryTextBuffer)) continue
+                if (retryTextBuffer.startsWith(retryPrefixText)) {
+                  const suffix = retryTextBuffer.slice(retryPrefixText.length)
+                  text = retryTextBuffer
+                  if (suffix !== '') yield { type: 'text', round, messageId, delta: suffix }
+                  continue
+                }
+                retryTextDiverged = true
+                const marker = '\n\n（连接中断，以下是重新生成的内容）\n\n'
+                text = `${retryPrefixText}${marker}${retryTextBuffer}`
+                yield {
+                  type: 'text',
+                  round,
+                  messageId,
+                  delta: `${marker}${retryTextBuffer}`,
+                }
+                continue
+              }
+              text += event.delta
+              yield { type: 'text', round, messageId, delta: event.delta }
+              continue
+            }
+            text += event.delta
+            yield { type: 'text', round, messageId, delta: event.delta }
+            continue
+          }
+          if (event.type === 'tool_call') {
+            calls.push({
+              id: event.call.id,
+              name: toolNames.toInternal(event.call.name),
+              arguments: event.call.arguments,
+              state: 'running',
+              startedAt: new Date().toISOString(),
+            })
+            continue
+          }
+          if (event.type === 'done') {
+            finishReason = event.finishReason
+            if (event.usage !== undefined) usage = event.usage
+            continue
+          }
+          if (event.type === 'error') {
+            failed = {
+              code: event.code,
+              message: event.message,
+              ...(event.streamInterrupted === true ? { streamInterrupted: true } : {}),
+            }
+            break
+          }
+        }
+      } catch (error) {
+        const llmError = toLlmError(error)
+        failed = { code: llmError.code, message: llmError.message }
+      }
+
+      if (
+        failed !== null &&
+        !overflowRetried &&
+        looksLikeContextOverflow(failed.message) &&
+        text === '' &&
+        reasoning === '' &&
+        calls.length === 0
+      ) {
+        overflowRetried = true
+        stickyCompacting = true
+        messages = compactChatContext(messages, {
+          maxTokens: Math.max(1, historyBudget ?? 1),
+          countTokens,
+          keepRecentGroups: 1,
+          force: true,
+        }).messages
         continue
       }
-      if (event.type === 'text') {
-        // 正文增量边到边转发（2026-09 流式轮）：携带**预领的** messageId，
-        // 渲染层据此就地创建 / 追加那条助手消息
-        text += event.delta
-        yield { type: 'text', round, messageId, delta: event.delta }
+      if (
+        failed?.streamInterrupted === true &&
+        !streamRetryUsed &&
+        (failed.code === 'E_RATE_LIMIT' ||
+          failed.code === 'E_TIMEOUT' ||
+          failed.code === 'E_NETWORK' ||
+          failed.code === 'E_SERVER')
+      ) {
+        // 已展示的半段不能被撤回：重试流逐段与旧前缀对账，相同前缀不重复投递；
+        // 生成结果发生分叉时才加明确分隔。工具尚未执行，因此重发没有副作用。
+        streamRetryUsed = true
+        retryingPartial = text !== '' || reasoning !== ''
+        retryPrefixText = text
+        retryPrefixReasoning = reasoning
+        retryPrefixCalls = calls.map((call) => ({ ...call }))
+        retryTextBuffer = ''
+        retryTextDiverged = false
         continue
       }
-      if (event.type === 'tool_call') {
-        calls.push({
-          id: event.call.id,
-          // 模型回传的是线路名，解码回内部注册名再执行 / 落盘 / 展示。
-          name: toolNames.toInternal(event.call.name),
-          arguments: event.call.arguments,
-          state: 'running',
-          // 发起时刻随工具卡落盘：渲染层耗时徽章的真实计时起点（切走再切回、重启后
-          // 都从它算，不再由渲染层「首次观察到 running」重新起表）
-          startedAt: new Date().toISOString(),
-        })
-        continue
-      }
-      if (event.type === 'done') {
-        if (event.usage !== undefined) usage = event.usage
-        continue
-      }
-      if (event.type === 'error') {
-        failed = { code: event.code, message: event.message }
-        break
-      }
+      break
     }
 
     if (failed) {
+      if (streamRetryUsed && calls.length === 0 && retryPrefixCalls.length > 0) {
+        calls.push(...retryPrefixCalls)
+      }
+      if (looksLikeContextOverflow(failed.message)) {
+        failed = {
+          code: 'E_BAD_REQUEST',
+          message: '上下文超过模型窗口，自动裁剪重试后仍不足；请开始新会话或缩小当前输入',
+        }
+      }
+      if (usage === undefined && (text !== '' || reasoning !== '' || calls.length > 0)) {
+        const completionTokens = countTokens(text + reasoning)
+        usage = {
+          promptTokens: 0,
+          completionTokens,
+          totalTokens: completionTokens,
+          estimated: true,
+        }
+      }
+      if (usage !== undefined) {
+        yield { type: 'usage', round, usage }
+        addedTokens += usage.completionTokens
+      }
       /**
        * 流在 `[DONE]` 之前断开（网络中断、网关中途掐流）：本轮已产出但**从未执行**的
        * tool_call 绝不能以 `running` 落盘 —— 那会让工具卡在未来所有会话视图里
@@ -486,17 +648,96 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
       // 预算累计（v15）：只认 provider 回传的 `totalTokens`，缺字段时按输入+输出近似
       usedTokens +=
         usage.totalTokens > 0 ? usage.totalTokens : usage.promptTokens + usage.completionTokens
+      // 本次任务的「新增 token」只看模型生成量；promptTokens 含历史重放，不能逐轮重复计。
+      addedTokens +=
+        usage.completionTokens > 0
+          ? usage.completionTokens
+          : usage.estimated === true
+            ? usage.totalTokens
+            : 0
+    }
+
+    if (finishReason === 'content_filter') {
+      for (const call of calls) {
+        call.state = 'error'
+        call.outputSummary = '内容被安全策略拦截，未执行'
+        call.endedAt ??= new Date().toISOString()
+      }
+      if (text !== '' || reasoning !== '' || calls.length > 0) {
+        const assistant = await appendAssistant(options, messageId, text, calls, reasoning)
+        for (const call of calls) {
+          yield { type: 'tool', round, messageId: assistant.id, call: toAgentToolCall(call) }
+        }
+      }
+      if (calls.length > 0) {
+        await appendInterruptedToolResults(options, calls, '内容被安全策略拦截，未执行')
+      }
+      yield { type: 'error', code: 'E_CONTENT_FILTER', message: '模型输出被内容安全策略拦截' }
+      return
+    }
+
+    if (finishReason === 'length' && calls.length > 0) {
+      const detail = '输出被截断：工具参数不完整，未执行'
+      for (const call of calls) {
+        call.state = 'error'
+        call.outputSummary = '输出被截断'
+        call.endedAt ??= new Date().toISOString()
+      }
+      const assistant = await appendAssistant(options, messageId, text, calls, reasoning)
+      for (const call of calls) {
+        yield { type: 'tool', round, messageId: assistant.id, call: toAgentToolCall(call) }
+      }
+      await appendInterruptedToolResults(options, calls, detail)
+      yield {
+        type: 'error',
+        code: 'E_OUTPUT_TRUNCATED',
+        message: '上一轮输出被截断，工具调用未执行；请拆小这次调用或减少参数后重试',
+      }
+      return
+    }
+
+    let truncated = false
+    if (finishReason === 'length') {
+      truncated = true
+      text += '\n\n（回复被截断）'
+      yield { type: 'text', round, messageId, delta: '\n\n（回复被截断）' }
     }
 
     const assistant = await appendAssistant(options, messageId, text, calls, reasoning)
 
     if (calls.length === 0) {
       // 模型不再要用工具 = 正常收敛：这不是"暂停"，不带 pendingReason
-      yield { type: 'done', round, usedTokens }
+      yield {
+        type: 'done',
+        round,
+        usedTokens,
+        ...(truncated ? { truncated: true } : {}),
+      }
       return
     }
 
     messages.push(toAssistantMessage(assistant))
+
+    const hardLimit = options.maxRequestTokens ?? 0
+    if (hardLimit > 0 && addedTokens > hardLimit) {
+      const detail = `本次任务已使用 ${addedTokens} token，超过运行档上限 ${hardLimit}，工具未执行`
+      for (const call of calls) {
+        call.state = 'error'
+        call.outputSummary = '预算已用尽，未执行'
+        call.endedAt ??= new Date().toISOString()
+        await options.updateToolCall(assistant.id, { ...call })
+        yield { type: 'tool', round, messageId: assistant.id, call: toAgentToolCall(call) }
+      }
+      await appendInterruptedToolResults(options, calls, detail)
+      await options.onRoundComplete?.({
+        round,
+        ...(usage === undefined ? {} : { usage }),
+        usedTokens,
+        pendingCalls: calls,
+      })
+      yield { type: 'done', pending: true, pendingReason: 'budget', round, usedTokens }
+      return
+    }
 
     /**
      * 本轮工具产出的图片（图像工具，docs/06 §25）。

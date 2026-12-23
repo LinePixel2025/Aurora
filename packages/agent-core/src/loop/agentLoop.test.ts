@@ -1266,6 +1266,299 @@ describe('runAgentLoop', () => {
   })
 })
 
+describe('runAgentLoop · 上下文与失败恢复', () => {
+  it('maxTokens 未配置不下发，配置后原样下发', async () => {
+    const rec = createRecorder()
+    const provider = createFakeProvider([{ text: 'a' }, { text: 'b' }])
+    const base = {
+      provider,
+      model: 'm',
+      systemPrompt: 'sys',
+      userInput: 'x',
+      history: [] as StoredMessage[],
+      tools: new ToolRegistry(),
+      sessionId: 's',
+      append: rec.append,
+      updateToolCall: rec.updateToolCall,
+    }
+    await drain(runAgentLoop(base))
+    await drain(runAgentLoop({ ...base, userInput: 'y', maxTokens: 1234 }))
+    expect(provider.calls[0]).not.toHaveProperty('maxTokens')
+    expect(provider.calls[1]?.maxTokens).toBe(1234)
+  })
+
+  it('正文因 length 截断：落盘与事件都标注，done 带 truncated', async () => {
+    const rec = createRecorder()
+    const provider = createFakeProvider([{ text: '写到一半', finishReason: 'length' }])
+    const events = await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: '写长文',
+        history: [],
+        tools: new ToolRegistry(),
+        sessionId: 's',
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    expect(rec.messages.at(-1)?.content).toContain('回复被截断')
+    expect(events.at(-1)).toMatchObject({ type: 'done', truncated: true })
+  })
+
+  it('length 截断工具调用：不执行半截参数，工具卡与结果均以错误补齐配对', async () => {
+    const rec = createRecorder()
+    let executed = 0
+    const tools = new ToolRegistry()
+    tools.register({
+      name: 'echo',
+      description: 'echo',
+      parameters: { type: 'object', properties: {} },
+      execute: async () => {
+        executed += 1
+        return { content: 'ok' }
+      },
+    })
+    const provider = createFakeProvider([
+      {
+        toolCalls: [{ id: 'half', name: 'echo', arguments: '{"text":"半截' }],
+        finishReason: 'length',
+      },
+    ])
+    const events = await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools,
+        sessionId: 's',
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    expect(executed).toBe(0)
+    expect(events.at(-1)).toMatchObject({ type: 'error', code: 'E_OUTPUT_TRUNCATED' })
+    expect(rec.messages.find((item) => item.role === 'assistant')?.toolCalls?.[0]?.state).toBe(
+      'error',
+    )
+    expect(rec.messages.find((item) => item.role === 'tool')?.toolCallId).toBe('half')
+  })
+
+  it('content_filter 明确报错，已流出的正文仍落盘', async () => {
+    const rec = createRecorder()
+    const provider = createFakeProvider([{ text: '部分内容', finishReason: 'content_filter' }])
+    const events = await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools: new ToolRegistry(),
+        sessionId: 's',
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    expect(events.at(-1)).toMatchObject({ type: 'error', code: 'E_CONTENT_FILTER' })
+    expect(rec.messages.at(-1)?.content).toBe('部分内容')
+  })
+
+  it('上下文溢出后强制裁剪并重试一次，不重复落盘用户或工具消息', async () => {
+    const rec = createRecorder()
+    const provider = createFakeProvider([
+      { error: { code: 'E_BAD_REQUEST', message: 'maximum context length exceeded' } },
+      { text: '恢复成功' },
+    ])
+    const events = await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools: registryWithEcho(),
+        sessionId: 's',
+        contextWindow: 32_000,
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    expect(provider.calls).toHaveLength(2)
+    expect(rec.messages.map((item) => item.role)).toEqual(['user', 'assistant'])
+    expect(events.at(-1)).toMatchObject({ type: 'done' })
+  })
+
+  it('provider 抛异常：部分正文、未完成调用与估算用量都保留', async () => {
+    const rec = createRecorder()
+    const provider: LoopProvider = {
+      id: 'throwing',
+      async *chat() {
+        yield { type: 'text', delta: '已经展示' }
+        yield {
+          type: 'tool_call',
+          call: { id: 'c1', name: 'echo', arguments: '{"text":"x"}' },
+        }
+        throw new Error('socket closed')
+      },
+    }
+    const events = await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools: registryWithEcho(),
+        sessionId: 's',
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    expect(events.find((event) => event.type === 'usage')).toMatchObject({
+      type: 'usage',
+      usage: { estimated: true },
+    })
+    expect(rec.messages.find((item) => item.role === 'assistant')?.content).toBe('已经展示')
+    expect(rec.messages.find((item) => item.role === 'tool')?.toolCallId).toBe('c1')
+    expect(events.at(-1)).toMatchObject({ type: 'error', code: 'E_NETWORK' })
+  })
+
+  it('流中断在尚无可见增量时最多重试一次；已有半段正文则不重放', async () => {
+    const first = createRecorder()
+    const retryProvider = createFakeProvider([
+      {
+        error: { code: 'E_NETWORK', message: 'reset', streamInterrupted: true },
+      },
+      { text: 'ok' },
+    ])
+    await drain(
+      runAgentLoop({
+        provider: retryProvider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools: new ToolRegistry(),
+        sessionId: 's',
+        append: first.append,
+        updateToolCall: first.updateToolCall,
+      }),
+    )
+    expect(retryProvider.calls).toHaveLength(2)
+
+    const second = createRecorder()
+    const partialProvider = createFakeProvider([
+      {
+        text: '半段',
+        error: { code: 'E_NETWORK', message: 'reset', streamInterrupted: true },
+      },
+      { text: ['半段', '完整'] },
+    ])
+    const partialEvents = await drain(
+      runAgentLoop({
+        provider: partialProvider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools: new ToolRegistry(),
+        sessionId: 's',
+        append: second.append,
+        updateToolCall: second.updateToolCall,
+      }),
+    )
+    expect(partialProvider.calls).toHaveLength(2)
+    expect(second.messages.at(-1)?.content).toBe('半段完整')
+    const visible = partialEvents
+      .filter((event) => event.type === 'text')
+      .map((event) => (event.type === 'text' ? event.delta : ''))
+      .join('')
+    expect(visible).toBe('半段完整')
+  })
+
+  it('运行档硬闸门默认关闭；开启后按新增 completion token 暂停并可续跑', async () => {
+    const rec = createRecorder()
+    let executed = 0
+    const tools = new ToolRegistry()
+    tools.register({
+      name: 'echo',
+      description: 'echo',
+      parameters: { type: 'object', properties: {} },
+      execute: async () => {
+        executed += 1
+        return { content: 'ok' }
+      },
+    })
+    const provider = createFakeProvider([
+      {
+        toolCalls: [{ id: 'c1', name: 'echo', arguments: '{}' }],
+        usage: { promptTokens: 900, completionTokens: 10, totalTokens: 910 },
+      },
+    ])
+    const events = await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools,
+        sessionId: 's',
+        maxRequestTokens: 5,
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    expect(executed).toBe(0)
+    expect(events.at(-1)).toMatchObject({
+      type: 'done',
+      pending: true,
+      pendingReason: 'budget',
+    })
+    expect(rec.messages.find((item) => item.role === 'tool')?.toolCallId).toBe('c1')
+  })
+
+  it('连续工具轮会把旧结果压回窗口预算，保留最近轮且请求仍完整配对', async () => {
+    const rec = createRecorder()
+    const tools = new ToolRegistry()
+    tools.register({
+      name: 'big',
+      description: 'big',
+      parameters: { type: 'object', properties: {} },
+      execute: async () => ({ content: 'y'.repeat(20_000) }),
+    })
+    const rounds = Array.from({ length: 6 }, (_, index) => ({
+      toolCalls: [{ id: `c${index}`, name: 'big', arguments: `{"n":${index}}` }],
+    }))
+    const provider = createFakeProvider([...rounds, { text: '完成' }])
+    await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: '跑六轮',
+        history: [],
+        tools,
+        sessionId: 's',
+        contextWindow: 12_000,
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    const final = provider.calls.at(-1)
+    expect(final?.messages.some((message) => message.content.includes('已裁剪工具结果'))).toBe(true)
+    const toolIds = final?.messages
+      .filter((message) => message.role === 'tool')
+      .map((message) => message.toolCallId)
+    expect(toolIds).toEqual(['c0', 'c1', 'c2', 'c3', 'c4', 'c5'])
+    expect(final?.messages.filter((message) => message.role === 'tool').length).toBe(6)
+  })
+})
+
 /**
  * 工具产出的图片（图像工具，docs/06 §25）。
  *

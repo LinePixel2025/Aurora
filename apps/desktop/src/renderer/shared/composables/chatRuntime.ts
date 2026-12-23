@@ -157,6 +157,7 @@ export const RUNTIME_CACHE_LIMIT = 8
  */
 export const PENDING_REASON_TEXT: Record<NonNullable<AgentJob['pendingReason']>, string> = {
   'max-rounds': '已达到轮次上限，已暂停',
+  budget: '本次任务已达到 token 上限，已暂停',
   aborted: '已取消',
 }
 

@@ -33,6 +33,10 @@ export const DEFAULT_MAX_MESSAGES = 2_000
 export interface TruncateOptions {
   /** 字符预算；<= 0 表示不截断 */
   maxChars?: number
+  /** token 预算；给出时优先于 maxChars，计数由同一注入端口提供 */
+  maxTokens?: number
+  /** token 计数端口；缺省是保守字符估算，不是计费口径 */
+  countTokens?: (text: string) => number
   /** 条数上限；<= 0 表示不限制 */
   maxMessages?: number
 }
@@ -59,6 +63,15 @@ function messageWeight(message: StoredMessage): number {
   for (const call of message.toolCalls ?? []) {
     if (typeof call.arguments === 'string') weight += call.arguments.length
   }
+  return weight
+}
+
+function messageTokenWeight(message: StoredMessage, countTokens: (text: string) => number): number {
+  let weight = typeof message.content === 'string' ? countTokens(message.content) : 0
+  for (const call of message.toolCalls ?? []) {
+    if (typeof call.arguments === 'string') weight += countTokens(call.arguments)
+  }
+  weight += (message.images?.length ?? 0) * 800
   return weight
 }
 
@@ -227,14 +240,18 @@ export function truncateHistory(
     }
   }
 
-  if (maxChars > 0) {
+  const tokenMode = options.maxTokens !== undefined && options.maxTokens > 0
+  if (tokenMode || maxChars > 0) {
+    const tokenLimit = options.maxTokens ?? 0
+    const countTokens =
+      options.countTokens ?? ((text: string): number => Math.ceil(text.length / 3))
     let total = 0
     let cut = start
     for (let index = messages.length - 1; index >= start; index -= 1) {
       const message = messages[index]
       if (message === undefined) continue
-      const weight = messageWeight(message)
-      if (total + weight > maxChars) break
+      const weight = tokenMode ? messageTokenWeight(message, countTokens) : messageWeight(message)
+      if (total + weight > (tokenMode ? tokenLimit : maxChars)) break
       total += weight
       cut = message.role === 'tool' ? (owners[index] ?? index) : index
     }
@@ -319,6 +336,8 @@ export interface CompressResult extends TruncateResult {
   summary?: string
   /** 本次是否真的调用了 summarizer 并拿到可用摘要 */
   compressed: boolean
+  /** 已发生截断但摘要不可用的可观测原因 */
+  summaryIssue?: 'missing' | 'empty' | 'error'
 }
 
 /** 喂给 summarizer 的原始文本预算（超出部分从最旧开始截断） */
@@ -353,6 +372,7 @@ export async function compressHistory(
     return {
       ...truncated,
       compressed: false,
+      summaryIssue: 'missing',
       ...(options.previousSummary === undefined ? {} : { summary: options.previousSummary }),
     }
   }
@@ -370,6 +390,7 @@ export async function compressHistory(
       return {
         ...truncated,
         compressed: false,
+        summaryIssue: 'empty',
         ...(options.previousSummary === undefined ? {} : { summary: options.previousSummary }),
       }
     }
@@ -379,6 +400,7 @@ export async function compressHistory(
     return {
       ...truncated,
       compressed: false,
+      summaryIssue: 'error',
       ...(options.previousSummary === undefined ? {} : { summary: options.previousSummary }),
     }
   }

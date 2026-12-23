@@ -628,7 +628,7 @@ const STATUSES: readonly AgentJobStatus[] = [
   'error',
   'aborted',
 ]
-const PENDING_REASONS: readonly JobPendingReason[] = ['max-rounds', 'aborted']
+const PENDING_REASONS: readonly JobPendingReason[] = ['max-rounds', 'budget', 'aborted']
 /**
  * 允许从磁盘读回的 origin 白名单。
  *
