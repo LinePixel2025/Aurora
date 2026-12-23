@@ -4,9 +4,20 @@
  * 主进程负责：把设置里的 MCP 服务器配置与**解密后的**环境变量 / HTTP 自定义请求头交给
  * `McpClientHub`，并把状态变化推给设置页。协议细节全在 agent-core。
  */
-import { McpClientHub, toServerDefinitions, type ToolRegistry } from '@aurora/agent-core'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { join } from 'node:path'
+import {
+  McpClientHub,
+  toServerDefinitions,
+  type McpClientFactoryOptions,
+  type McpPersistImage,
+  type ToolImage,
+  type ToolRegistry,
+} from '@aurora/agent-core'
 import type { McpServerConfig, McpServerStatus, Logger, Settings } from '@aurora/shared'
 import type { SettingsStoreLike } from './contracts.js'
+import { createSdkMcpClient, MCP_SDK_PROTOCOL_ENABLED } from './mcp-sdk-client.js'
 
 export interface McpControllerOptions {
   settings: SettingsStoreLike
@@ -18,6 +29,8 @@ export interface McpControllerOptions {
    */
   resolveFetch?: () => typeof fetch | undefined
   onStatusChanged?: (statuses: McpServerStatus[]) => void
+  /** MCP 图片落盘目录；缺省时不保留图片块（仅文本占位），用于无用户目录的单测装配。 */
+  imageDir?: string
 }
 
 export class McpController {
@@ -30,9 +43,21 @@ export class McpController {
   constructor(options: McpControllerOptions) {
     this.settings = options.settings
     this.logger = options.logger
+    const persistImage =
+      options.imageDir === undefined ? undefined : createMcpImagePersister(options.imageDir)
     this.hub = new McpClientHub({
       tools: options.tools,
       logger: options.logger,
+      ...(persistImage === undefined ? {} : { persistImage }),
+      ...(MCP_SDK_PROTOCOL_ENABLED
+        ? {
+            createClient: (factory: McpClientFactoryOptions) =>
+              createSdkMcpClient({
+                ...factory,
+                ...(persistImage === undefined ? {} : { persistImage }),
+              }),
+          }
+        : {}),
       ...(options.resolveFetch === undefined ? {} : { resolveFetch: options.resolveFetch }),
       ...(options.onStatusChanged === undefined
         ? {}
@@ -106,6 +131,42 @@ export class McpController {
   }
 }
 
+const MAX_MCP_IMAGE_BYTES = 8 * 1024 * 1024
+const MCP_IMAGE_EXTENSIONS: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/bmp': 'bmp',
+}
+
+/** 图片块 → 会话可重放的 ToolImage：按内容哈希落盘，同一张图跨轮 / 多次调用复用。 */
+export function createMcpImagePersister(dir: string): McpPersistImage {
+  return async ({ dataBase64, mimeType, name }): Promise<ToolImage> => {
+    const extension = MCP_IMAGE_EXTENSIONS[mimeType]
+    if (extension === undefined) {
+      throw new Error(`不支持的 MCP 图片类型：${mimeType}`)
+    }
+    const bytes = Buffer.from(dataBase64, 'base64')
+    if (bytes.length === 0) throw new Error('MCP 图片内容为空')
+    if (bytes.length > MAX_MCP_IMAGE_BYTES) {
+      throw new Error(`MCP 图片超过 ${MAX_MCP_IMAGE_BYTES} 字节上限`)
+    }
+    const digest = createHash('sha256').update(bytes).digest('hex')
+    const path = join(dir, `${digest}.${extension}`)
+    await mkdir(dir, { recursive: true })
+    await writeFile(path, bytes)
+    return {
+      path,
+      image: {
+        mimeType,
+        dataBase64,
+        ...(name === undefined || name.trim() === '' ? {} : { name: name.slice(0, 120) }),
+      },
+    }
+  }
+}
+
 /** 只关心会影响连接的字段，避免无关设置变更触发重连。 */
 export function signatureOf(settings: Pick<Settings, 'mcp'>): string {
   return JSON.stringify({
@@ -117,6 +178,8 @@ export function signatureOf(settings: Pick<Settings, 'mcp'>): string {
       args: server.args,
       url: server.url,
       enabled: server.enabled,
+      autoApprove: server.autoApprove === true,
+      readonly: server.readonly === true,
       // 键名与**值**一起进签名（P1-05）：只轮换某个 env / header 的值（键名集合不变、
       // 密文变了）时签名同样变化，从而走到 `hub.reconfigure`，由 hub 自身的
       // `sameDefinition`（按值比较）判定 teardown + 重连。旧实现只取 `Object.keys()`，

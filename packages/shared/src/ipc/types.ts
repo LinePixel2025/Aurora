@@ -2073,6 +2073,11 @@ export interface SessionUsageStats {
   cachedTokens: number
   /** 已累计的 LLM 轮次（provider 未回传 usage 的轮次不计） */
   rounds: number
+  /** 流中断等估算轮次的单独统计；不进入上面的计费累计与缓存命中率。 */
+  estimatedRounds?: number
+  estimatedPromptTokens?: number
+  estimatedCompletionTokens?: number
+  estimatedTotalTokens?: number
 }
 
 // ───────────────────────── 子代理（`task` 工具） ─────────────────────────

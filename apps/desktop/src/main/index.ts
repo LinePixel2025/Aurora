@@ -109,6 +109,8 @@ import {
   type ConfirmToolDecision,
 } from './agent-host.js'
 import { McpController } from './mcp.js'
+import { countTokensWithTiktoken } from './token-count.js'
+import { createToolInputValidator } from './tool-schema-validator.js'
 import { LlmTester } from './llm-tester.js'
 import { llmSwitchRejection, withModelParams } from './llm-params.js'
 // 轮终改动汇总（2026-11-07，docs/06 §4.2）：快照 before + 盘上 after，推给 chat 渲染层
@@ -2407,6 +2409,7 @@ async function bootstrap(): Promise<void> {
     tools,
     logger: mcpLogger,
     resolveFetch: () => netFetch,
+    imageDir: join(app.getPath('userData'), 'mcp-images'),
     onStatusChanged: (statuses) => mcpStatusListeners.forEach((listener) => listener(statuses)),
   })
   /*
@@ -2485,6 +2488,8 @@ async function bootstrap(): Promise<void> {
     tools,
     skills: skillBridge,
     logger: logger.child('agent'),
+    countTokens: countTokensWithTiktoken,
+    validateToolInput: createToolInputValidator(logger.child('tool-schema')),
     // settingsHint / todoSummary / projectInstructions 走 agent-core 正式通道
     // （docs/06 §17/§18/§5.1）：前者是「Agent 可修改的设置」固定清单，后两者按会话 / 项目
     // 即时读取——空值一律由 buildSystemPrompt 自动省略对应小节。

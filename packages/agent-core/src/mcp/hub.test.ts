@@ -388,6 +388,66 @@ class FakeMcpTransport implements McpTransport {
   }
 }
 
+describe('McpClientHub 信任策略与只读面（T2.2）', () => {
+  it('只读服务器只注册 readOnlyHint 工具；已信任只读工具 safe + parallel', async () => {
+    const tools = new ToolRegistry()
+    const logger = createMemoryLogger()
+    const hub = new McpClientHub({ tools, logger, timeoutMs: 5_000 })
+    await hub.reconfigure(
+      [
+        {
+          ...stdioDefinition('rich', { MCP_FAKE_RICH: '1' }),
+          autoApprove: true,
+          readonly: true,
+        },
+      ],
+      { connect: true },
+    )
+    expect(tools.list().map((tool) => tool.name)).toEqual(['mcp.rich.echo'])
+    const echo = tools.get('mcp.rich.echo')
+    expect(echo).toMatchObject({ sensitivity: 'safe', parallel: true, idempotent: true })
+    await echo?.execute({ text: 'hi' }, { sessionId: 's' })
+    expect(logger.entries.some((line) => line.includes('MCP 工具调用完成'))).toBe(true)
+
+    // resources / prompts 只读可查，不占用工具面。
+    expect(await hub.listResources('rich')).toHaveLength(1)
+    expect(await hub.listPrompts('rich')).toHaveLength(1)
+    expect(tools.list()).toHaveLength(1)
+    await hub.close()
+  })
+
+  it('未显式信任仍 confirm 且不并发；autoApprove 但非只读工具不并行', async () => {
+    const tools = new ToolRegistry()
+    const hub = new McpClientHub({ tools, logger: createMemoryLogger(), timeoutMs: 5_000 })
+    await hub.reconfigure([stdioDefinition('rich', { MCP_FAKE_RICH: '1' })], {
+      connect: true,
+    })
+    expect(tools.get('mcp.rich.echo')).toMatchObject({
+      sensitivity: 'confirm',
+      parallel: false,
+    })
+    expect(tools.get('mcp.rich.write')).toMatchObject({
+      sensitivity: 'confirm',
+      parallel: false,
+    })
+    await hub.close()
+
+    const trusted = new ToolRegistry()
+    const hub2 = new McpClientHub({
+      tools: trusted,
+      logger: createMemoryLogger(),
+      timeoutMs: 5_000,
+    })
+    await hub2.reconfigure(
+      [{ ...stdioDefinition('rich2', { MCP_FAKE_RICH: '1' }), autoApprove: true }],
+      { connect: true },
+    )
+    expect(trusted.get('mcp.rich2.echo')).toMatchObject({ sensitivity: 'safe', parallel: true })
+    expect(trusted.get('mcp.rich2.write')).toMatchObject({ sensitivity: 'safe', parallel: false })
+    await hub2.close()
+  })
+})
+
 describe('McpClientHub stdio 意外断开自动重连（docs/06 §7）', () => {
   beforeEach(() => {
     vi.useFakeTimers()

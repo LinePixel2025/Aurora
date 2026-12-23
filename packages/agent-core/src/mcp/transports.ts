@@ -45,6 +45,7 @@ export class StdioTransport implements McpTransport {
   private stderrBuffer = ''
   private readonly pending = new Map<number, PendingEntry>()
   private readonly options: StdioTransportOptions
+  private notificationHandler: ((notification: JsonRpcNotification) => void) | undefined
   private closed = false
 
   constructor(options: StdioTransportOptions) {
@@ -53,6 +54,10 @@ export class StdioTransport implements McpTransport {
 
   get pid(): number | undefined {
     return this.child?.pid
+  }
+
+  setNotificationHandler(handler: ((notification: JsonRpcNotification) => void) | undefined): void {
+    this.notificationHandler = handler
   }
 
   private ensureStarted(): ChildProcessWithoutNullStreams {
@@ -193,7 +198,7 @@ export class StdioTransport implements McpTransport {
 
     const message = parsed as Partial<JsonRpcResponse> & Partial<JsonRpcNotification>
     if (typeof message.method === 'string') {
-      this.options.onNotification?.(message as JsonRpcNotification)
+      ;(this.notificationHandler ?? this.options.onNotification)?.(message as JsonRpcNotification)
       return
     }
     if (typeof message.id !== 'number') return

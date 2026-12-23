@@ -669,3 +669,15 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
 - 验收：相关单测 **360/360**、全仓 typecheck、工作区构建、格式检查、全量冒烟
   **317/317**、任务面板 / 上下文详解定向截图 **2/2**。实施记录见
   `plans/agent-core-hardening/artifacts/01-context-and-recovery.md`。
+
+## 2026-12-23 Agent 内核协议、计量与工具执行（阶段 2）
+
+- 官方 MCP SDK 适配落在主进程，内核 hub 通过客户端端口注入；保留自研协议路径
+  作为降级开关。协议版本协商、`tools/list_changed`、完整 JSON Schema、图片与
+  structuredContent 回填进入主路径；resources / prompts 只读且不占工具面。
+- 工具按服务器显式信任与 `readOnlyHint` 决定确认敏感度与并发；结果统一走循环层
+  128000 字符头尾截断；参数经可注入的 Ajv 校验；仅显式幂等只读工具对已分类的
+  瞬时失败重试一次。
+- 预算改用 `js-tiktoken` 端口；任务新增消耗与上下文占用分账，估算用量不混入计费
+  累计与缓存命中率。行为口径见 [06 §4.0.2](./06-agent-core.md) 与 §7，实施记录见
+  `plans/agent-core-hardening/artifacts/02-protocol-and-metering.md`。

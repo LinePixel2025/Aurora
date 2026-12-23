@@ -5,6 +5,7 @@ import {
   applyActivityEvent,
   applyChatEvent,
   applyStreamDelta,
+  applyUsageEvent,
   createSessionActivity,
   createSessionRuntime,
   evictRuntimeIds,
@@ -327,5 +328,53 @@ describe('matchUserMessageEcho（从 useChat 迁入后保持原有语义）', ()
     expect(
       matchUserMessageEcho([local], '继续', 1_700_000_005_000 + USER_MESSAGE_ECHO_WINDOW_MS + 1),
     ).toBe(-1)
+  })
+})
+
+describe('usage 累计口径（阶段 2）', () => {
+  it('估算用量只更新 latest，不进入计费累计与缓存命中分母', () => {
+    const rt = createSessionRuntime('s', 1)
+    const counted = new Set<string>()
+    applyUsageEvent(
+      rt,
+      {
+        type: 'usage',
+        sessionId: 's',
+        requestId: 'r',
+        seq: 1,
+        round: 0,
+        usage: {
+          promptTokens: 100,
+          completionTokens: 20,
+          totalTokens: 120,
+          cachedTokens: 40,
+        },
+      },
+      counted,
+    )
+    applyUsageEvent(
+      rt,
+      {
+        type: 'usage',
+        sessionId: 's',
+        requestId: 'r',
+        seq: 2,
+        round: 1,
+        usage: {
+          promptTokens: 10,
+          completionTokens: 5,
+          totalTokens: 15,
+          estimated: true,
+        },
+      },
+      counted,
+    )
+    expect(rt.usage.totals).toEqual({
+      promptTokens: 100,
+      completionTokens: 20,
+      totalTokens: 120,
+      cachedTokens: 40,
+    })
+    expect(rt.usage.latest?.estimated).toBe(true)
   })
 })

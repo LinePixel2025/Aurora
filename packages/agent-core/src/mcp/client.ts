@@ -6,7 +6,7 @@
  * 失败一律以 `McpError` 抛出，由 `McpClientHub` 降级为状态灯 + 日志。
  */
 import type { LlmToolParameterSchema } from '../llm/types.js'
-import type { ToolResult } from '../tools/registry.js'
+import type { ToolImage, ToolResult } from '../tools/registry.js'
 import { createNoopLogger, type Logger } from '@aurora/shared'
 import { McpError, toMcpError } from './errors.js'
 import { JsonRpcClient, type JsonRpcNotification, type McpTransport } from './jsonrpc.js'
@@ -23,6 +23,44 @@ export interface McpToolInfo {
   name: string
   description: string
   parameters: LlmToolParameterSchema
+  annotations?: {
+    readOnlyHint?: boolean
+    destructiveHint?: boolean
+    idempotentHint?: boolean
+    openWorldHint?: boolean
+  }
+}
+
+export interface McpImageInput {
+  dataBase64: string
+  mimeType: string
+  name?: string
+}
+
+export type McpPersistImage = (image: McpImageInput) => Promise<ToolImage>
+
+export interface McpCallOptions {
+  timeoutMs?: number
+  signal?: AbortSignal
+}
+
+/**
+ * hub 依赖的最小 MCP 客户端端口（docs/06 §7）。
+ * 内核自研客户端与主进程官方 SDK 适配器都实现它，hub 不感知协议库。
+ */
+export interface McpClientLike {
+  readonly server: string
+  readonly isConnected: boolean
+  readonly toolCount: number
+  readonly info: { name: string; version: string } | undefined
+  readonly negotiatedProtocolVersion?: string
+  connect(): Promise<void>
+  refreshTools(): Promise<McpToolInfo[]>
+  listTools(): McpToolInfo[]
+  callTool(name: string, args: unknown, options?: McpCallOptions): Promise<ToolResult>
+  listResources?(): Promise<unknown[]>
+  listPrompts?(): Promise<unknown[]>
+  close(): Promise<void>
 }
 
 export interface McpClientOptions {
@@ -33,18 +71,21 @@ export interface McpClientOptions {
   /** 日志（分页防护等告警）；缺省为空实现 */
   logger?: Logger
   onNotification?(notification: JsonRpcNotification): void
+  persistImage?: McpPersistImage
 }
 
 interface RawTool {
   name?: unknown
   description?: unknown
   inputSchema?: unknown
+  annotations?: unknown
 }
 
 export class McpClient {
   readonly server: string
   private readonly rpc: JsonRpcClient
   private readonly logger: Logger
+  private readonly persistImage: McpPersistImage | undefined
   private tools: McpToolInfo[] = []
   private serverInfo: { name: string; version: string } | undefined
   private protocolVersion = MCP_PROTOCOL_VERSION
@@ -54,6 +95,7 @@ export class McpClient {
   constructor(options: McpClientOptions) {
     this.server = options.server
     this.logger = options.logger ?? createNoopLogger()
+    this.persistImage = options.persistImage
     this.rpc = new JsonRpcClient({
       transport: options.transport,
       ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
@@ -139,6 +181,9 @@ export class McpClient {
         name: tool.name,
         description: typeof tool.description === 'string' ? tool.description : '',
         parameters: normalizeSchema(tool.inputSchema),
+        ...(normalizeAnnotations(tool.annotations) === undefined
+          ? {}
+          : { annotations: normalizeAnnotations(tool.annotations) }),
       }))
     return this.tools
   }
@@ -147,24 +192,43 @@ export class McpClient {
     return [...this.tools]
   }
 
+  async listResources(): Promise<unknown[]> {
+    const result = (await this.rpc.request('resources/list', {})) as { resources?: unknown }
+    return Array.isArray(result?.resources) ? result.resources : []
+  }
+
+  async listPrompts(): Promise<unknown[]> {
+    const result = (await this.rpc.request('prompts/list', {})) as { prompts?: unknown }
+    return Array.isArray(result?.prompts) ? result.prompts : []
+  }
+
+  handleNotification(notification: JsonRpcNotification): void {
+    this.rpc.handleNotification(notification)
+  }
+
   /** 调用一个工具；结果按 MCP `content` 数组拼接为文本。 */
-  async callTool(
-    name: string,
-    args: unknown,
-    options: { timeoutMs?: number } = {},
-  ): Promise<ToolResult> {
+  async callTool(name: string, args: unknown, options: McpCallOptions = {}): Promise<ToolResult> {
+    if (options.signal?.aborted === true) {
+      throw new McpError('E_CLOSED', 'MCP 调用已取消')
+    }
     try {
       const result = (await this.rpc.request(
         'tools/call',
         { name, arguments: args ?? {} },
         options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs },
-      )) as { content?: unknown; isError?: unknown }
+      )) as { content?: unknown; structuredContent?: unknown; isError?: unknown }
 
-      const text = flattenContent(result?.content)
+      const parsed = await parseMcpToolContent(result?.content, this.persistImage)
+      const structured =
+        result?.structuredContent === undefined
+          ? ''
+          : `【structuredContent】\n${safeStringify(result.structuredContent)}`
+      const text = [parsed.text, structured].filter((part) => part !== '').join('\n\n')
       const isError = result?.isError === true
       return {
         content: text === '' ? (isError ? '（工具返回空错误）' : '（工具无输出）') : text,
         ...(isError ? { isError: true } : {}),
+        ...(isError || parsed.images.length === 0 ? {} : { images: parsed.images }),
         summary: truncate(text === '' ? `${name} 无输出` : text, 200),
       }
     } catch (error) {
@@ -181,25 +245,48 @@ export class McpClient {
   }
 }
 
+/** SDK / MCP `tools/list` 的注解只保留内核消费的布尔字段。 */
+export function normalizeAnnotations(raw: unknown): McpToolInfo['annotations'] | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const source = raw as Record<string, unknown>
+  const out: NonNullable<McpToolInfo['annotations']> = {}
+  for (const key of [
+    'readOnlyHint',
+    'destructiveHint',
+    'idempotentHint',
+    'openWorldHint',
+  ] as const) {
+    if (typeof source[key] === 'boolean') out[key] = source[key]
+  }
+  return Object.keys(out).length === 0 ? undefined : out
+}
+
 /** MCP `inputSchema` → `LlmToolParameterSchema`（非对象 schema 一律降级为无参数） */
 export function normalizeSchema(raw: unknown): LlmToolParameterSchema {
   if (typeof raw !== 'object' || raw === null) return { type: 'object', properties: {} }
   const schema = raw as Record<string, unknown>
-  if (schema['type'] !== 'object') return { type: 'object', properties: {} }
+  const hasCombinator =
+    schema['$ref'] !== undefined || schema['anyOf'] !== undefined || schema['oneOf'] !== undefined
+  if (schema['type'] !== 'object' && !hasCombinator) return { type: 'object', properties: {} }
   const properties = schema['properties']
   const required = schema['required']
-  return {
-    type: 'object',
-    ...(typeof properties === 'object' && properties !== null
-      ? { properties: properties as Record<string, unknown> }
-      : { properties: {} }),
-    ...(Array.isArray(required)
-      ? { required: required.filter((item): item is string => typeof item === 'string') }
-      : {}),
-    ...(typeof schema['additionalProperties'] === 'boolean'
-      ? { additionalProperties: schema['additionalProperties'] }
-      : {}),
+  const out: Record<string, unknown> = { ...schema, type: 'object' }
+  out['properties'] =
+    typeof properties === 'object' && properties !== null && !Array.isArray(properties)
+      ? properties
+      : {}
+  if (Array.isArray(required)) {
+    out['required'] = required.filter((item): item is string => typeof item === 'string')
+  } else {
+    delete out['required']
   }
+  if (
+    typeof schema['additionalProperties'] !== 'boolean' &&
+    (typeof schema['additionalProperties'] !== 'object' || schema['additionalProperties'] === null)
+  ) {
+    delete out['additionalProperties']
+  }
+  return out as LlmToolParameterSchema
 }
 
 /** MCP content 数组 → 纯文本（不支持的块类型标注为占位符，不静默丢弃） */
@@ -219,6 +306,65 @@ export function flattenContent(content: unknown): string {
     }
   }
   return parts.join('\n').trim()
+}
+
+export async function parseMcpToolContent(
+  content: unknown,
+  persistImage?: McpPersistImage,
+): Promise<{ text: string; images: ToolImage[] }> {
+  if (typeof content === 'string') return { text: content, images: [] }
+  if (!Array.isArray(content)) return { text: '', images: [] }
+  const parts: string[] = []
+  const images: ToolImage[] = []
+  for (const block of content) {
+    if (typeof block !== 'object' || block === null) continue
+    const item = block as Record<string, unknown>
+    if (item['type'] === 'text' && typeof item['text'] === 'string') {
+      parts.push(item['text'])
+      continue
+    }
+    if (
+      item['type'] === 'image' &&
+      typeof item['data'] === 'string' &&
+      typeof item['mimeType'] === 'string'
+    ) {
+      if (persistImage !== undefined) {
+        try {
+          images.push(
+            await persistImage({
+              dataBase64: item['data'],
+              mimeType: item['mimeType'],
+              ...(typeof item['name'] === 'string' ? { name: item['name'] } : {}),
+            }),
+          )
+          parts.push('[image 内容已附]')
+          continue
+        } catch {
+          // 落盘失败仍保留占位，不把整个工具调用打挂。
+        }
+      }
+      parts.push('[image 内容]')
+      continue
+    }
+    if (item['type'] === 'resource' && typeof item['resource'] === 'object' && item['resource']) {
+      const resource = item['resource'] as Record<string, unknown>
+      if (typeof resource['text'] === 'string') parts.push(resource['text'])
+      else if (typeof resource['blob'] === 'string') {
+        parts.push(`[resource ${String(resource['mimeType'] ?? 'unknown')} 内容]`)
+      }
+      continue
+    }
+    if (typeof item['type'] === 'string') parts.push(`[${item['type']} 内容]`)
+  }
+  return { text: parts.join('\n').trim(), images }
+}
+
+function safeStringify(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return String(value)
+  }
 }
 
 function truncate(text: string, max: number): string {

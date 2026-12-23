@@ -86,6 +86,13 @@ export interface ToolResult {
   content: string
   /** 是否失败；失败的 content 会以"工具错误"形式回填 */
   isError?: boolean
+  /** 工具自报的错误类别；未标注按旧行为处理（不重试）。 */
+  errorKind?: 'transient' | 'permanent'
+  /**
+   * 本次调用是否已经产生副作用。只有工具显式报告 `false`，循环才可能对
+   * transient + idempotent 的只读调用重试一次。
+   */
+  sideEffects?: boolean
   /** 展示给用户的摘要（渲染执行卡片） */
   summary?: string
   /**
@@ -127,6 +134,13 @@ export interface ToolDefinition {
    *    于是「读 → 写 → 读同一处」这种同轮序列仍按模型写下的顺序成立。
    */
   parallel?: boolean
+  /** 工具显式声明重复执行安全；仅循环层的瞬时错误重试会消费它。 */
+  idempotent?: boolean
+  /**
+   * 工具声明的更高结果上限（字符）。实际生效值取它与循环兜底上限的较大者，
+   * 因而不能把兜底压到更低而改变工具既有的自限行为。
+   */
+  maxResultChars?: number
   /**
    * 单次调用的执行上限（毫秒，docs/06 §5）；`0` = 不限，缺省用循环的默认上限。
    *

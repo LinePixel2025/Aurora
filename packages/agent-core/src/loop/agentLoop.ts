@@ -18,6 +18,7 @@ import type {
   LlmImageInput,
   LlmImageResolver,
   LlmToolDefinition,
+  LlmToolParameterSchema,
   ReasoningEffortLevel,
 } from '../llm/types.js'
 import type {
@@ -52,6 +53,24 @@ import {
  * 只是正常情况下没人会再看到它。
  */
 export const RUNAWAY_MAX_ROUNDS = 512
+
+/** 循环层统一结果兜底（字符）；工具可声明更高上限，不能借此压低既有自限。 */
+export const TOOL_RESULT_MAX_CHARS = 128_000
+const TOOL_RESULT_HEAD_RATIO = 0.6
+
+export interface ToolInputValidation {
+  ok: boolean
+  /** 校验器缺失或 schema 编译失败时跳过，不阻断调用。 */
+  skipped?: boolean
+  /** 失败时可直接回填给模型的可执行说明。 */
+  message?: string
+}
+
+export type ToolInputValidator = (input: {
+  toolName: string
+  schema: LlmToolParameterSchema
+  value: unknown
+}) => ToolInputValidation
 
 /**
  * 子代理（`task`，§19）的轮次上限：它没有用户盯着、也没有「继续」可点，
@@ -185,6 +204,8 @@ export interface AgentLoopOptions {
   contextWindow?: number
   /** token 计数端口；缺省用保守字符估算，预算口径不是计费口径。 */
   countTokens?: CountTokens
+  /** 工具入参 JSON Schema 校验端口；缺省 / 返回 skipped 时保持旧行为。 */
+  validateToolInput?: ToolInputValidator
   /** 请求级输出上限；0 / 缺省 = 不下发。 */
   maxTokens?: number
   /** 运行档的本次任务 token 硬闸门；缺省关闭。 */
@@ -388,9 +409,13 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
   const toolNames = createToolNameCodec(options.toolNameScope ?? options.tools.toLlmTools())
   let pending = false
   let pendingReason: 'max-rounds' | 'budget' | 'aborted' | undefined
-  /** 本次请求累计消耗（只累加 provider 回传的真实用量，不估算）—— v34 起**只统计、不做闸门** */
+  /**
+   * 本次请求的**新增** token 累计：首轮 prompt + 后续 prompt 增量 + completion。
+   * 同一份历史会在每一轮重放，直接累加每轮 totalTokens 会把上下文重复计账。
+   */
   let usedTokens = 0
   let addedTokens = 0
+  let previousPromptTokens = 0
   let stickyCompacting = false
   const countTokens = options.countTokens ?? conservativeTokenCount
 
@@ -645,10 +670,15 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
     // 是输入框底部「上下文详解」的唯一分母/分子来源（docs/06 §16.2）
     if (usage !== undefined) {
       yield { type: 'usage', round, usage }
-      // 预算累计（v15）：只认 provider 回传的 `totalTokens`，缺字段时按输入+输出近似
-      usedTokens +=
-        usage.totalTokens > 0 ? usage.totalTokens : usage.promptTokens + usage.completionTokens
-      // 本次任务的「新增 token」只看模型生成量；promptTokens 含历史重放，不能逐轮重复计。
+      // job.budget / done.usedTokens 记的是「不重复计上下文的新增消耗」：
+      // 首轮 prompt 全算新增；后续只算比上一轮多出来的 prompt（新增工具结果 / 用户插话等）。
+      // usage 事件本身仍原样透传 provider 数值，上下文仪表继续读 promptTokens 占用值。
+      const prompt = Math.max(0, usage.promptTokens)
+      const promptDelta =
+        previousPromptTokens === 0 ? prompt : Math.max(0, prompt - previousPromptTokens)
+      previousPromptTokens = prompt
+      usedTokens += promptDelta + Math.max(0, usage.completionTokens)
+      // 硬闸门只看模型生成量；没有 completion 时用估算总量兜底。
       addedTokens +=
         usage.completionTokens > 0
           ? usage.completionTokens
@@ -1494,6 +1524,33 @@ async function runTool(
     return { content: message, summary: message, state: 'error' }
   }
 
+  if (options.validateToolInput !== undefined) {
+    let validation: ToolInputValidation
+    try {
+      validation = options.validateToolInput({
+        toolName: call.name,
+        schema: tool.parameters,
+        value: input,
+      })
+    } catch (error) {
+      // 校验器自身异常不能变成新的硬依赖：跳过并让工具照常执行 / 走自己的校验。
+      validation = {
+        ok: true,
+        skipped: true,
+        message: error instanceof Error ? error.message : String(error),
+      }
+    }
+    if (!validation.ok) {
+      const message = validation.message?.trim() || '工具参数未通过 JSON Schema 校验'
+      options.onToolCall?.({
+        name: call.name,
+        sensitivity: tool.sensitivity ?? 'safe',
+        isError: true,
+      })
+      return { content: message, summary: truncate(message, 200), state: 'error' }
+    }
+  }
+
   // 敏感工具执行前的用户确认（docs/06 §5）。
   // 未接确认钩子时保持既有行为（仅标记 sensitivity + 日志留痕）。
   //
@@ -1545,22 +1602,22 @@ async function runTool(
     if (outerSignal.aborted) callController.abort(outerSignal.reason)
     else outerSignal.addEventListener('abort', onOuterAbort, { once: true })
   }
-  const running = tool.execute(input, {
-    sessionId: options.sessionId,
-    toolCallId: call.id,
-    signal: callController.signal,
-    ...(emitProgress === undefined ? {} : { emitProgress }),
-    ...(approvedByUser ? { approvedByUser: true } : {}),
-    ...(nextStepHint === undefined ? {} : { nextStepHint }),
-  })
-  // 超时之后这次调用可能仍在后台跑完：它的拒绝没有人接会变成 unhandledRejection，
-  // 而循环此刻已经把「超时」回填给模型了 —— 挂一个 catch 只做兜底，不改变已给出的结果。
-  running.catch(() => undefined)
+  const invoke = async (): Promise<ToolResult> => {
+    const running = tool.execute(input, {
+      sessionId: options.sessionId,
+      toolCallId: call.id,
+      signal: callController.signal,
+      ...(emitProgress === undefined ? {} : { emitProgress }),
+      ...(approvedByUser ? { approvedByUser: true } : {}),
+      ...(nextStepHint === undefined ? {} : { nextStepHint }),
+    })
+    // 超时之后这次调用可能仍在后台跑完：它的拒绝没有人接会变成 unhandledRejection，
+    // 而循环此刻已经把「超时」回填给模型了 —— 挂一个 catch 只做兜底，不改变已给出的结果。
+    running.catch(() => undefined)
 
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const result =
-      timeoutMs > 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return timeoutMs > 0
         ? await new Promise<ToolResult>((resolve, reject) => {
             timer = setTimeout(() => {
               // 先中止再拒绝：工具据此收尾（`run_command` 会杀进程树），别让它背后空跑
@@ -1572,28 +1629,58 @@ async function runTool(
             running.then(resolve, reject)
           })
         : await running
-    const isError = result.isError === true
-    options.onToolCall?.({ name: call.name, sensitivity: tool.sensitivity ?? 'safe', isError })
-    const summary = result.summary ?? truncate(result.content, 200)
-    return {
-      content:
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
+  }
+
+  try {
+    let attempt = 0
+    for (;;) {
+      const result = await invoke()
+      const isError = result.isError === true
+      options.onToolCall?.({ name: call.name, sensitivity: tool.sensitivity ?? 'safe', isError })
+      const retryable =
+        attempt === 0 &&
+        isError &&
+        result.errorKind === 'transient' &&
+        result.sideEffects === false &&
+        tool.idempotent === true &&
+        tool.sensitivity !== 'confirm'
+      if (retryable) {
+        attempt += 1
+        continue
+      }
+
+      const raw =
         result.content === ''
           ? isError
-            ? '（工具返回空错误）'
+            ? result.errorKind === 'permanent'
+              ? '工具报告永久性失败但未说明原因；请先检查参数、目标是否存在与权限，不要原样重复调用。'
+              : '（工具返回空错误）'
             : '（工具无输出）'
-          : result.content,
-      summary,
-      state: isError ? 'error' : 'success',
-      // 工具自报的最终子代理快照（仅 `task`）原样带上，随工具卡持久化
-      ...(result.subagent === undefined ? {} : { subagent: result.subagent }),
-      // 工具产出 / 读到的图片（图像工具，docs/06 §25）：失败的调用不回传图片分片 ——
-      // `isError` 的结果里带上图片会让模型看到"读失败但图在这儿"的自相矛盾输入
-      ...(!isError && result.images !== undefined && result.images.length > 0
-        ? { images: result.images }
-        : {}),
-      ...(!isError && result.displayImages !== undefined && result.displayImages.length > 0
-        ? { displayImages: [...result.displayImages] }
-        : {}),
+          : result.content
+      const resultLimit = Math.max(TOOL_RESULT_MAX_CHARS, tool.maxResultChars ?? 0)
+      const content = truncateToolResult(raw, resultLimit)
+      const summary = truncate(
+        result.summary ?? (isError && result.errorKind === 'permanent' ? `永久错误：${raw}` : raw),
+        200,
+      )
+      return {
+        content,
+        summary,
+        state: isError ? 'error' : 'success',
+        // 工具自报的最终子代理快照（仅 `task`）原样带上，随工具卡持久化
+        ...(result.subagent === undefined ? {} : { subagent: result.subagent }),
+        // 工具产出 / 读到的图片（图像工具，docs/06 §25）：失败的调用不回传图片分片 ——
+        // `isError` 的结果里带上图片会让模型看到"读失败但图在这儿"的自相矛盾输入
+        ...(!isError && result.images !== undefined && result.images.length > 0
+          ? { images: result.images }
+          : {}),
+        ...(!isError && result.displayImages !== undefined && result.displayImages.length > 0
+          ? { displayImages: [...result.displayImages] }
+          : {}),
+      }
     }
   } catch (error) {
     options.onToolCall?.({
@@ -1621,7 +1708,6 @@ async function runTool(
       state: 'error',
     }
   } finally {
-    if (timer !== undefined) clearTimeout(timer)
     outerSignal?.removeEventListener('abort', onOuterAbort)
   }
 }
@@ -1643,4 +1729,17 @@ function formatDuration(ms: number): string {
 function truncate(text: string, max: number): string {
   const compact = text.replace(/\s+/g, ' ').trim()
   return compact.length <= max ? compact : `${compact.slice(0, max)}…`
+}
+
+/** 统一头尾截断：错误信息与堆栈常在尾部，保留头 60% + 尾 40% 并给出明确缺口。 */
+export function truncateToolResult(content: string, maxChars: number): string {
+  if (maxChars <= 0 || content.length <= maxChars) return content
+  const headLength = Math.floor(maxChars * TOOL_RESULT_HEAD_RATIO)
+  const tailLength = Math.max(0, maxChars - headLength)
+  const omitted = content.length - headLength - tailLength
+  return (
+    content.slice(0, headLength) +
+    `\n\n…（工具结果已截断 ${omitted} 字符；还有更多内容，请缩小范围后重试）…\n\n` +
+    (tailLength > 0 ? content.slice(-tailLength) : '')
+  )
 }

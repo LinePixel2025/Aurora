@@ -80,7 +80,9 @@ export interface LlmToolParameterSchema {
   type: 'object'
   properties?: Record<string, unknown>
   required?: string[]
-  additionalProperties?: boolean
+  additionalProperties?: boolean | Record<string, unknown>
+  /** 其余 JSON Schema 关键字（$defs / $ref / anyOf / oneOf 等）原样保真。 */
+  [keyword: string]: unknown
 }
 
 export interface LlmToolDefinition {

@@ -22,6 +22,7 @@ export * from './session/store.js'
 
 // 执行层（docs/06 §5）
 export * from './loop/agentLoop.js'
+export * from './loop/contextBudget.js'
 
 // 编排层（docs/06 §5）
 export * from './context/systemPrompt.js'

@@ -185,3 +185,7 @@ OS 级沙箱（AppContainer / 受限令牌 / 作业对象）· Anthropic 原生�
 - 2026-12-23：阶段 1（T1.1–T1.9）完成实现与验收：相关单测 360/360、全仓 typecheck、
   全量冒烟 317/317、定向界面截图 2/2；记录见 `artifacts/01-context-and-recovery.md`。
   涉及共享 IPC 契约的改动已提交并合入 `main`（`b73ec90`）；后续阶段从该提交继续。
+- 2026-12-23：阶段 2（T2.1–T2.6）完成实现与验收：官方 MCP SDK 主进程适配、信任 /
+  只读 / 并发策略、js-tiktoken 计量与用量分账、Ajv 入参校验、结果兜底上限与保守幂等
+  重试全部落地；全仓 3739 条单测、全量冒烟 317/317、typecheck / desktop build 通过。
+  记录见 `artifacts/02-protocol-and-metering.md` 与 `artifacts/02-mcp-spike.md`。

@@ -269,12 +269,15 @@ export function applyUsageEvent(
   }
   rt.usage = {
     latest: event.usage,
-    totals: {
-      promptTokens: rt.usage.totals.promptTokens + event.usage.promptTokens,
-      completionTokens: rt.usage.totals.completionTokens + event.usage.completionTokens,
-      totalTokens: rt.usage.totals.totalTokens + event.usage.totalTokens,
-      cachedTokens: (rt.usage.totals.cachedTokens ?? 0) + (event.usage.cachedTokens ?? 0),
-    },
+    totals:
+      event.usage.estimated === true
+        ? rt.usage.totals
+        : {
+            promptTokens: rt.usage.totals.promptTokens + event.usage.promptTokens,
+            completionTokens: rt.usage.totals.completionTokens + event.usage.completionTokens,
+            totalTokens: rt.usage.totals.totalTokens + event.usage.totalTokens,
+            cachedTokens: (rt.usage.totals.cachedTokens ?? 0) + (event.usage.cachedTokens ?? 0),
+          },
   }
 }
 

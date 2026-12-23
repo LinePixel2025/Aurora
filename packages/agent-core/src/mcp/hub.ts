@@ -10,15 +10,19 @@
 import type { McpServerConfig, McpServerStatus, Logger } from '@aurora/shared'
 import { createNoopLogger } from '@aurora/shared'
 import type { ToolDefinition, ToolRegistry } from '../tools/registry.js'
-import { McpClient, type McpToolInfo } from './client.js'
+import { McpClient, type McpClientLike, type McpPersistImage, type McpToolInfo } from './client.js'
 import { McpError, toMcpError } from './errors.js'
-import type { McpTransport } from './jsonrpc.js'
+import type { JsonRpcNotification, McpTransport } from './jsonrpc.js'
 import { HttpTransport, StdioTransport } from './transports.js'
 
 export interface McpServerDefinition {
   name: string
   transport: 'stdio' | 'http'
   enabled: boolean
+  /** 用户显式信任该服务器：工具免确认（仍须用户主动配置）。 */
+  autoApprove?: boolean
+  /** 该服务器只暴露带 readOnlyHint 的工具。 */
+  readonly?: boolean
   command?: string
   args?: string[]
   url?: string
@@ -39,6 +43,16 @@ export interface TransportHooks {
   onExit?(info: { code: number | null; signal: string | null }): void
 }
 
+export interface McpClientFactoryOptions {
+  server: string
+  definition: McpServerDefinition
+  timeoutMs: number
+  logger: Logger
+  fetch?: typeof fetch
+  onToolsChanged?(): void
+  onExit?(info: { code: number | null; signal: string | null }): void
+}
+
 export interface McpClientHubOptions {
   tools: ToolRegistry
   logger?: Logger
@@ -53,12 +67,16 @@ export interface McpClientHubOptions {
   resolveFetch?: () => typeof fetch | undefined
   /** 注入传输实现（单测用假传输）；`hooks.onExit` 用于 stdio 意外退出自动重连 */
   createTransport?(definition: McpServerDefinition, hooks?: TransportHooks): McpTransport
+  /** 注入协议客户端（主进程官方 SDK 适配）；缺省使用内核自研 McpClient。 */
+  createClient?(options: McpClientFactoryOptions): McpClientLike
+  /** 图片块落盘端口；内核不碰文件系统，真实实现由主进程注入。 */
+  persistImage?: McpPersistImage
   onStatusChanged?(statuses: McpServerStatus[]): void
 }
 
 interface ServerEntry {
   definition: McpServerDefinition
-  client: McpClient | undefined
+  client: McpClientLike | undefined
   state: McpServerStatus['state']
   toolCount: number
   lastError: string | undefined
@@ -101,6 +119,8 @@ export class McpClientHub {
     definition: McpServerDefinition,
     hooks?: TransportHooks,
   ) => McpTransport
+  private readonly createClient: ((options: McpClientFactoryOptions) => McpClientLike) | undefined
+  private readonly persistImage: McpPersistImage | undefined
   private readonly onStatusChanged: ((statuses: McpServerStatus[]) => void) | undefined
   private readonly resolveFetch: (() => typeof fetch | undefined) | undefined
   private readonly entries = new Map<string, ServerEntry>()
@@ -117,6 +137,8 @@ export class McpClientHub {
     this.createTransport =
       options.createTransport ??
       ((definition, hooks) => defaultTransport(definition, this.fetchFor(definition), hooks))
+    this.createClient = options.createClient
+    this.persistImage = options.persistImage
     this.onStatusChanged = options.onStatusChanged
   }
 
@@ -209,6 +231,36 @@ export class McpClientHub {
     return parts[1]
   }
 
+  /** 只读 resources：不进工具面，仅供程序化查询。 */
+  async listResources(server: string): Promise<unknown[]> {
+    const entry = this.entries.get(server)
+    if (entry === undefined) return []
+    await this.ensureConnected(entry)
+    const client = entry.client
+    if (client?.listResources === undefined) return []
+    try {
+      return await client.listResources()
+    } catch (error) {
+      this.logger.warn('MCP resources 读取失败', { server, error: String(error) })
+      return []
+    }
+  }
+
+  /** 只读 prompts：不进工具面，仅供程序化查询。 */
+  async listPrompts(server: string): Promise<unknown[]> {
+    const entry = this.entries.get(server)
+    if (entry === undefined) return []
+    await this.ensureConnected(entry)
+    const client = entry.client
+    if (client?.listPrompts === undefined) return []
+    try {
+      return await client.listPrompts()
+    } catch (error) {
+      this.logger.warn('MCP prompts 读取失败', { server, error: String(error) })
+      return []
+    }
+  }
+
   async close(): Promise<void> {
     this.closed = true
     for (const entry of this.entries.values()) {
@@ -238,40 +290,57 @@ export class McpClientHub {
     this.emit()
 
     const task = (async () => {
-      // 退出回调先于 client 创建注册：用 holder 持有引用，供退出事件做连接身份判定
-      const holder: { client: McpClient | undefined } = { client: undefined }
-      let transport: McpTransport
+      let client: McpClientLike | undefined
+      const onExit = (info: { code: number | null; signal: string | null }): void => {
+        if (client !== undefined) this.handleTransportExit(entry, client, info)
+      }
       try {
-        transport = this.createTransport(definition, {
-          onExit: (info) => {
-            if (holder.client !== undefined) this.handleTransportExit(entry, holder.client, info)
-          },
-        })
+        if (this.createClient !== undefined) {
+          const fetched = this.fetchFor(definition)
+          client = this.createClient({
+            server: definition.name,
+            definition,
+            timeoutMs: this.timeoutMs,
+            logger: this.logger,
+            ...(fetched === undefined ? {} : { fetch: fetched }),
+            onToolsChanged: () => this.rebalanceTools(),
+            onExit,
+          })
+        } else {
+          const transport = this.createTransport(definition, { onExit })
+          const legacy = new McpClient({
+            server: definition.name,
+            transport,
+            timeoutMs: this.timeoutMs,
+            logger: this.logger,
+            ...(this.persistImage === undefined ? {} : { persistImage: this.persistImage }),
+            onNotification: (notification) => {
+              if (notification.method === 'notifications/tools/list_changed') {
+                void legacy
+                  .refreshTools()
+                  .then(() => this.rebalanceTools())
+                  .catch((error: unknown) =>
+                    this.logger.warn('MCP 工具清单刷新失败', {
+                      server: definition.name,
+                      error: String(error),
+                    }),
+                  )
+              }
+            },
+          })
+          client = legacy
+          ;(
+            transport as McpTransport & {
+              setNotificationHandler?(
+                handler: ((notification: JsonRpcNotification) => void) | undefined,
+              ): void
+            }
+          ).setNotificationHandler?.((notification) => legacy.handleNotification(notification))
+        }
       } catch (error) {
         this.markError(entry, toMcpError(error, 'E_SPAWN'))
         return
       }
-
-      const client = new McpClient({
-        server: definition.name,
-        transport,
-        timeoutMs: this.timeoutMs,
-        logger: this.logger,
-        onNotification: (notification) => {
-          if (notification.method === 'notifications/tools/list_changed') {
-            void client
-              .refreshTools()
-              .then(() => this.rebalanceTools())
-              .catch((error: unknown) =>
-                this.logger.warn('MCP 工具清单刷新失败', {
-                  server: definition.name,
-                  error: String(error),
-                }),
-              )
-          }
-        },
-      })
-      holder.client = client
 
       try {
         await client.connect()
@@ -322,12 +391,18 @@ export class McpClientHub {
 
     let remaining = MCP_TOOL_FACE_LIMIT
     const skipped: string[] = []
+    const readOnlyFiltered: string[] = []
     for (const item of connected) {
       const client = item.client
       if (client === undefined) continue
-      const tools = [...client.listTools()].sort((a, b) =>
-        a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-      )
+      const tools = [...client.listTools()]
+        .filter((tool) => {
+          if (item.definition.readonly !== true) return true
+          const readOnly = tool.annotations?.readOnlyHint === true
+          if (!readOnly) readOnlyFiltered.push(mcpToolName(item.definition.name, tool.name))
+          return readOnly
+        })
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
       const kept = tools.slice(0, remaining)
       remaining -= kept.length
       for (const tool of kept) this.registerTool(item, tool)
@@ -346,19 +421,33 @@ export class McpClientHub {
       })
     }
     this.lastSkippedKey = key
+    if (readOnlyFiltered.length > 0) {
+      this.logger.info('MCP 只读服务器已过滤非只读工具', {
+        servers: connected
+          .filter((item) => item.definition.readonly === true)
+          .map((item) => item.definition.name),
+        tools: readOnlyFiltered.slice(0, 20),
+      })
+    }
   }
 
   /** 注册单个 MCP 工具；`execute` 在断线时按「服务器不可用」回填，不抛到循环。 */
   private registerTool(entry: ServerEntry, tool: McpToolInfo): void {
     const server = entry.definition.name
     const name = mcpToolName(server, tool.name)
+    const trusted = entry.definition.autoApprove === true
+    const readOnly = tool.annotations?.readOnlyHint === true
+    const sensitivity: 'safe' | 'confirm' = trusted ? 'safe' : 'confirm'
+    const parallel = trusted && readOnly
     const definition: ToolDefinition = {
       name,
       description:
         tool.description === '' ? `MCP 工具 ${tool.name}（${server}）` : tool.description,
       parameters: tool.parameters,
-      // 敏感确认交互归 P5（docs/06 §5）；此处仅标记 + 日志留痕
-      sensitivity: 'confirm',
+      sensitivity,
+      // 只有「用户显式信任 + 工具自报只读」才允许相邻并发；confirm 永不并发。
+      parallel,
+      ...(readOnly ? { idempotent: true } : {}),
       execute: async (input, ctx) => {
         await this.ensureConnected(entry)
         const active = entry.client
@@ -370,13 +459,17 @@ export class McpClientHub {
             summary: reason,
           }
         }
-        const result = await active.callTool(tool.name, input)
-        this.logger.debug('MCP 工具调用完成', {
+        const result = await active.callTool(tool.name, input, { signal: ctx.signal })
+        const audit = {
           server,
           tool: tool.name,
           session: ctx.sessionId,
-          sensitivity: 'confirm',
-        })
+          sensitivity,
+          autoApprove: trusted,
+        }
+        // 免确认路径必须逐次留审计记录；确认路径沿用 debug，避免正常操作刷屏。
+        if (trusted) this.logger.info('MCP 工具调用完成', audit)
+        else this.logger.debug('MCP 工具调用完成', audit)
         return result
       },
     }
@@ -422,7 +515,7 @@ export class McpClientHub {
    */
   private handleTransportExit(
     entry: ServerEntry,
-    client: McpClient,
+    client: McpClientLike,
     info: { code: number | null; signal: string | null },
   ): void {
     if (this.closed) return
@@ -552,6 +645,8 @@ function sameDefinition(a: McpServerDefinition, b: McpServerDefinition): boolean
   return (
     a.transport === b.transport &&
     a.enabled === b.enabled &&
+    (a.autoApprove ?? false) === (b.autoApprove ?? false) &&
+    (a.readonly ?? false) === (b.readonly ?? false) &&
     (a.command ?? '') === (b.command ?? '') &&
     (a.url ?? '') === (b.url ?? '') &&
     JSON.stringify(a.args ?? []) === JSON.stringify(b.args ?? []) &&
@@ -569,6 +664,8 @@ export function toServerDefinitions(
     name: server.name,
     transport: server.transport,
     enabled: server.enabled,
+    autoApprove: server.autoApprove === true,
+    readonly: server.readonly === true,
     ...(server.command === undefined ? {} : { command: server.command }),
     ...(server.args === undefined ? {} : { args: server.args }),
     ...(server.url === undefined ? {} : { url: server.url }),

@@ -30,6 +30,7 @@ import {
   runAgentLoop,
   type ConfirmDecision,
   type LoopProvider,
+  type ToolInputValidator,
 } from '../loop/agentLoop.js'
 import {
   calculateHistoryTokenBudget,
@@ -156,6 +157,8 @@ export interface AgentHostDeps {
   maxChars?: number
   /** 预算 token 计数端口；缺省为保守字符估算，T2.3 可注入真实 tokenizer。 */
   countTokens?: CountTokens
+  /** 工具入参 JSON Schema 校验端口；缺省 / 跳过时保持旧行为。 */
+  validateToolInput?: ToolInputValidator
   /**
    * 长上下文摘要（docs/06 §4）：截断丢弃的旧消息交给它压成一段摘要，
    * 跨轮次累计后注入系统提示词。未注入 / 失败时行为与纯截断一致。
@@ -872,7 +875,8 @@ export class KernelAgentHost implements AgentHostContract {
           : (persistedAuto?.summary ?? persistedCompact)
       const inMemorySummary = this.summaries.get(sessionId) ?? persistedSummary
       const previousSummary = quickWindowActive ? undefined : inMemorySummary
-      const countTokens = this.deps.countTokens ?? conservativeTokenCount
+      const rawCountTokens = this.deps.countTokens ?? conservativeTokenCount
+      const countTokens: CountTokens = (text) => rawCountTokens(text, input.config.model)
       const historyTokenBudget = calculateHistoryTokenBudget({
         contextWindow: input.config.contextWindow ?? 0,
         systemPrompt: makeSystemPrompt(previousSummary),
@@ -990,6 +994,9 @@ export class KernelAgentHost implements AgentHostContract {
           : { maxTokens: input.config.maxOutputTokens }),
         maxRequestTokens: profile?.maxRequestTokens ?? DEFAULT_REQUEST_TOKEN_HARD_LIMIT,
         countTokens,
+        ...(this.deps.validateToolInput === undefined
+          ? {}
+          : { validateToolInput: this.deps.validateToolInput }),
         systemPrompt,
         userInput,
         ...(extraContext === undefined ? {} : { extraContext }),

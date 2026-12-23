@@ -5,7 +5,7 @@ import { DEFAULT_MAX_CHARS } from '../session/history.js'
  * 预算口径只依赖这个纯函数端口。阶段 2 接入真实 tokenizer 后替换实现即可，
  * 上层不再各算一套。缺省的 1/3 系数刻意偏保守：它服务上下文安全，不用于计费。
  */
-export type CountTokens = (text: string) => number
+export type CountTokens = (text: string, model?: string) => number
 
 export const CONTEXT_HISTORY_RATIO = 0.6
 export const CONTEXT_OUTPUT_RATIO = 0.15

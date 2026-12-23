@@ -442,12 +442,40 @@ export class SessionStore {
     await this.ensureLoaded(id)
     const current = this.metaCache.get(id) ?? {}
     const prev = current.usage
+    if (usage.estimated === true) {
+      const next: SessionUsageStats = {
+        promptTokens: prev?.promptTokens ?? 0,
+        completionTokens: prev?.completionTokens ?? 0,
+        totalTokens: prev?.totalTokens ?? 0,
+        cachedTokens: prev?.cachedTokens ?? 0,
+        rounds: prev?.rounds ?? 0,
+        estimatedRounds: (prev?.estimatedRounds ?? 0) + 1,
+        estimatedPromptTokens: (prev?.estimatedPromptTokens ?? 0) + Math.max(0, usage.promptTokens),
+        estimatedCompletionTokens:
+          (prev?.estimatedCompletionTokens ?? 0) + Math.max(0, usage.completionTokens),
+        estimatedTotalTokens: (prev?.estimatedTotalTokens ?? 0) + Math.max(0, usage.totalTokens),
+      }
+      this.metaCache.set(id, { ...current, usage: next })
+      this.dirty.add(id)
+      this.scheduleWrite(id)
+      return
+    }
     const next: SessionUsageStats = {
       promptTokens: (prev?.promptTokens ?? 0) + Math.max(0, usage.promptTokens),
       completionTokens: (prev?.completionTokens ?? 0) + Math.max(0, usage.completionTokens),
       totalTokens: (prev?.totalTokens ?? 0) + Math.max(0, usage.totalTokens),
       cachedTokens: (prev?.cachedTokens ?? 0) + Math.max(0, usage.cachedTokens ?? 0),
       rounds: (prev?.rounds ?? 0) + 1,
+      ...(prev?.estimatedRounds === undefined ? {} : { estimatedRounds: prev.estimatedRounds }),
+      ...(prev?.estimatedPromptTokens === undefined
+        ? {}
+        : { estimatedPromptTokens: prev.estimatedPromptTokens }),
+      ...(prev?.estimatedCompletionTokens === undefined
+        ? {}
+        : { estimatedCompletionTokens: prev.estimatedCompletionTokens }),
+      ...(prev?.estimatedTotalTokens === undefined
+        ? {}
+        : { estimatedTotalTokens: prev.estimatedTotalTokens }),
     }
     this.metaCache.set(id, { ...current, usage: next })
     this.dirty.add(id)
@@ -1709,7 +1737,25 @@ function normalizeUsageStats(value: unknown): SessionUsageStats | undefined {
   ) {
     return undefined
   }
-  return { promptTokens, completionTokens, totalTokens, cachedTokens, rounds }
+  const estimatedRounds = nonNegativeNumber(candidate['estimatedRounds'])
+  const estimatedPromptTokens = nonNegativeNumber(candidate['estimatedPromptTokens'])
+  const estimatedCompletionTokens = nonNegativeNumber(candidate['estimatedCompletionTokens'])
+  const estimatedTotalTokens = nonNegativeNumber(candidate['estimatedTotalTokens'])
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens,
+    cachedTokens,
+    rounds,
+    ...(estimatedRounds === undefined ? {} : { estimatedRounds }),
+    ...(estimatedPromptTokens === undefined ? {} : { estimatedPromptTokens }),
+    ...(estimatedCompletionTokens === undefined ? {} : { estimatedCompletionTokens }),
+    ...(estimatedTotalTokens === undefined ? {} : { estimatedTotalTokens }),
+  }
+}
+
+function nonNegativeNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
 }
 
 /** 压缩留痕归化（`normalizeMeta` 用）：summary 非空 + at / upToMessageId 齐全才算有效 */

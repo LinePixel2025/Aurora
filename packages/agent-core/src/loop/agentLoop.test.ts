@@ -3,6 +3,7 @@ import {
   buildNextHints,
   planParallelGroups,
   runAgentLoop,
+  TOOL_RESULT_MAX_CHARS,
   type AgentLoopEvent,
   type ConfirmDecision,
   type LoopProvider,
@@ -1263,6 +1264,214 @@ describe('runAgentLoop', () => {
         events.filter((event) => event.type === 'tool').map((event) => event.call.state),
       ).toEqual(['running', 'error'])
     })
+  })
+})
+
+describe('阶段 2：入参校验、结果兜底与错误重试', () => {
+  it('JSON.parse 后调用校验端口，失败不执行工具', async () => {
+    const rec = createRecorder()
+    const tools = new ToolRegistry()
+    let executed = 0
+    tools.register({
+      name: 'echo',
+      description: 'echo',
+      parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+      execute: async () => {
+        executed += 1
+        return { content: 'ok' }
+      },
+    })
+    const provider = createFakeProvider([
+      { toolCalls: [{ id: 'c1', name: 'echo', arguments: '{}' }] },
+      { text: '已修正' },
+    ])
+    await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools,
+        sessionId: 's',
+        validateToolInput: ({ schema, value }) => {
+          const required = schema.required ?? []
+          const record = value as Record<string, unknown>
+          const missing = required.find((key) => record[key] === undefined)
+          return missing === undefined
+            ? { ok: true }
+            : { ok: false, message: `工具参数校验失败：字段 ${missing} 缺失` }
+        },
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    expect(executed).toBe(0)
+    expect(rec.messages.find((item) => item.role === 'tool')?.content).toContain('字段 text 缺失')
+  })
+
+  it('循环兜底保留头尾并标注截断字符数，工具声明更高上限时放宽', async () => {
+    const rec = createRecorder()
+    const tools = new ToolRegistry()
+    const huge = 'A'.repeat(TOOL_RESULT_MAX_CHARS + 1_000) + 'Z'.repeat(100)
+    tools.register({
+      name: 'huge',
+      description: 'huge',
+      parameters: { type: 'object', properties: {} },
+      execute: async () => ({ content: huge }),
+    })
+    const provider = createFakeProvider([
+      { toolCalls: [{ id: 'c1', name: 'huge', arguments: '{}' }] },
+      { text: 'done' },
+    ])
+    await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools,
+        sessionId: 's',
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    const toolMessage = rec.messages.find((item) => item.role === 'tool')
+    expect(toolMessage?.content.length).toBeLessThan(huge.length)
+    expect(toolMessage?.content).toContain('已截断 1100 字符')
+    expect(toolMessage?.content.startsWith('A')).toBe(true)
+    expect(toolMessage?.content.endsWith('Z'.repeat(100))).toBe(true)
+
+    const relaxed = new ToolRegistry()
+    relaxed.register({
+      name: 'huge',
+      description: 'huge',
+      parameters: { type: 'object', properties: {} },
+      maxResultChars: TOOL_RESULT_MAX_CHARS + 2_000,
+      execute: async () => ({ content: huge }),
+    })
+    const rec2 = createRecorder()
+    await drain(
+      runAgentLoop({
+        provider: createFakeProvider([
+          { toolCalls: [{ id: 'c2', name: 'huge', arguments: '{}' }] },
+          { text: 'done' },
+        ]),
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools: relaxed,
+        sessionId: 's',
+        append: rec2.append,
+        updateToolCall: rec2.updateToolCall,
+      }),
+    )
+    expect(rec2.messages.find((item) => item.role === 'tool')?.content).toBe(huge)
+  })
+
+  it('仅幂等、非确认、无副作用的瞬时错误重试一次', async () => {
+    async function runCase(
+      result: (attempt: number) => ToolResult,
+      sensitivity?: 'safe' | 'confirm',
+    ) {
+      let calls = 0
+      const tools = new ToolRegistry()
+      tools.register({
+        name: 'flaky',
+        description: 'flaky',
+        parameters: { type: 'object', properties: {} },
+        idempotent: true,
+        ...(sensitivity === undefined ? {} : { sensitivity }),
+        execute: async () => {
+          calls += 1
+          return result(calls)
+        },
+      })
+      const rec = createRecorder()
+      await drain(
+        runAgentLoop({
+          provider: createFakeProvider([
+            { toolCalls: [{ id: 'c1', name: 'flaky', arguments: '{}' }] },
+            { text: 'done' },
+          ]),
+          model: 'm',
+          systemPrompt: 'sys',
+          userInput: 'x',
+          history: [],
+          tools,
+          sessionId: 's',
+          append: rec.append,
+          updateToolCall: rec.updateToolCall,
+        }),
+      )
+      return { calls, content: rec.messages.find((item) => item.role === 'tool')?.content }
+    }
+
+    const transientSuccess = await runCase((attempt) =>
+      attempt === 1
+        ? {
+            content: '临时失败',
+            isError: true,
+            errorKind: 'transient',
+            sideEffects: false,
+          }
+        : { content: '成功' },
+    )
+    expect(transientSuccess.calls).toBe(2)
+    expect(transientSuccess.content).toBe('成功')
+
+    const withSideEffects = await runCase(() => ({
+      content: '已经写入一部分',
+      isError: true,
+      errorKind: 'transient',
+      sideEffects: true,
+    }))
+    expect(withSideEffects.calls).toBe(1)
+
+    const confirm = await runCase(
+      () => ({
+        content: '临时失败',
+        isError: true,
+        errorKind: 'transient',
+        sideEffects: false,
+      }),
+      'confirm',
+    )
+    expect(confirm.calls).toBe(1)
+
+    const unclassified = await runCase(() => ({ content: '失败', isError: true }))
+    expect(unclassified.calls).toBe(1)
+  })
+
+  it('usedTokens 只累计不重复计上下文的新增消耗', async () => {
+    const rec = createRecorder()
+    const provider = createFakeProvider([
+      {
+        toolCalls: [{ id: 'c1', name: 'echo', arguments: '{"text":"hi"}' }],
+        usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120 },
+      },
+      {
+        text: '完成',
+        usage: { promptTokens: 150, completionTokens: 10, totalTokens: 160 },
+      },
+    ])
+    const events = await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools: registryWithEcho(),
+        sessionId: 's',
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    const done = events.find((event) => event.type === 'done')
+    expect(done?.type === 'done' ? done.usedTokens : -1).toBe(180)
   })
 })
 

@@ -34,6 +34,12 @@ function signature(servers: readonly McpServerConfig[], lazyConnect = false): st
 }
 
 describe('signatureOf：MCP 配置签名', () => {
+  it('autoApprove / readonly 变化会触发重新应用', () => {
+    const base = server()
+    expect(signature([server({ autoApprove: true })])).not.toBe(signature([base]))
+    expect(signature([server({ readonly: true })])).not.toBe(signature([base]))
+  })
+
   it('键与值都没变 → 签名不变（不同对象实例也算同一份配置）', () => {
     const base = server({
       envEnc: { TOKEN: 'enc-1', MODE: 'enc-2' },

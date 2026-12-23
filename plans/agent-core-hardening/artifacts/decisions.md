@@ -30,7 +30,9 @@
   - 引入的 `zod` / `eventsource` 依赖默认留在主进程侧（external + 适配层注入端口），`agent-core` 保持运行时零依赖；若 T2.1a spike 判定必须进内核，按 T0.4 结论执行并登记 `THIRD_PARTY_NOTICES.md`。
   - T2.1a 的限时 spike 不再决定「换不换」，只决定**实现落点**：内核保留 `client.ts` + 端口注入，还是整体下沉主进程。
   - 自研实现保留为降级路径（内核常量开关），冒烟 MCP 段必须绿；至少手测一个真实 stdio + 一个 http 服务器。
-- 待办：T2.1（阶段 2，依赖 T0.4）。
+- 状态：已完成。T2.1 采用主进程 SDK 客户端适配 + 内核 `McpClientLike` 端口；
+  自研客户端保留为常量开关控制的降级路径。验证与实测见
+  `artifacts/02-mcp-spike.md` / `artifacts/02-protocol-and-metering.md`。
 
 ## D-03 · 会话存储完整 append-only JSONL
 

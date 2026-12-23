@@ -283,7 +283,8 @@ export interface LlmProvider {
   系统提示 − 同一次请求实际下发的工具数组 − 输出预留」计算，输出预留取
   `maxOutputTokens`，未配置时取窗口的 15%。结果限制在内核下限与大窗口上限之间；
   `contextWindow = 0` 时严格沿用 60k 字符旧口径，请求体不变。内核只接受注入的
-  token 计数端口；尚未接入真实 tokenizer 时用保守字符估算，该数值只服务预算，
+  token 计数端口；桌面装配注入 `js-tiktoken`（按模型族选择 `o200k_base` /
+  `cl100k_base`），计量失败或未注入时回落保守字符估算。该数值只服务预算，
   不是计费口径。
 - **工具循环内压缩**：每轮发请求前检查占用，超过预算 80% 后对内存里的旧工具组做
   粘性裁剪；最近 3 轮原样保留，更早的工具结果只留前 200 字符与「原文见会话文件」
@@ -312,6 +313,26 @@ export interface LlmProvider {
   未配置时请求体不带该字段。内核只提供默认关闭的运行档 token 硬闸门（不是设置项）：
   按本次任务各轮新增 token 累计，触顶后以 `paused + pendingReason = 'budget'` 收口，
   与轮次用尽一样保留续跑入口。
+
+#### 4.0.2 协议、计量与工具执行兜底（阶段 2）
+
+- **用量两口径**：`usage` 事件仍原样携带 provider 的 `promptTokens /
+  completionTokens / totalTokens`；其中 `promptTokens` 表示本轮上下文占用，
+  不得逐轮相加当成新增消耗。任务预算累计「首轮 prompt + 后续 prompt 增量 +
+  completion」，即不重复计算被重放的历史。会话 `meta.usage` 的既有 prompt /
+  completion / total 仍按 provider 实际计费口径累计；带 `estimated: true` 的流中断
+  估算单独记入估算桶，不混进计费累计与缓存命中率。
+- **工具参数校验**：`JSON.parse` 通过后，按工具 `parameters` 做一次 JSON Schema
+  校验。校验器由主进程注入（`ajv`，编译缓存按工具名复用），内核零依赖；缺少
+  校验器或 schema 编译失败（例如未解析 `$ref`）时跳过并记 warning。错误回填必须
+  指出字段、期望类型与实际值；未显式禁用的多余字段不报错。
+- **结果兜底上限**：循环层对每个工具结果统一施加 `TOOL_RESULT_MAX_CHARS =
+  128000` 字符兜底；工具可声明更高的 `maxResultChars`，不能把兜底压到更低而改变
+  既有自限行为。超限保留头部 60% + 尾部 40%，中间标注截断字符数。
+- **错误分类与幂等重试**：`ToolResult` 可自报 `errorKind: transient | permanent`
+  与 `sideEffects`；只有同时满足「工具显式 `idempotent: true`」「非 confirm」
+  「`transient` 且 `sideEffects === false`」时由循环层最多重试一次。未分类、
+  永久错误、确认类、写盘与执行类工具保持今天的行为；超时与抛异常不自动重试。
 
 ### 4.1 Job（任务）生命周期（v15）
 
@@ -868,14 +889,21 @@ interface AgentHostDeps {
 ## 7. MCP 子系统
 
 - **McpClientHub**：维护多个 MCP 连接（`stdio` / `streamable-http`）；启动时按配置连接，失败降级并标记状态（设置页可见状态灯）。
-- **客户端实现（v1 / P3）**：自研最小 JSON-RPC 2.0 客户端，**零新增依赖**，仅覆盖 v1 需要的协议子集：
-  `initialize` → `notifications/initialized` → `tools/list` → `tools/call`。
+- **协议客户端（阶段 2）**：桌面主进程装配 `@modelcontextprotocol/sdk` 的
+  `Client` + `StdioClientTransport` / `StreamableHTTPClientTransport`，通过
+  `McpClientLike` 端口注入内核 hub；`agent-core` 仍保持运行时零第三方依赖。
+  协议版本由 SDK 与服务端协商并向状态 / 日志暴露；支持 `tools/list_changed`
+  自动刷新并重排工具面、请求取消与超时贯通（`AbortSignal` + 请求级 timeout）。
+  内核保留自研 `McpClient` / `McpTransport` 作为常量开关控制的降级路径，
+  `createClient` 未注入时行为与旧版一致；见
+  `plans/agent-core-hardening/artifacts/02-mcp-spike.md`。
+  SDK 客户端继续支持：
   - `stdio`：`child_process.spawn(command, args, { env, stdio: ['pipe','pipe','pipe'], windowsHide: true })`，
     按 **Content-Length 分帧**读 stdout（兼容按纯 JSON 行发送的实现），stderr 收集为日志；
     命令来自**用户显式配置**，参数以 argv 数组传递、绝不经过 shell，也不接受来自 LLM 的命令字符串。
   - `http`（streamable-http）：`POST` + `Accept: application/json, text/event-stream`，
     按响应 content-type 分流（SSE 复用 `llm/sse.ts` 的分帧解析，JSON 直接解析）。
-  - 声明协议版本 `2024-11-05` 并回显服务端返回值；请求级超时（默认 30s）。
+  - 请求级超时默认 30s；主动关闭 / 取消不触发重连。
   - **自定义请求头（v0.0.2 起）**：HTTP 传输支持按 `mcp.servers.<id>.headersEnc` 注入自定义请求头
     （safeStorage 密文，配置链路与 `envEnc` 完全同款，见 docs/08 §1 / §1.1），典型用途是
     Bearer / API Key 鉴权头；用户配置的头**覆盖**同名默认头——v1「凭据仅经 stdio `env` 注入」的限制自此消除。
@@ -885,8 +913,16 @@ interface AgentHostDeps {
     `close()` 与 `reconfigure()` 会取消挂起中的重连。
   - **tools/list 分页（v0.0.2 起）**：跟随响应的 `nextCursor` 自动翻页（上限 **20 页**），
     服务器工具数超过单页上限时不再静默丢工具。
+- **Schema 与内容保真（阶段 2）**：`tools/list` 的 `inputSchema` 原样保留
+  `$ref` / `$defs` / `anyOf` / `oneOf` 等关键字（不再只摘 `type` / `properties`）；
+  图片块经主进程落盘为 `ToolImage` 路径并跨轮重放，`structuredContent` 与文本
+  并列回填并标明来源。`resources` / `prompts` 只提供只读客户端方法，不注册为工具、
+  不占 64 个 MCP 工具面名额；OAuth 仍属候选池。
 - **工具注册**：MCP tools → Agent 工具表，命名 `mcp.<server>.<tool>`；与 Skill 冲突时 MCP 优先并记日志。
-  全部 MCP 工具标记 `sensitivity = 'confirm'`（确认交互归 P5，见 §5）。
+  默认 `sensitivity = 'confirm'`；仅用户显式 `autoApprove = true` 的服务器降为
+  `safe`。`readonly = true` 的服务器只注册注解 `readOnlyHint: true` 的工具，其余
+  仍按注解判断只读。只有「已信任 + 只读」工具声明 `parallel: true`；免确认调用
+  仍逐次写 `info` 审计日志（服务器名 + 工具名），确认调用保持串行。
 - **全局工具上限（v0.8.4）**：全部已连接服务器的工具合计上限 **64**（`MCP_TOOL_FACE_LIMIT`）。
   超出部分**不注册**（模型看不到、也调不到），服务器本身仍连接、其余能力不受影响；分配按
   「服务器名 + 工具名」字典序统一重算，与连接先后 / 配置顺序无关；断开 / 移除服务器后
@@ -2144,7 +2180,9 @@ provider 配置组（`stt.*` / `imagegen.*`）与 TTS 同构但独立，见 docs
 现在每轮结束时转发一条 `AgentEvent { type: 'usage', round, usage }`：
 
 - `promptTokens` 就是**这一轮真实占用的上下文长度**（系统提示词 + 历史 + 本轮内容），
-  是输入工具行上下文仪表的唯一分子来源；逐轮累加即本会话消耗；
+  是输入框上下文仪表的唯一分子来源；它是**占用值不是增量**，逐轮相加会重复计算
+  被重放的历史。会话计费累计仍由 provider 的原始用量组成，任务新增消耗另按
+  「首轮 prompt + 后续 prompt 增量 + completion」累计；
 - **分母（上下文窗口）来自当前生效模型**：取
   `llm.providers.<id>.modelParams.<modelId>.contextWindow`（`modelId` = 该 provider 的 `model`，
   未命中的键由 `resolveModelParams` 回落 `0` = 窗口未知）—— v23 起窗口是**随模型绑定**的事实，
@@ -2157,6 +2195,8 @@ provider 配置组（`stt.*` / `imagegen.*`）与 TTS 同构但独立，见 docs
   渲染层切回会话时以它为种子恢复（平均缓存命中率因此跨切换、跨重启连续）；
 - `TokenUsage` 另有一个可选字段 `cachedTokens`（命中服务端前缀缓存的 prompt token 数）——
   解析口径、缺省语义与展示位置见 §21.4；它同样只用于展示、不落盘；
+- 流中断等场景产生的估算用量带 `estimated: true`；它只留在事件与独立的估算统计里，
+  **不并入**会话 `meta.usage` 的计费累计，也不进入缓存命中率分母；
 - provider 没回传 `usage` 时**整条不发**，界面如实显示「暂无用量数据」（不拿字符数换算冒充 token）；
 - `openai-compat` 在流式请求体里带上 `stream_options: { include_usage: true }`（OpenAI 规范：
   流式下只在**最后一片**给 usage，且要先显式索取）。**不认这个字段的网关会直接 400**，

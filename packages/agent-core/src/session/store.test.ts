@@ -132,6 +132,46 @@ describe('SessionStore', () => {
     })
   })
 
+  it('估算用量单独累计，不污染计费用量与缓存命中率', async () => {
+    const { store, fs } = setup()
+    await store.addUsage('main', {
+      promptTokens: 100,
+      completionTokens: 20,
+      totalTokens: 120,
+      cachedTokens: 40,
+    })
+    await store.addUsage('main', {
+      promptTokens: 9,
+      completionTokens: 7,
+      totalTokens: 16,
+      estimated: true,
+    })
+    await store.flush()
+    const reloaded = new SessionStore({
+      dir: SESSION_DIR,
+      fs,
+      logger: createMemoryLogger(),
+      writeDebounceMs: 0,
+    })
+    expect(await reloaded.usageTotals('main')).toEqual({
+      promptTokens: 100,
+      completionTokens: 20,
+      totalTokens: 120,
+      cachedTokens: 40,
+      rounds: 1,
+    })
+    const raw = JSON.parse(fs.files.get(sessionFilePath(SESSION_DIR, 'main')) ?? '{}') as {
+      meta?: { usage?: Record<string, number> }
+    }
+    expect(raw.meta?.usage).toMatchObject({
+      rounds: 1,
+      estimatedRounds: 1,
+      estimatedPromptTokens: 9,
+      estimatedCompletionTokens: 7,
+      estimatedTotalTokens: 16,
+    })
+  })
+
   it('nextMessageId 不落盘、不与自动生成的 id 相撞', async () => {
     const { store, fs } = setup()
     const a = store.nextMessageId()
