@@ -21,16 +21,7 @@
  * 默认只能使用查询与只读类工具（敏感操作在过滤这一层就被挡住），不做逐次确认；
  * 显式授予写 / 执行时，这些操作自身的确认由内核既有链路逐次把关。
  */
-import type {
-  AgentToolCall,
-  Logger,
-  SubagentEvidence,
-  SubagentKeyResult,
-  SubagentSnapshot,
-  SubagentStep,
-  SubagentTranscriptMessage,
-  SubagentTranscriptToolCall,
-} from '@aurora/shared'
+import type { Logger, SubagentSnapshot, SubagentStep } from '@aurora/shared'
 import { buildSystemPrompt, describeTools } from '../context/systemPrompt.js'
 import { SUBAGENT_MAX_ROUNDS, runAgentLoop } from '../loop/agentLoop.js'
 import type { ConfirmDecision } from '../loop/agentLoop.js'
@@ -42,6 +33,16 @@ import { ASK_USER_TOOL_NAME } from './ask-user.js'
 import { SUBMIT_PLAN_TOOL_NAME } from './submit-plan.js'
 import { createSubagentLimiter } from './subagent-limiter.js'
 import type { SubagentLimiter, SubagentSlotRelease } from './subagent-limiter.js'
+import {
+  collectSubagentEvidence,
+  formatEvidenceSection,
+  projectTranscript,
+  pruneSteps,
+  truncateReport,
+  upsertToolStep,
+} from './taskEvidence.js'
+
+export { MAX_TRANSCRIPT_MESSAGES } from './taskEvidence.js'
 
 export const TASK_TOOL_NAME = 'task'
 /** 回传给主代理的报告长度上限：超过从尾部截断（防子代理结果刷爆主对话上下文） */
@@ -124,8 +125,6 @@ export function parentSessionIdOf(sessionId: string): string {
 export const MAX_SUBAGENT_STEPS = 60
 /** 单个步骤文本上限（快照只用于展示） */
 const MAX_STEP_CHARS = 4_000
-/** 步骤里工具入参的展示上限（只用于「它拿什么参数做了什么」这一眼） */
-const MAX_STEP_ARGS_CHARS = 300
 
 /**
  * 子代理被授予 `write`（含 `execute`）时**额外**可用的文件写工具（白名单制，不按 sensitivity 通配）。
@@ -140,17 +139,6 @@ export const SUBAGENT_WRITE_TOOLS: ReadonlySet<string> = new Set(['write_file', 
  * 而且与写工具一样经父会话确认链逐次判定。MCP 工具**永远**不在任何档位里。
  */
 export const SUBAGENT_EXECUTE_TOOLS: ReadonlySet<string> = new Set(['run_command'])
-
-// ───────────────────────── 独立对话视图的投影上限 ─────────────────────────
-
-/** 对话记录条数上限：超出保留开头与结尾，中间省略（由 `transcriptTruncated` 告知界面） */
-export const MAX_TRANSCRIPT_MESSAGES = 40
-/** 单条正文上限 */
-const MAX_TRANSCRIPT_TEXT_CHARS = 2_000
-/** 单次工具结果正文上限 */
-const MAX_TRANSCRIPT_TOOL_CHARS = 1_200
-/** 单次工具入参上限 */
-const MAX_TRANSCRIPT_ARGS_CHARS = 400
 
 /** 子代理权限档：`read` = 只读（默认，等价于历史行为）；`write` = 额外授予文件写 */
 export type TaskPermission = 'read' | 'write'
@@ -653,7 +641,7 @@ async function runSubagent(
             text: truncateReport(event.delta, MAX_STEP_CHARS),
           })
         }
-        pruneSteps(steps)
+        pruneSteps(steps, MAX_SUBAGENT_STEPS)
         publish()
         continue
       }
@@ -667,7 +655,7 @@ async function runSubagent(
       }
       if (event.type === 'tool') {
         upsertToolStep(steps, event.call, `s${(stepSequence += 1)}`)
-        pruneSteps(steps)
+        pruneSteps(steps, MAX_SUBAGENT_STEPS)
         publish()
       }
     }
@@ -712,6 +700,7 @@ async function runSubagent(
       }),
       actualAccess,
       actualModel,
+      MAX_TASK_EVIDENCE_CHARS,
     )
 
     status = isError === true ? 'error' : 'success'
@@ -815,233 +804,8 @@ function capSubagentContext(
   }
 }
 
-// ───────────────────────── 结构化证据回传（阶段 3 / T3.3） ─────────────────────────
-
-const MAX_EVIDENCE_FILES = 40
-const MAX_EVIDENCE_KEY_RESULTS = 20
-const MAX_EVIDENCE_FAILURES = 12
-const MAX_EVIDENCE_ITEM_CHARS = 240
-const MAX_EVIDENCE_PATH_CHARS = 300
-const PATH_ARG_KEYS = [
-  'path',
-  'file_path',
-  'filePath',
-  'dir',
-  'directory',
-  'cwd',
-  'target',
-] as const
-/** Windows 盘符绝对路径 / UNC / POSIX 绝对路径；相对路径不计入「触及文件」。 */
-const ABSOLUTE_PATH_PATTERN = /^(?:[A-Za-z]:[\\/]|\\\\|\/)/
-
-function oneLine(text: string): string {
-  return text.replace(/\s+/g, ' ').trim()
-}
-
-/**
- * 从内存收集器提炼结构化证据：
- * - 触及文件：任意工具入参里的绝对路径（去重、保序、各自限长）；
- * - 关键工具结果：成功调用的结果首行摘要（工具名 + 单条限长）；
- * - 失败 / 未完成：error 终态调用、轮次上限、首个执行错误。
- */
-function collectSubagentEvidence(
-  messages: readonly StoredMessage[],
-  state: { pending: boolean; firstError?: string },
-): SubagentEvidence {
-  const outputs = new Map<string, string>()
-  for (const message of messages) {
-    if (message.role === 'tool' && message.toolCallId !== undefined) {
-      outputs.set(message.toolCallId, message.content)
-    }
-  }
-  const touchedFiles: string[] = []
-  const seenFiles = new Set<string>()
-  const keyResults: SubagentKeyResult[] = []
-  const failures: string[] = []
-  for (const message of messages) {
-    if (message.role !== 'assistant') continue
-    for (const call of message.toolCalls ?? []) {
-      try {
-        const args: unknown = JSON.parse(call.arguments)
-        if (typeof args === 'object' && args !== null && !Array.isArray(args)) {
-          for (const key of PATH_ARG_KEYS) {
-            const value = (args as Record<string, unknown>)[key]
-            if (typeof value !== 'string' || !ABSOLUTE_PATH_PATTERN.test(value.trim())) continue
-            const path = truncateReport(value.trim(), MAX_EVIDENCE_PATH_CHARS)
-            if (seenFiles.has(path)) continue
-            seenFiles.add(path)
-            if (touchedFiles.length < MAX_EVIDENCE_FILES) touchedFiles.push(path)
-          }
-        }
-      } catch {
-        // 入参不是合法 JSON（例如失败于参数校验）时只跳过「触及文件」提取，不影响其它证据。
-      }
-      const output = outputs.get(call.id) ?? ''
-      if (call.state === 'error') {
-        if (failures.length < MAX_EVIDENCE_FAILURES) {
-          const detail = oneLine(output !== '' ? output : (call.outputSummary ?? '执行失败'))
-          failures.push(truncateReport(`${call.name}：${detail}`, MAX_EVIDENCE_ITEM_CHARS * 2))
-        }
-        continue
-      }
-      const resultText = oneLine(output !== '' ? output : (call.outputSummary ?? ''))
-      if (resultText !== '' && keyResults.length < MAX_EVIDENCE_KEY_RESULTS) {
-        keyResults.push({
-          tool: call.name,
-          summary: truncateReport(resultText, MAX_EVIDENCE_ITEM_CHARS),
-        })
-      }
-    }
-  }
-  if (state.pending && failures.length < MAX_EVIDENCE_FAILURES) {
-    failures.push('已达到子代理轮次上限，以上为部分结果')
-  }
-  if (state.firstError !== undefined && failures.length < MAX_EVIDENCE_FAILURES) {
-    failures.push(`执行错误：${truncateReport(oneLine(state.firstError), MAX_EVIDENCE_ITEM_CHARS)}`)
-  }
-  return { touchedFiles, keyResults, failures: failures.slice(0, MAX_EVIDENCE_FAILURES) }
-}
-
-const EVIDENCE_ACCESS_LABELS: Record<SubagentAccess, string> = {
-  read: '只读',
-  write: '可写文件',
-  execute: '可写文件并执行命令',
-}
-
-/** 证据小节文本（追加在正文之后，整体单独限长）。 */
-function formatEvidenceSection(
-  evidence: SubagentEvidence,
-  access: SubagentAccess,
-  model: ProviderModelTarget,
-): string {
-  const lines: string[] = [
-    '',
-    '',
-    '---',
-    '### 子代理证据',
-    `- 实际档位：${EVIDENCE_ACCESS_LABELS[access]}（${access}）；实际模型：${model.providerId} · ${model.model}`,
-  ]
-  if (evidence.touchedFiles.length > 0) {
-    lines.push('- 触及文件：')
-    for (const file of evidence.touchedFiles) lines.push(`  - ${file}`)
-  }
-  if (evidence.keyResults.length > 0) {
-    lines.push('- 关键工具结果：')
-    for (const item of evidence.keyResults) lines.push(`  - ${item.tool}：${item.summary}`)
-  }
-  if (evidence.failures.length > 0) {
-    lines.push('- 失败 / 未完成：')
-    for (const item of evidence.failures) lines.push(`  - ${item}`)
-  }
-  return truncateReport(lines.join('\n'), MAX_TASK_EVIDENCE_CHARS, '\n…（子代理证据过长，已截断）')
-}
-
 /** 子代理任务序号（同进程内保证 taskId 唯一；仅用于日志与页面展示） */
 let taskSequence = 0
-
-/**
- * 工具事件 → 步骤：同一个 `call.id` 先 `running` 后终态，
- * 因此按 id 原地更新而不是重复追加（否则工具卡会在子代理页面上出现两遍）。
- */
-function upsertToolStep(steps: SubagentStep[], call: AgentToolCall, fallbackId: string): void {
-  const existing = steps.find((step) => step.kind === 'tool' && step.id === call.id)
-  const args = compactArgs(call.input)
-  const next: SubagentStep = {
-    id: call.id === '' ? fallbackId : call.id,
-    kind: 'tool',
-    name: call.name,
-    state: call.state,
-    ...(call.outputSummary === undefined ? {} : { summary: call.outputSummary }),
-    ...(args === undefined ? {} : { args }),
-  }
-  if (existing === undefined) {
-    steps.push(next)
-    return
-  }
-  Object.assign(existing, next)
-}
-
-/** 工具入参 → 单行紧凑文本（`JSON.stringify` 失败时给 undefined，绝不因展示把工具搞挂） */
-function compactArgs(input: unknown, max = MAX_STEP_ARGS_CHARS): string | undefined {
-  if (input === undefined) return undefined
-  try {
-    const text = typeof input === 'string' ? input : JSON.stringify(input)
-    if (text === undefined) return undefined
-    return truncateReport(text, max, '…')
-  } catch {
-    return undefined
-  }
-}
-
-/** 步骤上限：超出时丢弃最早的中间步骤（保留首步与最近的部分，进度感不丢） */
-function pruneSteps(steps: SubagentStep[]): void {
-  while (steps.length > MAX_SUBAGENT_STEPS) steps.splice(1, 1)
-}
-
-function truncateReport(text: string, max: number, suffix = '…（已截断）'): string {
-  return text.length <= max ? text : `${text.slice(0, max)}${suffix}`
-}
-
-/**
- * 内存消息收集器 → 独立对话视图的投影（docs/06 §19）。
- *
- * 两步：
- * 1. 逐条投影（`user` / `assistant` + 它的工具调用；工具结果**回填**到发起它的那次调用上，
- *    与主对话工具卡的信息组织一致 —— 结果的正文在主对话里是看不到的，这里才看得到）；
- * 2. 限流：条数超上限时**保留开头与结尾**（开头是任务、结尾是结论），中间省略，
- *    并由 `truncated` 让界面如实标出「中间已省略」而不是假装完整。
- */
-function projectTranscript(messages: StoredMessage[]): {
-  messages: SubagentTranscriptMessage[]
-  truncated: boolean
-} {
-  const out: SubagentTranscriptMessage[] = []
-  const calls = new Map<string, SubagentTranscriptToolCall>()
-  for (const message of messages) {
-    if (message.role === 'user') {
-      out.push({
-        id: message.id,
-        role: 'user',
-        text: truncateReport(message.content, MAX_TRANSCRIPT_TEXT_CHARS),
-      })
-      continue
-    }
-    if (message.role === 'assistant') {
-      const toolCalls = (message.toolCalls ?? []).map((call) => {
-        const args = compactArgs(call.arguments, MAX_TRANSCRIPT_ARGS_CHARS)
-        const item: SubagentTranscriptToolCall = {
-          id: call.id,
-          name: call.name,
-          state: call.state,
-          ...(args === undefined ? {} : { args }),
-          ...(call.outputSummary === undefined ? {} : { summary: call.outputSummary }),
-        }
-        calls.set(call.id, item)
-        return item
-      })
-      out.push({
-        id: message.id,
-        role: 'assistant',
-        ...(message.content === ''
-          ? {}
-          : { text: truncateReport(message.content, MAX_TRANSCRIPT_TEXT_CHARS) }),
-        ...(toolCalls.length === 0 ? {} : { toolCalls }),
-      })
-      continue
-    }
-    // `role: 'tool'`：结果正文回填到发起它的那次调用（找不到就丢弃 —— 只影响展示）
-    const target = message.toolCallId === undefined ? undefined : calls.get(message.toolCallId)
-    if (target !== undefined) {
-      target.output = truncateReport(message.content, MAX_TRANSCRIPT_TOOL_CHARS)
-    }
-  }
-
-  if (out.length <= MAX_TRANSCRIPT_MESSAGES) return { messages: out, truncated: false }
-  // 首 2 条（任务指令 + 第一轮）与尾部消息保留，中间省略
-  const head = out.slice(0, 2)
-  const tail = out.slice(out.length - (MAX_TRANSCRIPT_MESSAGES - 2))
-  return { messages: [...head, ...tail], truncated: true }
-}
 
 /** 权限参数：未给按只读；给了就必须是合法取值（非法一律回错，不做"猜一个"） */
 function readPermission(record: Record<string, unknown> | undefined): TaskPermission | undefined {
