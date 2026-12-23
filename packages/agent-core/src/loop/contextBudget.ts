@@ -1,5 +1,10 @@
 import type { ChatRequestMessage, LlmToolDefinition } from '../llm/types.js'
 import { DEFAULT_MAX_CHARS } from '../session/history.js'
+import {
+  isWrappedToolResult,
+  readWrappedToolResult,
+  replaceWrappedToolResultData,
+} from './toolResultIsolation.js'
 
 /**
  * 预算口径只依赖这个纯函数端口。阶段 2 接入真实 tokenizer 后替换实现即可，
@@ -96,6 +101,15 @@ const MAX_TOOL_ARGUMENT_CHARS = 4_000
 
 function compactedToolResult(content: string): string {
   if (content.startsWith(TOOL_RESULT_COMPACT_MARKER)) return content
+  if (isWrappedToolResult(content)) {
+    const parsed = readWrappedToolResult(content)
+    if (parsed !== undefined) {
+      const replacement =
+        `${TOOL_RESULT_COMPACT_MARKER} ${parsed.data.slice(0, TOOL_PREVIEW_CHARS)}\n` +
+        '（已裁剪，原文见会话文件）'
+      return replaceWrappedToolResultData(content, replacement)
+    }
+  }
   return `${TOOL_RESULT_COMPACT_MARKER} ${content.slice(0, TOOL_PREVIEW_CHARS)}\n（已裁剪，原文见会话文件）`
 }
 

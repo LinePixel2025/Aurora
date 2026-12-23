@@ -41,6 +41,7 @@ import {
   looksLikeContextOverflow,
   type CountTokens,
 } from './contextBudget.js'
+import { wrapToolResult } from './toolResultIsolation.js'
 
 /**
  * 一次请求的轮次兜底上限（docs/06 §5，v34 起是**内核常量、不是设置项**）。
@@ -897,7 +898,8 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
         })
         messages.push({
           role: 'tool',
-          content: toolMessage.content,
+          // 持久化保留原文供界面 / 调试；发给模型的那一份才加不可信数据边界。
+          content: wrapToolResult(call.name, toolMessage.content),
           toolCallId: call.id,
         })
         // 本轮请求的图片分片用**端口刚读好的内容**（不必回查缓存）：同一批图在这一轮里
@@ -1064,6 +1066,7 @@ function toMessages(
 ): ChatRequestMessage[] {
   // 只挑 API 需要的字段（role / content / 工具调用 / 图片）：`reasoning` 等展示字段一律不回传
   const out: ChatRequestMessage[] = []
+  const toolNames = new Map<string, string>()
   /**
    * 待下发的工具图片路径（图像工具，docs/06 §25）。
    *
@@ -1093,9 +1096,13 @@ function toMessages(
   for (const message of repairToolCallPairs(history)) {
     if (message.role === 'system') continue
     if (message.role === 'tool') {
+      const toolName =
+        message.toolCallId === undefined
+          ? 'unknown_tool'
+          : (toolNames.get(message.toolCallId) ?? 'unknown_tool')
       out.push({
         role: 'tool',
-        content: message.content,
+        content: wrapToolResult(toolName, message.content),
         ...(message.toolCallId === undefined ? {} : { toolCallId: message.toolCallId }),
       })
       pendingImages.push(...imagePathsOf(message))
@@ -1105,6 +1112,7 @@ function toMessages(
     flushImages()
     if (message.role === 'assistant') {
       const stored = message.toolCalls ?? []
+      for (const call of stored) toolNames.set(call.id, call.name)
       out.push({
         role: 'assistant',
         content: message.content,

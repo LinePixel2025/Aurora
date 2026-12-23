@@ -170,13 +170,17 @@ async function resetAll(): Promise<void> {
 
     <section class="section-card">
       <h2 class="section-title">安全</h2>
-      <p class="section-desc">只读禁止写入和命令，变更前确认仅在项目外询问，完全权限无需确认。</p>
+      <p class="section-desc">只读禁用写入；确认档按项目边界询问；完全权限不弹卡，也不是沙箱。</p>
 
       <!--
         三档权限（v13）：data-field 用档位字段名 `agent.permissionMode`。
         两档时代的 `advanced.confirmSensitiveTools` 锚点已随口径一起废弃（见文件头注释）。
       -->
-      <PreferenceRow data-field="agent.permissionMode" label="权限档位" hint="仅你可更改，即时生效">
+      <PreferenceRow
+        data-field="agent.permissionMode"
+        label="权限档位"
+        hint="仅你可更改；完全权限可直接操作本机"
+      >
         <select
           :value="permissionMode"
           @change="savePermissionMode(($event.target as HTMLSelectElement).value as PermissionMode)"
