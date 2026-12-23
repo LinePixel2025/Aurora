@@ -184,4 +184,4 @@ OS 级沙箱（AppContainer / 受限令牌 / 作业对象）· Anthropic 原生�
   阶段 0 全部集成并推送。按用户要求停在阶段 0，不开始 T1.1。
 - 2026-12-23：阶段 1（T1.1–T1.9）完成实现与验收：相关单测 360/360、全仓 typecheck、
   全量冒烟 317/317、定向界面截图 2/2；记录见 `artifacts/01-context-and-recovery.md`。
-  涉及共享 IPC 契约的改动提交在 `risk/agent-context-recovery`，等待自审合并。
+  涉及共享 IPC 契约的改动已提交并合入 `main`（`b73ec90`）；后续阶段从该提交继续。
