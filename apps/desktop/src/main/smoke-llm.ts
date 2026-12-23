@@ -14,6 +14,7 @@
  * 「规则命中时**没有**产生新的分类请求」（跳过 LLM 的关键证据）。
  */
 import { createServer, type Server, type ServerResponse } from 'node:http'
+import { hasBackgroundPromptMarker } from '@aurora/agent-core'
 import { createNoopLogger, type Logger } from '@aurora/shared'
 import { TITLE_PROMPT_MARKER } from './session-title.js'
 import { SMART_DIGEST_PROMPT_MARKER } from './smart-reminder.js'
@@ -309,9 +310,8 @@ export async function startStubLlmServer(logger?: Logger): Promise<StubLlmServer
       (item) =>
         item.path.endsWith('/chat/completions') &&
         !isClassifyRequest(item) &&
-        !isTitleRequest(item) &&
-        !isDigestRequest(item) &&
-        !isSubagentDraftRequest(item),
+        // 后台请求走统一前缀；以后新增标题 / 摘要 / 起草类链路无需再补一份排除名单。
+        !isBackgroundRequest(item),
     )
   const classifyRequests = (): StubRequest[] =>
     requests.filter((item) => item.path.endsWith('/chat/completions') && isClassifyRequest(item))
@@ -336,9 +336,8 @@ export async function startStubLlmServer(logger?: Logger): Promise<StubLlmServer
       // 只收 `/chat/completions`：`/models` 没有 messages，分类与子代理由标记字段区分。
       if (
         path.endsWith('/chat/completions') &&
-        !isTitleRequest(record) &&
-        !isDigestRequest(record) &&
-        !isSubagentDraftRequest(record)
+        // 定型快照只收主对话；分类请求仍按 classify 字段保留。
+        !isBackgroundRequest(record)
       ) {
         recordedRequests.push({
           messages: body?.messages ?? [],
@@ -355,6 +354,23 @@ export async function startStubLlmServer(logger?: Logger): Promise<StubLlmServer
       if (path.endsWith('/models')) {
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ data: [{ id: STUB_MODEL, owned_by: 'aurora-smoke' }] }))
+        return
+      }
+
+      // 统一前缀先负责隔离计数与快照；具体响应仍必须由下方专属分支给出。漏写分支时
+      // 明确返回 500，避免新后台链路悄悄落进默认对话分流并获得一份看似正常的回复。
+      if (
+        isBackgroundRequest(record) &&
+        !isTitleRequest(record) &&
+        !isDigestRequest(record) &&
+        !isSubagentDraftRequest(record)
+      ) {
+        res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(
+          JSON.stringify({
+            error: { message: '未登记的后台 LLM 请求 kind：缺少 smoke-llm 专属分流' },
+          }),
+        )
         return
       }
 
@@ -1100,6 +1116,18 @@ function isClassifyRequest(request: StubRequest): boolean {
       message.role === 'system' &&
       typeof message.content === 'string' &&
       message.content.includes(CLASSIFY_PROMPT_MARKER),
+  )
+}
+
+/**
+ * 是否为后台请求：任意消息正文带统一前缀即命中。
+ *
+ * 计数与定型快照只依赖这个通用判据；具体回什么仍由标题 / 汇总 / 起草等专属分支决定。
+ * 新后台链路若只加标记不补分支，上面会显式返回 500，冒烟不会静默跑偏。
+ */
+function isBackgroundRequest(request: StubRequest): boolean {
+  return (request.body?.messages ?? []).some((message) =>
+    hasBackgroundPromptMarker(message.content),
   )
 }
 

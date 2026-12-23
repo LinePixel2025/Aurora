@@ -17,6 +17,7 @@
  *   到期（= 结束时刻 + 当前设置值，live 重算）再结算；延迟期间再次入窗取消待投、
  *   出窗重新计时；关总开关仍到期投递（不丢提醒）。0 = 立即，与 v43 行为一致。
  */
+import { backgroundPromptMarker } from '@aurora/agent-core'
 import type { Logger } from '@aurora/shared'
 import { isQuietHour } from './proactive.js'
 import { currentLesson, type Lesson } from './schedule.js'
@@ -90,7 +91,7 @@ export const SMART_REMINDER_QUEUE_VERSION = 2
  * 的计数寻址坑位——2026-11-07 实测：不带标记时汇总请求会顶掉冒烟对话链路的第一次请求，
  * 桩按计数把纯文本回给对话，五条断言随机变红。真实模型按正文要求只输出摘要。
  */
-export const SMART_DIGEST_PROMPT_MARKER = 'AURORA_SMART_DIGEST'
+export const SMART_DIGEST_PROMPT_MARKER = backgroundPromptMarker('smart-digest')
 
 /** 汇总提示词（纯函数：单测钉住「标记在首行 + 每条提醒都在」）。 */
 export function buildDigestPrompt(entries: readonly SmartReminderEntry[]): string {

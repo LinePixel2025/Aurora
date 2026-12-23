@@ -6,11 +6,16 @@
  * `chat:sessionTitleChanged`。
  */
 import { basename } from 'node:path'
-import type { AgentProviderFactory, ChatEvent, StoredMessage } from '@aurora/agent-core'
+import {
+  backgroundPromptMarker,
+  type AgentProviderFactory,
+  type ChatEvent,
+  type StoredMessage,
+} from '@aurora/agent-core'
 import type { Logger } from '@aurora/shared'
 import { createNoopLogger } from '@aurora/shared'
 
-export const TITLE_PROMPT_MARKER = 'AURORA_SESSION_TITLE'
+export const TITLE_PROMPT_MARKER = backgroundPromptMarker('session-title')
 export const TITLE_TARGET_MIN = 6
 export const TITLE_TARGET_MAX = 14
 const TITLE_HARD_MAX = 24

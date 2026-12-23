@@ -143,7 +143,7 @@ describe('buildDigestPrompt / stripDigestMarker', () => {
   })
 
   it('stripDigestMarker 剥掉标记并保留其余文本（真实模型不该回显它）', () => {
-    expect(stripDigestMarker(`AURORA_SMART_DIGEST 摘要正文`)).toBe(' 摘要正文')
+    expect(stripDigestMarker(`${SMART_DIGEST_PROMPT_MARKER} 摘要正文`)).toBe(' 摘要正文')
     expect(stripDigestMarker('没有标记的输出')).toBe('没有标记的输出')
   })
 })

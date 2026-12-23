@@ -3,6 +3,8 @@
 // LLM 提供者层
 export * from './llm/types.js'
 export * from './llm/sse.js'
+// 后台 LLM 请求的统一标记：标题 / 摘要 / 起草等请求必须与主对话计数隔离。
+export * from './llm/backgroundPrompt.js'
 // 出站工具名编解码（docs/06 §21.5）：插件 / MCP 的点号名不能原样发给严格网关。
 export * from './llm/toolNames.js'
 export * from './llm/openai-compat.js'

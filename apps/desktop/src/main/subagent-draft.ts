@@ -12,12 +12,16 @@
  * - 模型输出不可信：只认一个 JSON 对象，字段按 Schema 上限裁剪、`access` 非法回落 `read`；
  *   解析失败返回可读错误（不把原始输出拼进错误文案，也不静默给个空草稿）。
  */
-import type { AgentProviderFactory, ChatEvent } from '@aurora/agent-core'
+import {
+  backgroundPromptMarker,
+  type AgentProviderFactory,
+  type ChatEvent,
+} from '@aurora/agent-core'
 import type { Logger, SubagentAccess, SubagentDraft } from '@aurora/shared'
 import { createNoopLogger } from '@aurora/shared'
 
 /** 提示词首行标记：离线桩（`smoke-llm.ts`）据此把起草请求分流出去 */
-export const SUBAGENT_DRAFT_PROMPT_MARKER = 'AURORA_SUBAGENT_DRAFT'
+export const SUBAGENT_DRAFT_PROMPT_MARKER = backgroundPromptMarker('subagent-draft')
 
 /** 用户需求正文上限：一句话需求，超长截断（不把整段文档塞进模型） */
 const DRAFT_SOURCE_MAX = 2_000

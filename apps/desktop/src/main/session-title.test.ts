@@ -9,6 +9,7 @@ import type {
 } from '@aurora/agent-core'
 import {
   SessionTitleService,
+  TITLE_PROMPT_MARKER,
   buildTitleSource,
   isAutoTitleSession,
   normalizeGeneratedTitle,
@@ -89,7 +90,7 @@ describe('session-title 纯函数', () => {
 
   it('标题清洗只保留单行任务名，超长输出直接失败', () => {
     expect(normalizeGeneratedTitle('标题：整理高数错题。')).toBe('整理高数错题')
-    expect(normalizeGeneratedTitle('AURORA_SESSION_TITLE\n「修复登录接口」')).toBe('修复登录接口')
+    expect(normalizeGeneratedTitle(`${TITLE_PROMPT_MARKER}\n「修复登录接口」`)).toBe('修复登录接口')
     expect(normalizeGeneratedTitle('这是一段很长的标题'.repeat(5))).toBeUndefined()
     expect(normalizeGeneratedTitle('\n\n')).toBeUndefined()
   })
