@@ -680,4 +680,5 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
   瞬时失败重试一次。
 - 预算改用 `js-tiktoken` 端口；任务新增消耗与上下文占用分账，估算用量不混入计费
   累计与缓存命中率。行为口径见 [06 §4.0.2](./06-agent-core.md) 与 §7，实施记录见
-  `plans/agent-core-hardening/artifacts/02-protocol-and-metering.md`。
+  `plans/agent-core-hardening/artifacts/02-protocol-and-metering.md`。提交 `079084d`
+  已合入 `main`；全仓 3739 条单测、全量冒烟 317/317、typecheck 与 desktop build 通过。
