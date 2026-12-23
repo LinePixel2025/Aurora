@@ -42,6 +42,9 @@ import {
   type CountTokens,
 } from './contextBudget.js'
 import { wrapToolResult } from './toolResultIsolation.js'
+import { buildNextHints, planParallelGroups } from './toolBatchPlan.js'
+
+export { buildNextHints, planParallelGroups } from './toolBatchPlan.js'
 
 /**
  * 一次请求的轮次兜底上限（docs/06 §5，v34 起是**内核常量、不是设置项**）。
@@ -1263,83 +1266,6 @@ interface ToolOutcome {
   images?: readonly ToolImage[]
   /** 对话图片区的展示图片（`show_image` / `generate_image`）：随工具卡持久化并脱敏下发 */
   displayImages?: ToolDisplayImage[]
-}
-
-/**
- * 本次调用能否与同轮的邻居**并发起跑**（docs/06 §5「同轮工具并发」）。
- *
- * 两道闸门都在循环这一层，不靠工具自己的声明自觉（口径见 `ToolDefinition.parallel`）：
- * ① 必须**显式** `parallel: true` —— 只读不等于无副作用，`todo_write` 就是反例；
- * ② `confirm` 级永不并发 —— 一次弹两三张确认卡片，用户没法判断"我在批准什么"，
- *    那比慢一点严重得多。
- * 工具查不到（未注册 / 被运行档摘除）也按串行走：让它去拿「工具不存在」的确定性错误，
- * 比让一次无法归因的并发执行混进批次好。
- */
-function isParallelEligible(tool: ToolDefinition | undefined): boolean {
-  return tool !== undefined && tool.parallel === true && tool.sensitivity !== 'confirm'
-}
-
-/**
- * 同一轮里「下一条工具调用」的一行展示文案（Computer Use HUD 的「下一步」兜底）。
- *
- * 只取**紧邻的**下一条：中间隔了别的工具就不猜（猜错比空着更糟）。下一条工具没声明
- * `nextStepLabel`、参数不是合法 JSON、或 label 抛错时一律跳过 —— 这是展示逻辑，
- * 不能影响工具执行。
- */
-export function buildNextHints(
-  calls: readonly StoredToolCall[],
-  tools: ToolSource,
-): Map<string, string> {
-  const hints = new Map<string, string>()
-  for (let index = 0; index < calls.length - 1; index += 1) {
-    const current = calls[index]
-    const next = calls[index + 1]
-    if (current === undefined || next === undefined) continue
-    const definition = tools.get(next.name)
-    if (definition?.nextStepLabel === undefined) continue
-    let parsed: unknown
-    try {
-      parsed = next.arguments.trim() === '' ? {} : JSON.parse(next.arguments)
-    } catch {
-      continue
-    }
-    try {
-      const label = definition.nextStepLabel(parsed)?.trim()
-      if (label !== undefined && label !== '') hints.set(current.id, label.slice(0, 120))
-    } catch {
-      // 展示文案生成失败不阻塞任何工具调用
-    }
-  }
-  return hints
-}
-
-/**
- * 把本轮的工具调用切成执行批次：**连续的**可并发调用并成一批，其余各自成批。
- *
- * 「连续」这一条是刻意的保守口径：非并发的调用是一道**串行屏障**，它后面的调用不会越过它
- * 提前起跑。于是「读 → 写 → 再读同一处」这种同轮序列仍然严格按模型写下的顺序成立，
- * 而模型最常见的批量查询（一轮里全是 `read_file` / `grep`）照样并发拿满收益。
- * 想越过屏障去重排，就需要一套「哪些调用互相依赖」的信息 —— 那既不是模型今天会提供的东西，
- * 也不是能靠工具名猜出来的东西，因此不做。
- */
-export function planParallelGroups(
-  tools: ToolSource,
-  calls: readonly StoredToolCall[],
-): StoredToolCall[][] {
-  const groups: StoredToolCall[][] = []
-  /** 上一批是否是「还能继续并入」的并发批（串行调用成批后立即置 false） */
-  let joinable = false
-  for (const call of calls) {
-    const eligible = isParallelEligible(tools.get(call.name))
-    const current = groups[groups.length - 1]
-    if (eligible && joinable && current !== undefined) {
-      current.push(call)
-      continue
-    }
-    groups.push([call])
-    joinable = eligible
-  }
-  return groups
 }
 
 /** 批次里某次调用没有交出结果时的兜底（与 `runToolStreaming` 的缺省口径同一句） */
