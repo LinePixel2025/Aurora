@@ -165,10 +165,16 @@ export interface LlmProvider {
   （「快速 / 会话」双栏）切换；独立小窗已删除，后续可扩展多会话列表。
 - 会话 id 由显式对话上下文映射（`main` / `quick` / `settings`，`useChat(windowName, context)`），
   仅允许 `[A-Za-z0-9_-]`；非法值归一为 `settings`（防路径穿越）。
-- 持久化：`userData/sessions/<sessionId>.json`（含工具消息），结构
-  `{ version, sessionId, updatedAt, messages, meta? }`，
-  原子写 + 300ms 防抖（与 `SettingsStore` 同一套 `FileSystemPort` 约定），退出前 `flush()`；
-  文件损坏时备份为 `<sessionId>.corrupt-<ts>.json` 并重建为空会话。系统提示词**不落盘**，每次请求重新组装。
+- 持久化：`userData/sessions/<sessionId>.jsonl`（v8，含工具消息）。一行一个完整 JSON：
+  `header` 首行且唯一，`message` 每追加一条写一行，`meta` 保存 meta / asks / 工具卡覆盖表的
+  最新完整快照，`compact` 仅作紧凑写审计。后续 `append()` 只追加日志，不再序列化整个历史；
+  `clear`、触顶截断或日志超过 8 MiB / `max(4000, maxMessages × 2)` 行时才用
+  「临时文件 + rename」原子 compaction。追加与 300ms 防抖沿用同一套 `FileSystemPort`，
+  退出前 `flush()`；写失败保留待写状态并在下次重试。
+  加载容忍末尾半行与坏行并记 warn；`header` 缺失或版本不符才备份为
+  `<sessionId>.corrupt-<ts>.json` 后重建。系统提示词**不落盘**，每次请求重新组装。
+  2000 条环形上限仍在 `append()` 触顶时丢弃最旧消息，但会把累计丢弃数写进
+  `meta.historyLimit`、记 warn，并在会话行显示「仅近期」提示，不再静默丢历史。
 - **并发首读不得返回空快照（v15 顺带修的既有 bug）**：`SessionStore` 与主进程
   `apps/desktop/src/main/tools/todo-port.ts` 的 `ensureLoaded` 都改成了 **in-flight promise map** ——
   `loaded` 只在**读盘成功之后**才登记，读盘期间并发调用复用同一个 promise。
@@ -179,7 +185,7 @@ export interface LlmProvider {
   从一开始就是这套口径，别把其中任何一处改回去。
 - **会话 meta 与归档（2026-09 新增，`SESSION_FILE_VERSION` 1 → 2）**：
   `meta?: { archived?: boolean; archivedAt?: string; pinned?: boolean }` 写在**会话文件自身**里。
-  刻意**不做 sidecar 索引**：`listSessions()` 把 `sessions/` 下任何 `*.json` 都当作会话 id，
+  刻意**不做 sidecar 索引**：`listSessions()` 把 `sessions/` 下 `*.jsonl`（及未迁移的旧 `*.json`）都当作会话 id，
   在里面放 `index.json` 会立刻多出一个假会话，放目录外又要维护第二套读写与一致性。
   也正因如此，归档**不进 `config.json`**、`CONFIG_VERSION` 保持不变、不需要配置迁移；
   读取对 v1 文件**宽容**（缺 `meta` 即视为未归档），旧文件无需重写。
@@ -199,9 +205,10 @@ export interface LlmProvider {
   v1 → v2 加 `meta`（上面那条）；v2 → v3 加 `StoredMessage.images`（图片附件**路径**，§3.1）；
   **v3 → v4** 加 `asks`（提问留痕，§24）；**v4 → v5（本轮）** 给工具卡加
   `displayImages`（对话图片区，§14）；**v5 → v6** 给 `meta` 加 `title` / `titleState` ——
-  **v6 → v7** 给消息加可选 `requestId`（请求级工作折叠与总用时）—— 六条都是
-  **可选字段、无迁移脚本**，
-  读取侧宽容归化（缺字段 = 没有那个能力），版本号只用于说明"这个文件可能带什么"。
+  **v6 → v7** 给消息加可选 `requestId`（请求级工作折叠与总用时）—— 这六条都是
+  **可选字段、无迁移脚本**，读取侧宽容归化（缺字段 = 没有那个能力）。
+  **v7 → v8** 首次访问旧 `<sessionId>.json` 时生成 `.jsonl`、回读核对消息 / meta / asks 等价；
+  校验通过后旧 `.json` 原位保留供旧版本回滚，迁移失败不删除任何一侧、下次访问重试。
 - **会话绑定项目（v17，2026-09，`chat:setSessionProject`）**：`meta` 新增可选
   `projectId?: string`（`''` 与缺字段都算未绑定，空 meta 判定同步覆盖，不写空键）；
   写入 / 清除走 `SessionStore.setProject`（幂等 + await 落盘，惯例与 `setArchived` 全同）。

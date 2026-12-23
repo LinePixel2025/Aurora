@@ -3,6 +3,7 @@ import { createMemoryLogger } from '@aurora/shared'
 import {
   SESSION_SUMMARY_INDEX_FILE,
   SessionStore,
+  legacySessionFilePath,
   normalizeSessionId,
   sessionFilePath,
 } from './store.js'
@@ -37,8 +38,9 @@ describe('normalizeSessionId', () => {
   })
 
   it('会话文件路径使用归一后的 id', () => {
-    expect(sessionFilePath(SESSION_DIR, '../x')).toBe(`${SESSION_DIR}\\___x.json`)
-    expect(sessionFilePath(SESSION_DIR, 'quick')).toBe(`${SESSION_DIR}\\quick.json`)
+    expect(sessionFilePath(SESSION_DIR, '../x')).toBe(`${SESSION_DIR}\\___x.jsonl`)
+    expect(sessionFilePath(SESSION_DIR, 'quick')).toBe(`${SESSION_DIR}\\quick.jsonl`)
+    expect(legacySessionFilePath(SESSION_DIR, '../x')).toBe(`${SESSION_DIR}\\___x.json`)
   })
 })
 
@@ -56,18 +58,18 @@ describe('SessionStore', () => {
 
     const path = sessionFilePath(SESSION_DIR, 'quick')
     expect(fs.writeLog).toContain(path)
-    const persisted = JSON.parse(fs.files.get(path) ?? '{}') as {
+    const persisted = readFile(fs, 'quick') as unknown as {
       version: number
       sessionId: string
       messages: StoredMessage[]
     }
-    expect(persisted.version).toBe(7)
+    expect(persisted.version).toBe(8)
     expect(persisted.sessionId).toBe('quick')
     expect(persisted.messages).toHaveLength(3)
     expect(persisted.messages[0]?.requestId).toBe('req-1')
     expect(persisted.messages[2]?.toolCallId).toBe('c1')
     // 没有 meta 的会话不该凭空多出一个 `"meta": {}`（老文件形状保持不变）
-    expect('meta' in persisted).toBe(false)
+    expect(isEmptyRecord(persisted.meta)).toBe(true)
   })
 
   it('append 尊重传入的 id，且与 nextMessageId 预领的 id 一致（正文流式的前提）', async () => {
@@ -160,7 +162,7 @@ describe('SessionStore', () => {
       cachedTokens: 40,
       rounds: 1,
     })
-    const raw = JSON.parse(fs.files.get(sessionFilePath(SESSION_DIR, 'main')) ?? '{}') as {
+    const raw = readFile(fs, 'main') as unknown as {
       meta?: { usage?: Record<string, number> }
     }
     expect(raw.meta?.usage).toMatchObject({
@@ -195,7 +197,7 @@ describe('SessionStore', () => {
   })
 
   it('从磁盘恢复已有会话', async () => {
-    const path = sessionFilePath(SESSION_DIR, 'main')
+    const path = legacySessionFilePath(SESSION_DIR, 'main')
     const { store } = setup({
       [path]: JSON.stringify({
         version: 1,
@@ -209,7 +211,7 @@ describe('SessionStore', () => {
   })
 
   it('损坏文件：备份后重建为空会话（不丢证据）', async () => {
-    const path = sessionFilePath(SESSION_DIR, 'main')
+    const path = legacySessionFilePath(SESSION_DIR, 'main')
     const { store, fs, logger } = setup({ [path]: '{ not json' })
     const messages = await store.get('main')
     expect(messages).toEqual([])
@@ -219,7 +221,7 @@ describe('SessionStore', () => {
   })
 
   it('结构非法的消息被过滤，单个坏消息不影响整份会话', async () => {
-    const path = sessionFilePath(SESSION_DIR, 'main')
+    const path = legacySessionFilePath(SESSION_DIR, 'main')
     const { store } = setup({
       [path]: JSON.stringify({
         version: 1,
@@ -362,14 +364,14 @@ describe('SessionStore', () => {
       caption: '最终结果',
     })
 
-    const persisted = JSON.parse(fs.files.get(`${SESSION_DIR}\\quick.json`) ?? '{}') as {
+    const persisted = readFile(fs, 'quick') as unknown as {
       version: number
     }
-    expect(persisted.version).toBe(7)
+    expect(persisted.version).toBe(8)
   })
 
   it('listSessions 合并内存与磁盘会话', async () => {
-    const path = sessionFilePath(SESSION_DIR, 'main')
+    const path = legacySessionFilePath(SESSION_DIR, 'main')
     const { store } = setup({
       [path]: JSON.stringify({ version: 1, sessionId: 'main', messages: [] }),
     })
@@ -441,7 +443,7 @@ describe('SessionStore · 会话列表与新建（chat:sessions / chat:newSessio
     const id = await store.createSession()
     expect(await store.markTitlePending(id)).toBe(true)
     expect(await store.titleStateOf(id)).toEqual({ pending: true })
-    expect((await fs.readdir(SESSION_DIR)).includes(`${id}.json`)).toBe(false)
+    expect((await fs.readdir(SESSION_DIR)).includes(`${id}.jsonl`)).toBe(false)
 
     await store.append(id, { role: 'user', content: '第一条需求' })
     await store.flush()
@@ -460,7 +462,7 @@ describe('SessionStore · 会话列表与新建（chat:sessions / chat:newSessio
 
     await expect(store.setTitle('gone', '迟到标题')).resolves.toBe(false)
     await expect(store.markTitlePending('gone')).resolves.toBe(false)
-    expect((await fs.readdir(SESSION_DIR)).includes('gone.json')).toBe(false)
+    expect((await fs.readdir(SESSION_DIR)).includes('gone.jsonl')).toBe(false)
   })
 
   it('空会话标题为「新会话」', async () => {
@@ -497,7 +499,7 @@ describe('SessionStore · 会话列表与新建（chat:sessions / chat:newSessio
     expect(await store.get(id)).toEqual([])
     // 还没写任何消息，磁盘上不该出现文件
     const files = await fs.readdir(SESSION_DIR)
-    expect(files.some((name) => name === `${id}.json`)).toBe(false)
+    expect(files.some((name) => name === `${id}.jsonl`)).toBe(false)
 
     await store.append(id, { role: 'user', content: '第一条' })
     await store.flush()
@@ -532,7 +534,7 @@ describe('SessionStore · 会话空间（docs/06 §4 会话三分，2026-09-30�
     expect(store.spaceOf(id)).toBe('work')
     // 空会话不落盘（与不带 space 的 createSession 同一条不变量）
     const files = await fs.readdir(SESSION_DIR)
-    expect(files.some((name) => name === `${id}.json`)).toBe(false)
+    expect(files.some((name) => name === `${id}.jsonl`)).toBe(false)
 
     // 首条消息落盘时 meta.space 随消息一起写入
     await store.append(id, { role: 'user', content: '第一条' })
@@ -590,10 +592,10 @@ describe('SessionStore · 真删除会话（chat:deleteSession，docs/08 会话�
     const { store, fs } = setup()
     await store.append('s1', { role: 'user', content: 'a' })
     await store.flush()
-    expect((await fs.readdir(SESSION_DIR)).includes('s1.json')).toBe(true)
+    expect((await fs.readdir(SESSION_DIR)).includes('s1.jsonl')).toBe(true)
 
     await store.remove('s1')
-    expect((await fs.readdir(SESSION_DIR)).includes('s1.json')).toBe(false)
+    expect((await fs.readdir(SESSION_DIR)).includes('s1.jsonl')).toBe(false)
     expect(await store.listSessions()).not.toContain('s1')
     expect((await store.summaries()).some((item) => item.id === 's1')).toBe(false)
   })
@@ -604,7 +606,7 @@ describe('SessionStore · 真删除会话（chat:deleteSession，docs/08 会话�
     // 不 flush：此刻脏标记与防抖定时器都挂着（这正是「删了又回来」的现场）
     await store.remove('s1')
     await store.flush()
-    expect((await fs.readdir(SESSION_DIR)).includes('s1.json')).toBe(false)
+    expect((await fs.readdir(SESSION_DIR)).includes('s1.jsonl')).toBe(false)
   })
 
   it('remove 幂等：文件不存在（从未落盘的空会话）不报错', async () => {
@@ -678,7 +680,7 @@ describe('SessionStore · 读盘错误两态（P2-01）与删除竞态（P2-02�
     }
   }
 
-  const seedPath = (id: string): string => sessionFilePath(SESSION_DIR, id)
+  const seedPath = (id: string): string => legacySessionFilePath(SESSION_DIR, id)
   const seedFile = (id: string): string =>
     JSON.stringify({
       version: 2,
@@ -687,7 +689,7 @@ describe('SessionStore · 读盘错误两态（P2-01）与删除竞态（P2-02�
       messages: [message('user', '历史提问')],
     })
   const storedMessages = (fs: TestFileSystem, id: string): string[] => {
-    const parsed = JSON.parse(fs.files.get(seedPath(id)) ?? '{}') as { messages?: unknown }
+    const parsed = readFile(fs, id) as { messages?: unknown }
     return Array.isArray(parsed.messages)
       ? (parsed.messages as StoredMessage[]).map((item) => item.content)
       : []
@@ -874,14 +876,11 @@ describe('SessionStore · 读盘错误两态（P2-01）与删除竞态（P2-02�
 
     // 外部直接改会话文件（mtime 变化）：索引自动失效并读正文更新
     const alphaPath = sessionFilePath(SESSION_DIR, 'alpha')
-    const current = JSON.parse(fs.files.get(alphaPath) ?? '{}') as {
-      messages: StoredMessage[]
-    }
-    fs.files.set(
+    const currentRaw = fs.files.get(alphaPath) ?? ''
+    fs.writeFileAtomic(
       alphaPath,
-      JSON.stringify({ ...current, messages: [...current.messages, message('user', '外部新增')] }),
+      `${currentRaw}${JSON.stringify({ type: 'message', message: message('user', '外部新增') })}\n`,
     )
-    fs.writeFileAtomic(alphaPath, fs.files.get(alphaPath) ?? '')
     const third = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0, maxMessages: 5 })
     expect((await third.summaries()).find((s) => s.id === 'alpha')?.messageCount).toBe(3)
 
@@ -923,13 +922,44 @@ describe('SessionStore · 读盘错误两态（P2-01）与删除竞态（P2-02�
 
 /** 读回某会话文件的原始 JSON（断言落盘形状用） */
 function readFile(fs: TestFileSystem, id: string): Record<string, unknown> {
-  const raw = fs.files.get(sessionFilePath(SESSION_DIR, id))
+  const current = fs.files.get(sessionFilePath(SESSION_DIR, id))
+  const raw = current ?? fs.files.get(legacySessionFilePath(SESSION_DIR, id))
   expect(raw).toBeDefined()
-  return JSON.parse(raw ?? '{}') as Record<string, unknown>
+  if (current === undefined) return JSON.parse(raw ?? '{}') as Record<string, unknown>
+  const messages: StoredMessage[] = []
+  let meta: Record<string, unknown> = {}
+  let asks: unknown[] = []
+  let header: Record<string, unknown> = {}
+  for (const line of (raw ?? '').split('\n')) {
+    if (line.trim() === '') continue
+    const record = JSON.parse(line) as Record<string, unknown>
+    if (record['type'] === 'header') header = record
+    if (record['type'] === 'message') messages.push(record['message'] as StoredMessage)
+    if (record['type'] === 'meta') {
+      meta = record['meta'] as Record<string, unknown>
+      asks = record['asks'] as unknown[]
+    }
+  }
+  return {
+    version: header['version'],
+    sessionId: header['sessionId'],
+    messages,
+    meta,
+    asks,
+  }
 }
 
 function metaOf(fs: TestFileSystem, id: string): Record<string, unknown> {
   return (readFile(fs, id)['meta'] ?? {}) as Record<string, unknown>
+}
+
+function isEmptyRecord(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === 0
+  )
 }
 
 /**
@@ -949,7 +979,7 @@ class CountingFileSystem extends TestFileSystem {
 
 describe('SessionStore · 并发首读（in-flight 去重，docs/06 §4）', () => {
   it('并发首读 + append：磁盘历史与刚追加的消息都不能丢', async () => {
-    const path = sessionFilePath(SESSION_DIR, 'main')
+    const path = legacySessionFilePath(SESSION_DIR, 'main')
     const { store, fs } = setup({
       [path]: JSON.stringify({
         version: 2,
@@ -976,7 +1006,7 @@ describe('SessionStore · 并发首读（in-flight 去重，docs/06 §4）', () 
 
     // 落盘快照同样两条都在：旧写法会用"读盘那一刻的空快照"把磁盘历史改写掉
     await store.flush()
-    const persisted = JSON.parse(fs.files.get(path) ?? '{}') as { messages: StoredMessage[] }
+    const persisted = readFile(fs, 'main') as unknown as { messages: StoredMessage[] }
     expect(persisted.messages.map((item) => item.content)).toEqual([
       '历史提问',
       '历史回答',
@@ -985,7 +1015,7 @@ describe('SessionStore · 并发首读（in-flight 去重，docs/06 §4）', () 
   })
 
   it('并发两次 get 只触发一次读盘，且后续 get 命中缓存', async () => {
-    const path = sessionFilePath(SESSION_DIR, 'main')
+    const path = legacySessionFilePath(SESSION_DIR, 'main')
     const fs = new CountingFileSystem({
       [path]: JSON.stringify({
         version: 2,
@@ -999,11 +1029,12 @@ describe('SessionStore · 并发首读（in-flight 去重，docs/06 §4）', () 
     const [first, second] = await Promise.all([store.get('main'), store.get('main')])
     expect(first.map((item) => item.content)).toEqual(['只读一次'])
     expect(second.map((item) => item.content)).toEqual(['只读一次'])
-    expect(fs.readCount).toBe(1)
+    // 探测 v8、读取旧源文件、迁移后回读校验各一次；并发调用仍共享同一轮加载。
+    expect(fs.readCount).toBe(3)
 
     // 读盘完成后已置 loaded：第三次读取纯命中缓存
     expect((await store.get('main')).map((item) => item.content)).toEqual(['只读一次'])
-    expect(fs.readCount).toBe(1)
+    expect(fs.readCount).toBe(3)
   })
 })
 
@@ -1015,7 +1046,7 @@ describe('SessionStore · 会话 meta 与归档（chat:archiveSession，docs/06 
 
     // setArchived 是 await 写盘的（不靠 300ms 防抖），因此此刻盘上已是最终内容
     const persisted = readFile(fs, 'quick')
-    expect(persisted['version']).toBe(7)
+    expect(persisted['version']).toBe(8)
     expect(metaOf(fs, 'quick')['archived']).toBe(true)
     expect(typeof metaOf(fs, 'quick')['archivedAt']).toBe('string')
 
@@ -1032,7 +1063,7 @@ describe('SessionStore · 会话 meta 与归档（chat:archiveSession，docs/06 
   })
 
   it('v1 老文件（无 meta）宽容读出：视为未归档，消息一条不少', async () => {
-    const path = sessionFilePath(SESSION_DIR, 'main')
+    const path = legacySessionFilePath(SESSION_DIR, 'main')
     const { store, fs } = setup({
       [path]: JSON.stringify({
         version: 1,
@@ -1045,14 +1076,19 @@ describe('SessionStore · 会话 meta 与归档（chat:archiveSession，docs/06 
     expect(messages.map((item) => item.content)).toEqual(['老提问', '老回答'])
     const main = (await store.summaries()).find((item) => item.id === 'main')
     expect(main?.archived).toBeUndefined()
-    // 只读不该顺手重写老文件（v1 无需迁移）
-    expect(fs.writeLog).toHaveLength(0)
-    expect(readFile(fs, 'main')['version']).toBe(1)
+    // 首次访问迁移为 v8；旧 v1 文件原位保留，回退版本仍可读取。
+    expect(fs.writeLog.filter((path) => path.endsWith('.jsonl'))).toHaveLength(1)
+    expect(readFile(fs, 'main')['version']).toBe(8)
+    expect(
+      JSON.parse(fs.files.get(legacySessionFilePath(SESSION_DIR, 'main')) ?? '{}').version,
+    ).toBe(1)
   })
 
   it('setArchived 幂等：状态未变不写盘（归档与取消归档两侧都是）', async () => {
     const { store, fs } = setup()
-    const sessionWrites = (): number => fs.writeLog.filter((p) => p.endsWith('.json')).length
+    const sessionWrites = (): number =>
+      fs.writeLog.filter((p) => p.endsWith('.jsonl')).length +
+      fs.appendLog.filter((p) => p.endsWith('.jsonl')).length
     await store.append('quick', { role: 'user', content: 'a' })
     await store.setArchived('quick', true)
     const afterArchive = sessionWrites()
@@ -1085,7 +1121,7 @@ describe('SessionStore · 会话 meta 与归档（chat:archiveSession，docs/06 
     await store.setArchived('empty-one', true)
 
     const persisted = readFile(fs, 'empty-one')
-    expect(persisted['version']).toBe(7)
+    expect(persisted['version']).toBe(8)
     expect(persisted['messages']).toEqual([])
     expect(metaOf(fs, 'empty-one')['archived']).toBe(true)
     expect((await store.summaries()).find((item) => item.id === 'empty-one')?.title).toBe('新会话')
@@ -1120,9 +1156,9 @@ describe('SessionStore · 会话 meta 与归档（chat:archiveSession，docs/06 
   })
 
   it('meta 畸形（字符串 / 数字 / 数组）时消息照旧读出，视为未归档且不触发损坏备份', async () => {
-    const badString = sessionFilePath(SESSION_DIR, 'bad-string')
-    const badNumber = sessionFilePath(SESSION_DIR, 'bad-number')
-    const badArray = sessionFilePath(SESSION_DIR, 'bad-array')
+    const badString = legacySessionFilePath(SESSION_DIR, 'bad-string')
+    const badNumber = legacySessionFilePath(SESSION_DIR, 'bad-number')
+    const badArray = legacySessionFilePath(SESSION_DIR, 'bad-array')
     const { store, fs, logger } = setup({
       [badString]: JSON.stringify({
         version: 2,
@@ -1167,7 +1203,7 @@ describe('SessionStore · 会话 meta 与归档（chat:archiveSession，docs/06 
   })
 
   it('clear 一个尚未装载过的会话时会先读回盘上 meta（不静默丢归档）', async () => {
-    const path = sessionFilePath(SESSION_DIR, 'main')
+    const path = legacySessionFilePath(SESSION_DIR, 'main')
     const { store, fs } = setup({
       [path]: JSON.stringify({
         version: 2,
@@ -1241,7 +1277,7 @@ describe('SessionStore · 会话绑定项目（chat:setSessionProject，docs/06 
   })
 
   it('老文件（meta 无 projectId）宽容读出：视为未绑定，只读不重写', async () => {
-    const path = sessionFilePath(SESSION_DIR, 'main')
+    const path = legacySessionFilePath(SESSION_DIR, 'main')
     const { store, fs } = setup({
       [path]: JSON.stringify({
         version: 2,
@@ -1253,9 +1289,10 @@ describe('SessionStore · 会话绑定项目（chat:setSessionProject，docs/06 
     })
 
     expect(await store.projectIdOf('main')).toBeUndefined()
-    expect(fs.writeLog).toHaveLength(0)
-    // 只读不该顺手重写老文件：盘上那份仍是它自己的 v2（读取侧对 v1 / v2 都宽容）
-    expect(readFile(fs, 'main')['version']).toBe(2)
+    expect(fs.writeLog.filter((path) => path.endsWith('.jsonl'))).toHaveLength(1)
+    // 新日志是 v8，旧文件原位保留且仍是它自己的 v2。
+    expect(readFile(fs, 'main')['version']).toBe(8)
+    expect(JSON.parse(fs.files.get(path) ?? '{}').version).toBe(2)
   })
 
   it('绑定与归档共用同一份 meta：各改各的字段互不覆盖', async () => {
@@ -1338,7 +1375,7 @@ describe('SessionStore · 远程会话管理（centerVisible / permissionMode，
   })
 
   it('老文件缺字段宽容读出：centerVisible / permissionMode 不带键（缺省可见 / 跟随全局），畸形档位归化为未覆盖', async () => {
-    const path = sessionFilePath(SESSION_DIR, 'center-old')
+    const path = legacySessionFilePath(SESSION_DIR, 'center-old')
     const { store, fs } = setup({
       [path]: JSON.stringify({
         version: 2,
@@ -1354,8 +1391,8 @@ describe('SessionStore · 远程会话管理（centerVisible / permissionMode，
     expect(summary?.centerVisible).toBeUndefined()
     expect(summary?.permissionMode).toBeUndefined()
     expect('permissionMode' in (summary ?? {})).toBe(false)
-    // 宽容归化不触发写盘：老文件只读不重写
-    expect(fs.writeLog).toHaveLength(0)
+    // 宽容归化后迁移一次；旧文件原位保留。
+    expect(fs.writeLog.filter((path) => path.endsWith('.jsonl'))).toHaveLength(1)
   })
 
   it('visibility / permissionMode 与既有 meta 字段共用同一份 meta：互不覆盖', async () => {
@@ -1441,8 +1478,8 @@ describe('SessionStore · 会话级模型覆盖（chat:setSessionModel，docs/06
     expect(store.modelOverrideOf('s3')).toBeUndefined()
     const summaries = await store.summaries()
     expect(summaries.find((item) => item.id === 's3')).not.toHaveProperty('llm')
-    // 只读不重写：磁盘上仍没有 meta 键
-    expect(readFile(fs, 's3')['meta']).toBeUndefined()
+    // JSONL 的 meta 是完整快照；无业务字段时为空对象，摘要投影仍不带 llm。
+    expect(isEmptyRecord(readFile(fs, 's3')['meta'])).toBe(true)
   })
 
   it('老文件 / 畸形 llm 宽容读出：半截条目（缺 providerId / 非字符串）按未覆盖处理', async () => {
@@ -1512,7 +1549,7 @@ describe('SessionStore · 提问留痕（StoredSession.asks，docs/12 §5）', (
     await store.flush()
     await new Promise((resolve) => setTimeout(resolve, 0))
 
-    const persisted = JSON.parse(fs.files.get(`${SESSION_DIR}\\center-a.json`) ?? '{}') as {
+    const persisted = readFile(fs, 'center-a') as unknown as {
       asks?: unknown[]
     }
     expect(persisted.asks).toHaveLength(1)
@@ -1585,7 +1622,7 @@ describe('SessionStore · 会话级计划模式（/plan，docs/06 §29）', () =
     expect(store.planOfSync('quick')).toEqual({ active: true, record: record() })
 
     const path = sessionFilePath(SESSION_DIR, 'quick')
-    const persisted = JSON.parse(fs.files.get(path) ?? '{}') as {
+    const persisted = readFile(fs, 'quick') as unknown as {
       meta?: { plan?: unknown }
     }
     expect(persisted.meta?.plan).toMatchObject({ active: true, record: { id: 'call-1' } })
@@ -1668,5 +1705,170 @@ describe('SessionStore · 自动摘要持久化', () => {
       at: '2026-01-03T00:00:00.000Z',
       truncatedWithoutSummary: true,
     })
+  })
+})
+
+describe('SessionStore · JSONL v8 存储契约', () => {
+  function linesOf(fs: TestFileSystem, id: string): Record<string, unknown>[] {
+    return (fs.files.get(sessionFilePath(SESSION_DIR, id)) ?? '')
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+  }
+
+  it('后续 append 只追加 message 行，不整文件序列化；工具状态经 meta 覆盖表往返', async () => {
+    const { store, fs } = setup()
+    const assistant = await store.append('stream', {
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: 'c1', name: 'read_file', arguments: '{}', state: 'running' }],
+    })
+    await store.flush()
+    const atomicBefore = fs.writeLog.filter((path) => path.endsWith('.jsonl')).length
+    const appendedBefore = fs.appendLog.length
+
+    await store.append('stream', { role: 'tool', content: '结果', toolCallId: 'c1' })
+    await store.updateToolCall(assistant.id, {
+      id: 'c1',
+      name: 'read_file',
+      arguments: '{}',
+      state: 'success',
+      outputSummary: '完成',
+    })
+    await store.flush()
+
+    expect(fs.writeLog.filter((path) => path.endsWith('.jsonl'))).toHaveLength(atomicBefore)
+    expect(fs.appendLog.length).toBeGreaterThan(appendedBefore)
+    const records = linesOf(fs, 'stream')
+    expect(records.slice(4).map((record) => record['type'])).toEqual(['message', 'meta'])
+
+    const reopened = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0 })
+    const messages = await reopened.get('stream')
+    expect(messages.map((item) => item.content)).toEqual(['', '结果'])
+    expect(messages[0]?.toolCalls?.[0]?.state).toBe('success')
+  })
+
+  it('加载时丢弃末尾半行并保留此前全部消息', async () => {
+    const { store, fs, logger } = setup()
+    await store.append('half', { role: 'user', content: '第一条' })
+    await store.flush()
+    await store.append('half', { role: 'assistant', content: '完整第二条' })
+    await store.flush()
+
+    const path = sessionFilePath(SESSION_DIR, 'half')
+    const raw = fs.files.get(path) ?? ''
+    const messageLines = raw.split('\n').filter((line) => line.includes('"type":"message"'))
+    const last = messageLines.at(-1) ?? ''
+    fs.files.set(path, raw.slice(0, raw.lastIndexOf(last) + Math.floor(last.length / 2)))
+
+    const reopened = new SessionStore({
+      dir: SESSION_DIR,
+      fs,
+      logger,
+      writeDebounceMs: 0,
+    })
+    expect((await reopened.get('half')).map((item) => item.content)).toEqual(['第一条'])
+    expect(logger.entries.some((entry) => entry.includes('会话日志末行不完整'))).toBe(true)
+    expect([...fs.files.keys()].some((name) => name.includes('.corrupt-'))).toBe(false)
+  })
+
+  it('超过行阈值后原子 compaction，只保留 header + 当前消息 + meta + compact', async () => {
+    const fs = new TestFileSystem()
+    const store = new SessionStore({
+      dir: SESSION_DIR,
+      fs,
+      writeDebounceMs: 0,
+      compactMaxLines: 4,
+    })
+    await store.append('compact-me', { role: 'user', content: '一' })
+    await store.flush()
+    await store.append('compact-me', { role: 'assistant', content: '二' })
+    await store.flush()
+
+    const records = linesOf(fs, 'compact-me')
+    expect(records.map((record) => record['type'])).toEqual([
+      'header',
+      'message',
+      'message',
+      'meta',
+      'compact',
+    ])
+    const reopened = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0 })
+    expect((await reopened.get('compact-me')).map((item) => item.content)).toEqual(['一', '二'])
+  })
+
+  it('旧 v7 JSON 首次访问迁移为 v8，回读等价且原文件原位保留', async () => {
+    const legacyText = JSON.stringify({
+      version: 7,
+      sessionId: 'legacy',
+      updatedAt: '2025-01-01T00:00:00.000Z',
+      messages: [message('user', '旧问题'), message('assistant', '旧回答')],
+      meta: { archived: true },
+    })
+    const fs = new TestFileSystem({
+      [legacySessionFilePath(SESSION_DIR, 'legacy')]: legacyText,
+    })
+    const store = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0 })
+
+    expect((await store.get('legacy')).map((item) => item.content)).toEqual(['旧问题', '旧回答'])
+    expect(fs.files.get(legacySessionFilePath(SESSION_DIR, 'legacy'))).toBe(legacyText)
+    expect(linesOf(fs, 'legacy')[0]).toMatchObject({
+      type: 'header',
+      version: 8,
+      sessionId: 'legacy',
+    })
+    expect(
+      JSON.parse(fs.files.get(legacySessionFilePath(SESSION_DIR, 'legacy')) ?? '{}').version,
+    ).toBe(7)
+  })
+
+  it('触达环形上限时保留最近消息、显式写 meta 与 warn，并紧凑掉被移出的正文', async () => {
+    const { store, fs, logger } = setup()
+    for (let index = 0; index < 8; index += 1) {
+      await store.append('bounded', { role: 'user', content: `m${index}` })
+    }
+    await store.flush()
+
+    expect((await store.get('bounded')).map((item) => item.content)).toEqual([
+      'm3',
+      'm4',
+      'm5',
+      'm6',
+      'm7',
+    ])
+    const summary = (await store.summaries()).find((item) => item.id === 'bounded')
+    expect(summary?.historyLimit).toMatchObject({ maxMessages: 5, droppedMessages: 3 })
+    expect(logger.entries.some((entry) => entry.includes('达到消息上限'))).toBe(true)
+    expect(linesOf(fs, 'bounded').filter((record) => record['type'] === 'message')).toHaveLength(5)
+
+    const reopened = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0 })
+    expect((await reopened.get('bounded')).map((item) => item.content)).toEqual([
+      'm3',
+      'm4',
+      'm5',
+      'm6',
+      'm7',
+    ])
+  })
+
+  it('并发 append 按调用顺序落盘，meta 在所有 await 返回后可立即由新实例读取', async () => {
+    const { store, fs } = setup()
+    await Promise.all(
+      ['a', 'b', 'c', 'd', 'e'].map((content) =>
+        store.append('concurrent', { role: 'user', content }),
+      ),
+    )
+    await store.setProject('concurrent', 'project-1')
+    await store.flush()
+
+    const reopened = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0 })
+    expect((await reopened.get('concurrent')).map((item) => item.content)).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+    ])
+    expect(await reopened.projectIdOf('concurrent')).toBe('project-1')
   })
 })

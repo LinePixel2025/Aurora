@@ -37,6 +37,11 @@ export class MemoryFileSystem implements FileSystemPort {
     return Promise.resolve()
   }
 
+  appendFile(path: string, content: string): Promise<void> {
+    this.files.set(path, `${this.files.get(path) ?? ''}${content}`)
+    return Promise.resolve()
+  }
+
   rename(from: string, to: string): Promise<void> {
     const content = this.files.get(from)
     if (content === undefined) return Promise.reject(new Error(`ENOENT: ${from}`))

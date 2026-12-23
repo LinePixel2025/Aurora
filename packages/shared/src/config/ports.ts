@@ -17,6 +17,8 @@ export interface FileSystemPort {
   readFileBytes?(path: string): Promise<Uint8Array>
   /** 原子写：写临时文件后 rename（docs/08 §2）。 */
   writeFileAtomic(path: string, content: string): Promise<void>
+  /** 追加写（会话 JSONL 日志）；可选是为了让只做原子写测试的旧端口保持兼容。 */
+  appendFile?(path: string, content: string): Promise<void>
   /** 二进制原子写；与 `writeFileAtomic` 同一套临时文件 + rename 约定。 */
   writeFileAtomicBytes?(path: string, content: Uint8Array): Promise<void>
   rename(from: string, to: string): Promise<void>
@@ -54,6 +56,10 @@ export const nodeFileSystem: FileSystemPort = {
       await fs.rm(tmp, { force: true }).catch(() => undefined)
       throw error
     }
+  },
+  async appendFile(path, content) {
+    await fs.mkdir(dirname(path), { recursive: true })
+    await fs.appendFile(path, content, 'utf8')
   },
   async writeFileAtomicBytes(path, content) {
     await fs.mkdir(dirname(path), { recursive: true })

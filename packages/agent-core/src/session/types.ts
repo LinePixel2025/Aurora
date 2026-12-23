@@ -16,6 +16,14 @@ import type {
 
 export type StoredRole = 'user' | 'assistant' | 'tool' | 'system'
 
+/** 会话触达消息环形上限时留在摘要里的持久告警；不包含被移出的正文。 */
+export interface SessionHistoryLimitNotice {
+  maxMessages: number
+  droppedMessages: number
+  firstDroppedAt: string
+  lastDroppedAt: string
+}
+
 export interface StoredToolCall {
   id: string
   name: string
@@ -241,6 +249,8 @@ export interface SessionMeta {
    * `<userData>/plans/` 的 Markdown 文件，供右栏「计划」面板只读查看。
    */
   plan?: SessionPlan
+  /** 触达 2000 条环形上限后的显式告知；旧文件 / 未触顶时不带这个键。 */
+  historyLimit?: SessionHistoryLimitNotice
 }
 
 /** `userData/sessions/<sessionId>.json` 的结构（v1 无 `meta`，读取侧必须容忍） */
@@ -321,5 +331,7 @@ export interface NewMessage {
  * 同样零迁移：缺字段 = 没有展示图片，旧文件天然合法。
  * v6 → v7：消息新增可选 `requestId`（请求级工作折叠 / 总用时）。同款零迁移：
  * 缺字段 = 老历史，由渲染层按相邻助手消息回退分组。
+ * v7 → v8：每会话从整份 JSON 改为 append-only JSONL（header / message / meta）；
+ * 首次访问旧文件时生成新日志、回读校验并保留旧 `.json` 备份。
  */
-export const SESSION_FILE_VERSION = 7 as const
+export const SESSION_FILE_VERSION = 8 as const

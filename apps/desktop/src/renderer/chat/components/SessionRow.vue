@@ -127,6 +127,14 @@ function onPrimaryClick(): void {
       <span v-if="item.llm" class="item-tag item-llm tiny" :title="`本会话模型：${item.llm.model}`">
         {{ item.llm.model }}
       </span>
+      <span
+        v-if="item.historyLimit"
+        class="item-tag item-history-limit tiny"
+        :title="`仅保留最近 ${item.historyLimit.maxMessages} 条；较早的 ${item.historyLimit.droppedMessages} 条已移出上下文`"
+        data-field="chat.session-history-limit"
+      >
+        仅近期
+      </span>
       <!-- 会话运行态（2026-11-07）：后台 / 未读 / 失败三档，空闲不渲染；探针锚点固定 -->
       <StatusDot
         v-if="props.state !== undefined"
@@ -367,6 +375,12 @@ function onPrimaryClick(): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.item-history-limit {
+  flex: 0 0 auto;
+  background: var(--warning-fill);
+  color: var(--warning-text);
 }
 
 /**

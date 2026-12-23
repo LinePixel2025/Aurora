@@ -33,6 +33,7 @@ import {
   type SessionMeta,
   type SessionModelOverride,
   type SessionSpace,
+  type SessionHistoryLimitNotice,
   type StoredAskRecord,
   type StoredDisplayImage,
   type StoredMessage,
@@ -42,6 +43,9 @@ import {
 
 export const SESSION_WRITE_DEBOUNCE_MS = 300
 export const SESSION_SUMMARY_INDEX_FILE = '.summary-index'
+/** JSONL 日志超过任一阈值后做一次原子 compaction。 */
+export const SESSION_COMPACT_MAX_BYTES = 8 * 1024 * 1024
+export const SESSION_COMPACT_MIN_LINES = 4_000
 const SUMMARY_INDEX_FLUSH_DEBOUNCE_MS = 200
 const SESSION_SUMMARY_INDEX_VERSION = 1
 const MAX_BACKUPS = 3
@@ -63,6 +67,169 @@ export type RendererHistoryEntry = {
   reasoning?: string
   kind?: 'ask'
   ask?: StoredAskRecord
+}
+
+type SessionToolUpdates = Record<string, StoredToolCall[]>
+
+interface DecodedSessionLog {
+  messages: StoredMessage[]
+  meta: SessionMeta
+  asks: StoredAskRecord[]
+  toolUpdates: SessionToolUpdates
+  lineCount: number
+}
+
+function encodeJsonLine(value: unknown): string {
+  return `${JSON.stringify(value)}\n`
+}
+
+function countJsonlLines(content: string): number {
+  return content.split('\n').filter((line) => line.trim() !== '').length
+}
+
+function encodeMessageLine(message: StoredMessage): string {
+  return encodeJsonLine({ type: 'message', message })
+}
+
+function encodeMetaLine(
+  meta: SessionMeta,
+  asks: readonly StoredAskRecord[],
+  toolUpdates: SessionToolUpdates,
+): string {
+  return encodeJsonLine({ type: 'meta', meta, asks, toolUpdates })
+}
+
+function encodeCompactLog(
+  sessionId: string,
+  messages: readonly StoredMessage[],
+  meta: SessionMeta,
+  asks: readonly StoredAskRecord[],
+  toolUpdates: SessionToolUpdates,
+  reasons: readonly string[],
+): string {
+  const createdAt = messages[0]?.createdAt ?? new Date().toISOString()
+  return (
+    encodeJsonLine({
+      type: 'header',
+      version: SESSION_FILE_VERSION,
+      sessionId,
+      createdAt,
+    }) +
+    messages.map(encodeMessageLine).join('') +
+    encodeMetaLine(meta, asks, toolUpdates) +
+    encodeJsonLine({ type: 'compact', reasons, at: new Date().toISOString() })
+  )
+}
+
+function decodeSessionLog(
+  sessionId: string,
+  raw: string,
+  logger: Logger,
+): DecodedSessionLog | undefined {
+  const lines = raw.split(/\r?\n/)
+  const messages: StoredMessage[] = []
+  const messageIndex = new Map<string, number>()
+  let meta: SessionMeta = {}
+  let asks: StoredAskRecord[] = []
+  let toolUpdates: SessionToolUpdates = {}
+  let headerSeen = false
+  let lineCount = 0
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    if (line.trim() === '') continue
+    lineCount += 1
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(line)
+    } catch (error) {
+      const trailing =
+        index === lines.length - 1 || lines.slice(index + 1).every((item) => item === '')
+      logger.warn(trailing ? '会话日志末行不完整，已丢弃' : '会话日志含非法行，已跳过', {
+        sessionId,
+        line: index + 1,
+        error: messageOf(error),
+      })
+      continue
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      logger.warn('会话日志含非对象行，已跳过', { sessionId, line: index + 1 })
+      continue
+    }
+    const record = parsed as Record<string, unknown>
+    if (!headerSeen) {
+      if (
+        record['type'] !== 'header' ||
+        record['version'] !== SESSION_FILE_VERSION ||
+        record['sessionId'] !== sessionId
+      ) {
+        return undefined
+      }
+      headerSeen = true
+      continue
+    }
+    switch (record['type']) {
+      case 'message': {
+        const message = record['message']
+        if (!isStoredMessage(message)) {
+          logger.warn('会话日志含畸形 message 行，已跳过', { sessionId, line: index + 1 })
+          break
+        }
+        const existing = messageIndex.get(message.id)
+        if (existing === undefined) {
+          messageIndex.set(message.id, messages.length)
+          messages.push(message)
+        } else {
+          // 追加成功但应答前崩溃可导致重试产生同 id 行；保留最新状态，不重复挂消息。
+          messages[existing] = message
+        }
+        break
+      }
+      case 'meta':
+        meta = normalizeMeta(record['meta'])
+        asks = normalizeAsks(record['asks'])
+        toolUpdates = normalizeToolUpdates(record['toolUpdates'])
+        break
+      case 'compact':
+        break
+      case 'header':
+        logger.warn('会话日志含重复 header，已忽略', { sessionId, line: index + 1 })
+        break
+      default:
+        logger.warn('会话日志含未知行类型，已跳过', { sessionId, line: index + 1 })
+    }
+  }
+  if (!headerSeen) return undefined
+  for (const message of messages) {
+    const updates = toolUpdates[message.id]
+    if (updates !== undefined) message.toolCalls = updates.map((call) => ({ ...call }))
+  }
+  return { messages, meta, asks, toolUpdates, lineCount }
+}
+
+function normalizeToolUpdates(value: unknown): SessionToolUpdates {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
+  const result: SessionToolUpdates = {}
+  for (const [messageId, calls] of Object.entries(value)) {
+    if (!Array.isArray(calls) || !calls.every(isStoredToolCall)) continue
+    result[messageId] = calls.map((call) => ({ ...call }))
+  }
+  return result
+}
+
+function isStoredToolCall(value: unknown): value is StoredToolCall {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const call = value as Record<string, unknown>
+  return (
+    typeof call['id'] === 'string' &&
+    typeof call['name'] === 'string' &&
+    typeof call['arguments'] === 'string' &&
+    (call['state'] === 'running' || call['state'] === 'success' || call['state'] === 'error')
+  )
+}
+
+function sameStoredJson(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right)
 }
 
 /**
@@ -116,6 +283,9 @@ export interface SessionStoreOptions {
    */
   loadedIdleMs?: number
   onWriteError?: (error: Error) => void
+  /** 测试可缩短阈值；生产默认是 8 MiB / max(4000, maxMessages × 2) 行。 */
+  compactMaxBytes?: number
+  compactMaxLines?: number
 }
 
 interface SessionSummaryIndexEntry {
@@ -138,6 +308,11 @@ export function normalizeSessionId(raw: string): string {
 }
 
 export function sessionFilePath(dir: string, sessionId: string): string {
+  return join(dir, `${normalizeSessionId(sessionId)}.jsonl`)
+}
+
+/** v7 及更早版本的整份 JSON；迁移后仍原样保留，供回退版本读取。 */
+export function legacySessionFilePath(dir: string, sessionId: string): string {
   return join(dir, `${normalizeSessionId(sessionId)}.json`)
 }
 
@@ -188,6 +363,20 @@ export class SessionStore {
   private summaryIndexDirty = false
   private summaryIndexQueue: Promise<void> = Promise.resolve()
   private summaryIndexTimer: ReturnType<typeof setTimeout> | undefined
+  /** 尚未追加的消息 id；成功落盘后只移除本次快照的那批。 */
+  private readonly pendingMessages = new Map<string, string[]>()
+  /** 同一会话的 append 在入口处立即排队，保证并发调用按发起顺序进入内存与日志。 */
+  private readonly appendQueues = new Map<string, Promise<void>>()
+  /** 小对象快照有变化（meta / asks / 工具卡覆盖表），下次写一行 `meta`。 */
+  private readonly metaDirty = new Set<string>()
+  /** clear / 环形截断 / 超过 JSONL 阈值时需要原子重写紧凑文件。 */
+  private readonly compactNeeded = new Set<string>()
+  /** 工具卡原地更新：持久化成覆盖表，下一次 compaction 再写回对应 message 行。 */
+  private readonly toolOverrides = new Map<string, Map<string, StoredToolCall[]>>()
+  private readonly compactMaxBytes: number
+  private readonly compactMaxLines: number
+  /** 当前 JSONL 的有效行数；新文件从 0 开始，加载时由日志恢复。 */
+  private readonly logLines = new Map<string, number>()
   private readonly dirty = new Set<string>()
   private readonly writing = new Map<string, Promise<void>>()
   private readonly timers = new Map<string, NodeJS.Timeout>()
@@ -202,6 +391,11 @@ export class SessionStore {
     this.maxLoadedSessions = Math.max(1, options.maxLoadedSessions ?? 8)
     this.loadedIdleMs = Math.max(0, options.loadedIdleMs ?? 5 * 60_000)
     this.onWriteError = options.onWriteError
+    this.compactMaxBytes = Math.max(1, options.compactMaxBytes ?? SESSION_COMPACT_MAX_BYTES)
+    this.compactMaxLines = Math.max(
+      1,
+      options.compactMaxLines ?? Math.max(SESSION_COMPACT_MIN_LINES, this.maxMessages * 2),
+    )
   }
 
   get directory(): string {
@@ -239,37 +433,72 @@ export class SessionStore {
   /** 追加一条消息并返回它（带生成好的 id；`message.id` 给了就用给的）。 */
   async append(sessionId: string, message: NewMessage): Promise<StoredMessage> {
     const id = normalizeSessionId(sessionId)
-    await this.ensureLoaded(id)
-    const stored: StoredMessage = {
-      id: message.id ?? this.generateId(),
-      role: message.role,
-      content: message.content,
-      createdAt: message.createdAt ?? new Date().toISOString(),
-      ...(message.requestId === undefined ? {} : { requestId: message.requestId }),
-      ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
-      ...(message.toolCallId === undefined ? {} : { toolCallId: message.toolCallId }),
-      ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
-      // 图片附件路径（多模态输入，docs/06 §3.1）：空数组与缺省同义，不落空键
-      ...(message.images === undefined || message.images.length === 0
-        ? {}
-        : { images: message.images }),
+    const previous = this.appendQueues.get(id) ?? Promise.resolve()
+    const run = previous.then(async () => {
+      await this.ensureLoaded(id)
+      const stored: StoredMessage = {
+        id: message.id ?? this.generateId(),
+        role: message.role,
+        content: message.content,
+        createdAt: message.createdAt ?? new Date().toISOString(),
+        ...(message.requestId === undefined ? {} : { requestId: message.requestId }),
+        ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
+        ...(message.toolCallId === undefined ? {} : { toolCallId: message.toolCallId }),
+        ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
+        // 图片附件路径（多模态输入，docs/06 §3.1）：空数组与缺省同义，不落空键
+        ...(message.images === undefined || message.images.length === 0
+          ? {}
+          : { images: message.images }),
+      }
+      const current = this.cache.get(id) ?? []
+      // 常态原地追加，避免长任务每条消息都复制整个历史数组（O(n²)）。
+      // 只有触发条数上限时才走截断并重建数组。
+      current.push(stored)
+      let messages = current
+      if (this.maxMessages > 0 && current.length > this.maxMessages) {
+        messages = truncateHistory(current, { maxChars: 0, maxMessages: this.maxMessages }).messages
+        this.cache.set(id, messages)
+        this.indexMessages(id, messages)
+        const droppedNow = current.length - messages.length
+        const at = new Date().toISOString()
+        const currentMeta = this.metaCache.get(id) ?? {}
+        const previous = currentMeta.historyLimit
+        const historyLimit: SessionHistoryLimitNotice = {
+          maxMessages: this.maxMessages,
+          droppedMessages: (previous?.droppedMessages ?? 0) + droppedNow,
+          firstDroppedAt: previous?.firstDroppedAt ?? at,
+          lastDroppedAt: at,
+        }
+        this.metaCache.set(id, { ...currentMeta, historyLimit })
+        this.metaDirty.add(id)
+        // 触顶时把当前有效消息原子压成新日志，确保旧消息不会在下一次加载时复活。
+        this.compactNeeded.add(id)
+        this.logger.warn('会话达到消息上限，已移出最旧消息', {
+          sessionId: id,
+          maxMessages: this.maxMessages,
+          droppedMessages: droppedNow,
+        })
+      } else {
+        this.cache.set(id, current)
+        this.messageOwners.set(stored.id, id)
+        const pending = this.pendingMessages.get(id) ?? []
+        pending.push(stored.id)
+        this.pendingMessages.set(id, pending)
+      }
+      this.dirty.add(id)
+      this.scheduleWrite(id)
+      return stored
+    })
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    this.appendQueues.set(id, settled)
+    try {
+      return await run
+    } finally {
+      if (this.appendQueues.get(id) === settled) this.appendQueues.delete(id)
     }
-    const current = this.cache.get(id) ?? []
-    // 常态原地追加，避免长任务每条消息都复制整个历史数组（O(n²)）。
-    // 只有触发条数上限时才走截断并重建数组。
-    current.push(stored)
-    let messages = current
-    if (this.maxMessages > 0 && current.length > this.maxMessages) {
-      messages = truncateHistory(current, { maxChars: 0, maxMessages: this.maxMessages }).messages
-      this.cache.set(id, messages)
-      this.indexMessages(id, messages)
-    } else {
-      this.cache.set(id, current)
-      this.messageOwners.set(stored.id, id)
-    }
-    this.dirty.add(id)
-    this.scheduleWrite(id)
-    return stored
   }
 
   /**
@@ -373,6 +602,7 @@ export class SessionStore {
     const next = current.filter((item) => item.requestId !== record.requestId)
     next.push(record)
     this.askCache.set(id, next.slice(-MAX_ASK_RECORDS))
+    this.metaDirty.add(id)
     this.dirty.add(id)
     this.scheduleWrite(id, 0)
     await (this.writing.get(id) ?? Promise.resolve())
@@ -422,6 +652,13 @@ export class SessionStore {
       else calls.push({ ...call })
       target.toolCalls = calls
       this.messageOwners.set(messageId, id)
+      const overrides = this.toolOverrides.get(id) ?? new Map<string, StoredToolCall[]>()
+      overrides.set(
+        messageId,
+        calls.map((item) => ({ ...item })),
+      )
+      this.toolOverrides.set(id, overrides)
+      this.metaDirty.add(id)
       this.dirty.add(id)
       this.scheduleWrite(id)
       return
@@ -456,6 +693,7 @@ export class SessionStore {
         estimatedTotalTokens: (prev?.estimatedTotalTokens ?? 0) + Math.max(0, usage.totalTokens),
       }
       this.metaCache.set(id, { ...current, usage: next })
+      this.metaDirty.add(id)
       this.dirty.add(id)
       this.scheduleWrite(id)
       return
@@ -478,6 +716,7 @@ export class SessionStore {
         : { estimatedTotalTokens: prev.estimatedTotalTokens }),
     }
     this.metaCache.set(id, { ...current, usage: next })
+    this.metaDirty.add(id)
     this.dirty.add(id)
     this.scheduleWrite(id)
   }
@@ -494,6 +733,9 @@ export class SessionStore {
     for (const message of this.cache.get(id) ?? []) this.messageOwners.delete(message.id)
     this.cache.set(id, [])
     this.loaded.add(id)
+    this.pendingMessages.delete(id)
+    this.metaDirty.add(id)
+    this.compactNeeded.add(id)
     this.dirty.add(id)
     this.scheduleWrite(id, 0)
   }
@@ -524,6 +766,11 @@ export class SessionStore {
     this.cache.delete(id)
     this.metaCache.delete(id)
     this.askCache.delete(id)
+    this.toolOverrides.delete(id)
+    this.pendingMessages.delete(id)
+    this.metaDirty.delete(id)
+    this.compactNeeded.delete(id)
+    this.logLines.delete(id)
     this.summaryCache.delete(id)
     if (this.summaryIndex.delete(id)) {
       this.summaryIndexDirty = true
@@ -533,6 +780,16 @@ export class SessionStore {
     this.loaded.delete(id)
     this.loading.delete(id)
     await this.fs.remove(sessionFilePath(this.dir, id))
+    await this.fs.remove(legacySessionFilePath(this.dir, id))
+    try {
+      for (const entry of await this.fs.readdir(this.dir)) {
+        if (entry.startsWith(`${id}.v7-backup-`) || entry.startsWith(`${id}.corrupt-`)) {
+          await this.fs.remove(join(this.dir, entry))
+        }
+      }
+    } catch {
+      /* 会话目录不存在时只需删除主文件。 */
+    }
   }
 
   /**
@@ -557,6 +814,7 @@ export class SessionStore {
     if (archived) next.archivedAt = new Date().toISOString()
     else delete next.archivedAt
     this.metaCache.set(sessionId, next)
+    this.metaDirty.add(sessionId)
     this.dirty.add(sessionId)
     this.scheduleWrite(sessionId, 0)
     await (this.writing.get(sessionId) ?? Promise.resolve())
@@ -653,6 +911,7 @@ export class SessionStore {
     // 不失效摘要缓存时，刚推送到界面的标题会与下一次列表读取打架。
     this.summaryCache.delete(sessionId)
     if ((this.cache.get(sessionId) ?? []).length === 0) return
+    this.metaDirty.add(sessionId)
     this.dirty.add(sessionId)
     this.scheduleWrite(sessionId, 0)
   }
@@ -681,6 +940,7 @@ export class SessionStore {
     if (nextId === '') delete next.projectId
     else next.projectId = nextId
     this.metaCache.set(id, next)
+    this.metaDirty.add(id)
     this.dirty.add(id)
     this.scheduleWrite(id, 0)
     await (this.writing.get(id) ?? Promise.resolve())
@@ -705,6 +965,7 @@ export class SessionStore {
     if (visible) delete next.centerVisible
     else next.centerVisible = false
     this.metaCache.set(id, next)
+    this.metaDirty.add(id)
     this.dirty.add(id)
     this.scheduleWrite(id, 0)
     await (this.writing.get(id) ?? Promise.resolve())
@@ -729,6 +990,7 @@ export class SessionStore {
 
     const next: SessionMeta = { ...current, permissionMode: mode }
     this.metaCache.set(id, next)
+    this.metaDirty.add(id)
     this.dirty.add(id)
     this.scheduleWrite(id, 0)
     await (this.writing.get(id) ?? Promise.resolve())
@@ -765,6 +1027,7 @@ export class SessionStore {
     if (nextValue === undefined) delete next.llm
     else next.llm = nextValue
     this.metaCache.set(id, next)
+    this.metaDirty.add(id)
     this.dirty.add(id)
     this.scheduleWrite(id, 0)
     await (this.writing.get(id) ?? Promise.resolve())
@@ -800,6 +1063,7 @@ export class SessionStore {
     if (compact === null) delete next.compact
     else next.compact = compact
     this.metaCache.set(id, next)
+    this.metaDirty.add(id)
     this.dirty.add(id)
     this.scheduleWrite(id, 0)
     await (this.writing.get(id) ?? Promise.resolve())
@@ -821,6 +1085,7 @@ export class SessionStore {
     if (value === null) delete next.autoSummary
     else next.autoSummary = value
     this.metaCache.set(id, next)
+    this.metaDirty.add(id)
     this.dirty.add(id)
     this.scheduleWrite(id, 0)
     await (this.writing.get(id) ?? Promise.resolve())
@@ -852,6 +1117,7 @@ export class SessionStore {
     if (nextValue === undefined) delete next.plan
     else next.plan = nextValue
     this.metaCache.set(id, next)
+    this.metaDirty.add(id)
     this.dirty.add(id)
     this.scheduleWrite(id, 0)
     await (this.writing.get(id) ?? Promise.resolve())
@@ -904,6 +1170,7 @@ export class SessionStore {
     if (space === 'agent') delete next.space
     else next.space = space
     this.metaCache.set(id, next)
+    this.metaDirty.add(id)
     this.dirty.add(id)
     this.scheduleWrite(id, 0)
     await (this.writing.get(id) ?? Promise.resolve())
@@ -945,8 +1212,12 @@ export class SessionStore {
     const ids = new Set<string>(this.cache.keys())
     try {
       for (const entry of await this.fs.readdir(this.dir)) {
+        if (entry.endsWith('.jsonl')) {
+          ids.add(entry.slice(0, -'.jsonl'.length))
+          continue
+        }
         if (!entry.endsWith('.json')) continue
-        if (entry.includes('.corrupt-')) continue
+        if (entry.includes('.corrupt-') || entry.includes('.v7-backup-')) continue
         ids.add(entry.slice(0, -'.json'.length))
       }
     } catch {
@@ -1080,6 +1351,7 @@ export class SessionStore {
       ...(meta.space === undefined ? {} : { space: meta.space }),
       // 会话级用量累计（docs/06 §16.2，本轮）：从未回传过 usage 的会话不带键
       ...(meta.usage === undefined ? {} : { usage: meta.usage }),
+      ...(meta.historyLimit === undefined ? {} : { historyLimit: meta.historyLimit }),
     }
   }
 
@@ -1121,6 +1393,7 @@ export class SessionStore {
     const id = normalizeSessionId(sessionId)
     await this.ensureLoaded(id)
     this.dirty.add(id)
+    this.metaDirty.add(id)
     this.scheduleWrite(id)
     await this.flush()
   }
@@ -1212,7 +1485,7 @@ export class SessionStore {
    * 同 id 视为同一条，取 cache 里那份（它可能已被 `updateToolCall` 就地更新过，状态更新）。
    */
   private async loadFromDisk(id: string, isCurrent?: () => boolean): Promise<void> {
-    const { messages, meta, asks } = await this.readFromDisk(id)
+    const { messages, meta, asks, toolUpdates, lineCount } = await this.readFromDisk(id)
     // 读盘期间被 `remove()` 删掉了：`remove` 已清 cache/metaCache/loaded 并删了文件，
     // 这里再 `set` 会把已删会话以**完整内容**复活在内存（幽灵条目，直到重启）。
     // 判据是「`loading` 里那一条还是不是本次这个 task」—— `remove()` 会把它删掉。
@@ -1228,6 +1501,15 @@ export class SessionStore {
     // 留痕按 requestId 合并：读盘期间新结算的那条不能被盘上那份盖掉（与 meta 同一顾虑）
     const cachedAsks = this.askCache.get(id)
     this.askCache.set(id, cachedAsks === undefined ? asks : mergeAsks(asks, cachedAsks))
+    const cachedToolUpdates = this.toolOverrides.get(id)
+    const mergedToolUpdates = new Map<string, StoredToolCall[]>(
+      Object.entries(toolUpdates).map(([messageId, calls]) => [messageId, calls]),
+    )
+    if (cachedToolUpdates !== undefined) {
+      for (const [messageId, calls] of cachedToolUpdates) mergedToolUpdates.set(messageId, calls)
+    }
+    if (mergedToolUpdates.size > 0) this.toolOverrides.set(id, mergedToolUpdates)
+    this.logLines.set(id, lineCount)
     this.loaded.add(id)
   }
 
@@ -1266,6 +1548,7 @@ export class SessionStore {
     this.cache.delete(id)
     this.askCache.delete(id)
     this.loaded.delete(id)
+    this.logLines.delete(id)
     this.lastAccess.delete(id)
   }
 
@@ -1441,33 +1724,93 @@ export class SessionStore {
    * - `meta` / `asks` 畸形（不是对象 / 是数组 / 字段类型不对）→ 只当空值，**备份都不做** ——
    *   两者都是新加的旁路信息，绝不能因为它们坏了就把整份会话备份重建（那等于丢消息）。
    */
-  private async readFromDisk(
-    id: string,
-  ): Promise<{ messages: StoredMessage[]; meta: SessionMeta; asks: StoredAskRecord[] }> {
+  private async readFromDisk(id: string): Promise<DecodedSessionLog> {
     const path = sessionFilePath(this.dir, id)
     let raw: string
     try {
       raw = await this.fs.readFile(path)
     } catch (error) {
-      if (await this.isAbsent(path, error)) return { messages: [], meta: {}, asks: [] }
+      if (await this.isAbsent(path, error)) {
+        const legacy = await this.migrateLegacySession(id).catch((migrationError: unknown) => {
+          this.logger.warn('旧会话迁移失败，下次访问重试', {
+            sessionId: id,
+            error: messageOf(migrationError),
+          })
+          return undefined
+        })
+        if (legacy !== undefined) return legacy
+        return { messages: [], meta: {}, asks: [], toolUpdates: {}, lineCount: 0 }
+      }
       throw error
     }
 
+    const decoded = decodeSessionLog(id, raw, this.logger)
+    if (decoded !== undefined) return decoded
+
+    this.logger.error('会话日志头缺失或版本不符，已备份', { sessionId: id })
+    await this.backupCorrupt(id, path)
+    const legacy = await this.migrateLegacySession(id).catch(() => undefined)
+    return legacy ?? { messages: [], meta: {}, asks: [], toolUpdates: {}, lineCount: 0 }
+  }
+
+  /**
+   * v7 `.json` → v8 `.jsonl`。旧文件始终留在原位，因此旧版本回退后仍可直接读取。
+   * 新文件先原子写、再回读做内容等价核对；任一步失败都不把旧文件挪走或删除。
+   */
+  private async migrateLegacySession(id: string): Promise<DecodedSessionLog | undefined> {
+    const legacyPath = legacySessionFilePath(this.dir, id)
+    let raw: string
     try {
-      const parsed: unknown = JSON.parse(raw)
-      const messages = (parsed as StoredSession | null)?.messages
-      if (!Array.isArray(messages)) throw new Error('messages 不是数组')
-      const session = parsed as StoredSession | null
-      return {
-        messages: messages.filter(isStoredMessage),
-        meta: normalizeMeta(session?.meta),
-        asks: normalizeAsks(session?.asks),
+      raw = await this.fs.readFile(legacyPath)
+    } catch (error) {
+      if (await this.isAbsent(legacyPath, error)) return undefined
+      throw error
+    }
+    let parsed: StoredSession
+    try {
+      const value: unknown = JSON.parse(raw)
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new Error('旧会话根节点不是对象')
+      }
+      const session = value as Partial<StoredSession>
+      if (!Array.isArray(session.messages)) throw new Error('messages 不是数组')
+      parsed = {
+        version: SESSION_FILE_VERSION,
+        sessionId: typeof session.sessionId === 'string' ? session.sessionId : id,
+        updatedAt:
+          typeof session.updatedAt === 'string' ? session.updatedAt : new Date().toISOString(),
+        messages: session.messages.filter(isStoredMessage),
+        meta: normalizeMeta(session.meta),
+        asks: normalizeAsks(session.asks),
       }
     } catch (error) {
-      this.logger.error('会话文件解析失败，已备份并重建', { sessionId: id, error: String(error) })
-      await this.backupCorrupt(id, path)
-      return { messages: [], meta: {}, asks: [] }
+      this.logger.error('旧会话文件解析失败，已备份', { sessionId: id, error: String(error) })
+      await this.backupCorrupt(id, legacyPath)
+      throw error
     }
+
+    const content = encodeCompactLog(
+      id,
+      parsed.messages,
+      parsed.meta ?? {},
+      parsed.asks ?? [],
+      {},
+      ['v7-migration'],
+    )
+    await this.fs.writeFileAtomic(sessionFilePath(this.dir, id), content)
+    const verifiedRaw = await this.fs.readFile(sessionFilePath(this.dir, id))
+    const verified = decodeSessionLog(id, verifiedRaw, this.logger)
+    if (
+      verified === undefined ||
+      !sameStoredJson(verified.messages, parsed.messages) ||
+      !sameStoredJson(verified.meta, parsed.meta) ||
+      !sameStoredJson(verified.asks, parsed.asks)
+    ) {
+      await this.fs.remove(sessionFilePath(this.dir, id))
+      throw new Error('迁移后回读校验不等价')
+    }
+    this.logger.info('旧会话已迁移为 JSONL，原文件保留用于回滚', { sessionId: id })
+    return verified
   }
 
   /**
@@ -1480,7 +1823,8 @@ export class SessionStore {
    *    探测本身抛错按「不是缺失」处理（宁可上抛走下次重试，也不冒险用空快照冲盘）。
    */
   private async isAbsent(path: string, error: unknown): Promise<boolean> {
-    if (errorCodeOf(error) === 'ENOENT') return true
+    const code = errorCodeOf(error)
+    if (code !== undefined) return code === 'ENOENT'
     if (/ENOENT|no such file|not exist/i.test(messageOf(error))) return true
     try {
       return !(await this.fs.exists(path))
@@ -1557,31 +1901,66 @@ export class SessionStore {
       .catch(() => undefined)
       .then(async () => {
         if (!this.dirty.has(id)) return
-        this.dirty.delete(id)
+        const path = sessionFilePath(this.dir, id)
+        // 先等文件存在性检查完成，再同步拍下全部待写快照：检查期间到来的 append / meta
+        // 必须一起入这一批，不能被较早拍下的空快照覆盖。
+        const exists = await this.fs.exists(path)
+        if (!this.dirty.has(id)) return
+        const compact = this.compactNeeded.has(id) || !exists
         const meta = this.metaCache.get(id) ?? {}
         const asks = this.askCache.get(id) ?? []
-        const payload: StoredSession = {
-          version: SESSION_FILE_VERSION,
-          sessionId: id,
-          updatedAt: new Date().toISOString(),
-          messages: this.cache.get(id) ?? [],
-          // 空 meta 不写这个键：老文件（v1）的形状保持不变，不让每个会话文件都多一行 `"meta": {}`
-          ...(isEmptyMeta(meta) ? {} : { meta }),
-          // 提问留痕（本轮）：没有留痕就不写键，老文件形状照旧
-          ...(asks.length === 0 ? {} : { asks }),
-        }
+        const messages = this.cache.get(id) ?? []
+        const pendingIds = [...(this.pendingMessages.get(id) ?? [])]
+        const writeMeta = this.metaDirty.has(id)
+        const overrides = Object.fromEntries(
+          [...(this.toolOverrides.get(id) ?? new Map<string, StoredToolCall[]>())].map(
+            ([messageId, calls]) => [messageId, calls.map((call) => ({ ...call }))],
+          ),
+        )
+        this.pendingMessages.delete(id)
+        this.metaDirty.delete(id)
+        this.compactNeeded.delete(id)
+        this.dirty.delete(id)
         try {
-          await this.fs.writeFileAtomic(
-            sessionFilePath(this.dir, id),
-            `${JSON.stringify(payload, null, 2)}\n`,
-          )
+          if (compact) {
+            const content = encodeCompactLog(id, messages, meta, asks, overrides, ['threshold'])
+            await this.fs.writeFileAtomic(path, content)
+            this.logLines.set(id, countJsonlLines(content))
+          } else {
+            let content = ''
+            for (const messageId of pendingIds) {
+              const message = messages.find((item) => item.id === messageId)
+              if (message !== undefined) content += encodeMessageLine(message)
+            }
+            if (writeMeta) content += encodeMetaLine(meta, asks, overrides)
+            if (content !== '') {
+              await this.appendText(path, content)
+              this.logLines.set(id, (this.logLines.get(id) ?? 0) + countJsonlLines(content))
+            }
+          }
           // 会话正文原子提交成功后刷新进程内摘要与内存索引（磁盘索引合并去抖落盘）。
           // 写盘期间又有新 append / meta 变更（dirty 重新点亮）时跳过：保留 scheduleWrite 已失效的结果。
           if (!this.dirty.has(id)) {
-            const summary = this.buildSummary(id, payload.messages, meta)
+            const summary = this.buildSummary(id, messages, meta)
             this.summaryCache.set(id, summary)
             await this.recordSummaryIndex(id, summary)
             await this.persistSummaryIndex()
+          }
+          // 追加日志到阈值后安排一次独立的紧凑写；本次已经成功，不能把刚写的数据重新标脏。
+          if (!compact && this.fs.stat !== undefined) {
+            try {
+              const info = await this.fs.stat(path)
+              if (
+                info.size > this.compactMaxBytes ||
+                (this.logLines.get(id) ?? 0) > this.compactMaxLines
+              ) {
+                this.compactNeeded.add(id)
+                this.dirty.add(id)
+                this.scheduleWrite(id, 0)
+              }
+            } catch {
+              /* stat 失败不影响正文已经落盘。 */
+            }
           }
         } catch (error) {
           this.summaryCache.delete(id)
@@ -1589,13 +1968,35 @@ export class SessionStore {
           // 只在**会话还在缓存里**时重新点亮脏标记：写盘失败与 `remove()` 并发时，
           // `remove()` 已经清过 dirty 并删了文件 —— 无脑 `add` 会让退出前的 `flush()`
           // 用空 messages 把刚删掉的会话**重建**成空文件（「删了又回来」的另一半）。
-          if (this.cache.has(id)) this.dirty.add(id) // 保持脏标记，下次重试
+          if (this.cache.has(id)) {
+            this.dirty.add(id)
+            if (compact) this.compactNeeded.add(id)
+            else {
+              if (pendingIds.length > 0) {
+                this.pendingMessages.set(id, [
+                  ...pendingIds,
+                  ...(this.pendingMessages.get(id) ?? []),
+                ])
+              }
+              if (writeMeta) this.metaDirty.add(id)
+            }
+          }
           this.logger.error('会话写入失败', { sessionId: id, error: wrapped.message })
           this.onWriteError?.(wrapped)
         }
       })
     this.writing.set(id, run)
     return run
+  }
+
+  private async appendText(path: string, content: string): Promise<void> {
+    if (this.fs.appendFile !== undefined) {
+      await this.fs.appendFile(path, content)
+      return
+    }
+    // 仅兼容尚未实现追加端口的测试替身；生产 FileSystemPort 始终走真正的 appendFile。
+    const previous = (await this.fs.exists(path)) ? await this.fs.readFile(path) : ''
+    await this.fs.writeFileAtomic(path, `${previous}${content}`)
   }
 }
 
@@ -1706,7 +2107,31 @@ function normalizeMeta(value: unknown): SessionMeta {
   // 计划模式（/plan，docs/06 §29）：active 或有效记录至少一个成立才保留
   const plan = normalizePlan(candidate['plan'])
   if (plan !== undefined) meta.plan = plan
+  const historyLimit = normalizeHistoryLimit(candidate['historyLimit'])
+  if (historyLimit !== undefined) meta.historyLimit = historyLimit
   return meta
+}
+
+function normalizeHistoryLimit(value: unknown): SessionHistoryLimitNotice | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const item = value as Record<string, unknown>
+  const maxMessages = item['maxMessages']
+  const droppedMessages = item['droppedMessages']
+  const firstDroppedAt = item['firstDroppedAt']
+  const lastDroppedAt = item['lastDroppedAt']
+  if (
+    typeof maxMessages !== 'number' ||
+    !Number.isInteger(maxMessages) ||
+    maxMessages <= 0 ||
+    typeof droppedMessages !== 'number' ||
+    !Number.isInteger(droppedMessages) ||
+    droppedMessages <= 0 ||
+    typeof firstDroppedAt !== 'string' ||
+    typeof lastDroppedAt !== 'string'
+  ) {
+    return undefined
+  }
+  return { maxMessages, droppedMessages, firstDroppedAt, lastDroppedAt }
 }
 
 /** 用量累计归化（读取侧 `normalizeMeta` 与写入侧 `addUsage` 共用一条口径） */
@@ -1996,6 +2421,7 @@ function isEmptyMeta(meta: SessionMeta): boolean {
         meta.usage.rounds === 0)) &&
     meta.compact === undefined &&
     meta.autoSummary === undefined &&
+    meta.historyLimit === undefined &&
     // 计划模式（/plan）：未进入 / 已清空时不落键
     meta.plan === undefined &&
     // space 只有 'work' 才有信息量（'agent' = 缺省空间），setSpace / createSession 写入侧已归一

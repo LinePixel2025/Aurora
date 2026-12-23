@@ -1052,6 +1052,13 @@ export interface ChatSessionSummary {
    * 用量累计与平均缓存命中率（跨切换、跨重启连续）。
    */
   usage?: SessionUsageStats
+  /** 会话触达消息环形上限后的告警；未触顶时不带键，不包含被移出的正文。 */
+  historyLimit?: {
+    maxMessages: number
+    droppedMessages: number
+    firstDroppedAt: string
+    lastDroppedAt: string
+  }
 }
 
 /** 远程会话激活推送（docs/12 §6.3，v0.2.3）：主进程驱动主界面切到指定会话 */

@@ -10,6 +10,7 @@ import type { FileSystemPort } from '@aurora/shared'
 export class TestFileSystem implements FileSystemPort {
   readonly files = new Map<string, string>()
   readonly writeLog: string[] = []
+  readonly appendLog: string[] = []
   failNextWrite = false
   private clock = 1_700_000_000_000
   private readonly mtimes = new Map<string, { mtimeMs: number; size: number }>()
@@ -49,6 +50,18 @@ export class TestFileSystem implements FileSystemPort {
     }
     this.files.set(path, content)
     this.recordStat(path, content)
+    return Promise.resolve()
+  }
+
+  appendFile(path: string, content: string): Promise<void> {
+    this.appendLog.push(path)
+    if (this.failNextWrite) {
+      this.failNextWrite = false
+      return Promise.reject(new Error('EACCES: 模拟追加写失败'))
+    }
+    const next = `${this.files.get(path) ?? ''}${content}`
+    this.files.set(path, next)
+    this.recordStat(path, next)
     return Promise.resolve()
   }
 
