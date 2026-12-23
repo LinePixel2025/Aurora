@@ -195,4 +195,5 @@ OS 级沙箱（AppContainer / 受限令牌 / 作业对象）· Anthropic 原生�
   工具组登记与 ClassRoom 的 `computerUse` 组裁剪、跨来源总闸 `TOOL_FACE_MAX_TOTAL = 128`
   （内置 → 已信任插件 → 未信任插件 → MCP，字典序确定性）全部落地；
   全仓 3763 条单测、全量冒烟 317/317、typecheck / build 通过，桌面截图 2/2、Center 定向 2/2。
-  记录见 `artifacts/03-subagent-and-tool-face.md`；后续阶段从本阶段提交继续。
+  提交 `ef8bcb4` 已提交到 `main`，记录见 `artifacts/03-subagent-and-tool-face.md`；
+  后续阶段从该提交继续。
