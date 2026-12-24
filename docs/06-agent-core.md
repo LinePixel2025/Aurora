@@ -1139,7 +1139,10 @@ DOCX / XLSX / PPTX 的读取、创建、元素级编辑、校验与渲染默认�
 > 图像工具（`view_image` / `screenshot` / `clipboard_read_image`）**不属于**这一族：它们按当前
 > 生效模型的 `vision` 注册（不是 `agent.tools.enabled`），只读档也不摘除，见 §25。
 
-- **工具语义**：`run_command` 执行单条命令并采集 stdout / stderr；`read_file` 按 UTF-8 读文本；
+- **工具语义**：`run_command` 执行单条命令并采集 stdout / stderr；Windows 上由用户设置
+  `agent.tools.terminal.shell` 选择 PowerShell（默认）或 CMD，下一次调用立即使用新 Shell，
+  执行中的命令不变。模型的工具说明同步写明当前 Shell 与语法，单次调用不能自行指定；
+  `read_file` 按 UTF-8 读文本；
   `write_file` 写文本（`mode` 缺省 `overwrite`，`append` 追加）；`edit_file` 对文本做
   **精确局部替换**（读前守卫 + 唯一性拒绝 + 行尾保真，见 §11.6）；`list_dir` 列目录项；
   七个 Office 工具只处理 `.docx` / `.xlsx` / `.pptx`，在 `utilityProcess` 中调用包内固定版
@@ -1355,7 +1358,8 @@ DOCX / XLSX / PPTX 的读取、创建、元素级编辑、校验与渲染默认�
 - **录屏**：不做屏幕录制。**截屏不是非目标**：`screenshot` 工具（§25）按需截取当前屏幕像素并交给
   模型看，每次调用过确认卡片、受当前生效模型的 `vision` 门控；它是扩展工具、不在 `COMPUTER_TOOL_NAMES`
   里，不受 `agent.tools.enabled` 门控，也不是持续录屏。
-- **持久交互式 shell**：不为会话维持长驻 shell；每次 `run_command` 都是独立进程。
+- **持久交互式 shell**：不为 AI 会话维持长驻 shell；每次 `run_command` 都是独立进程。
+  用户手动打开的右栏终端是独立 PTY，不属于工具面，可各自配置新标签的默认 Shell。
 - **命令黑名单**：见 §11.1——不做字符串级别的命令过滤。
   免确认模式列表（§11.7）是**白名单**且只减少打扰，与「黑名单」不是一回事：它不放宽任何权限，
   只是让用户事先声明的几条命令少弹一次卡片。

@@ -6,6 +6,7 @@
  * 真实进程行为由 `apps/desktop/src/main/tools/command-runner.test.ts` 覆盖。
  */
 import { describe, expect, it } from 'vitest'
+import type { TerminalShell } from '@aurora/shared'
 import {
   DEFAULT_MAX_TIMEOUT_MS,
   MIN_TIMEOUT_MS,
@@ -41,6 +42,7 @@ interface HarnessOptions {
   /** 让 runner 抛错（可以是非 Error 的值） */
   error?: unknown
   maxTimeoutMs?: number
+  shell?: TerminalShell
 }
 
 interface Harness {
@@ -58,6 +60,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
   }
   const tool = createTerminalTool({
     run,
+    shell: options.shell ?? 'powershell',
     timeoutMs: CONFIG_TIMEOUT_MS,
     maxOutputChars: CONFIG_MAX_OUTPUT_CHARS,
     ...(options.maxTimeoutMs === undefined ? {} : { maxTimeoutMs: options.maxTimeoutMs }),
@@ -78,6 +81,7 @@ describe('createTerminalTool', () => {
     // 描述要提示模型「先说明再调用」，并交代非交互限制
     expect(tool.description).toContain('先向用户说明')
     expect(tool.description).toContain('非交互')
+    expect(tool.description).toContain('PowerShell')
   })
 
   it('命令透传（去空白），cwd 缺省用装配层注入的目录，超时用配置默认值', async () => {
@@ -86,6 +90,7 @@ describe('createTerminalTool', () => {
 
     expect(calls).toHaveLength(1)
     expect(calls[0]?.command).toBe('echo AURORA')
+    expect(calls[0]?.shell).toBe('powershell')
     expect(calls[0]?.cwd).toBe(DEFAULT_CWD)
     expect(calls[0]?.timeoutMs).toBe(CONFIG_TIMEOUT_MS)
     expect(calls[0]?.signal).toBeUndefined()
@@ -93,6 +98,17 @@ describe('createTerminalTool', () => {
     expect(result.summary).toBe('退出码 0 · 123ms')
     // runner 没回带 command 时，头部也要能看到到底跑了什么
     expect(result.content).toContain('命令：echo AURORA')
+  })
+
+  it('CMD 模式同步更新工具说明与内部请求，参数 schema 仍不暴露 shell', async () => {
+    const { tool, calls } = createHarness({ shell: 'cmd' })
+    const result = await tool.execute({ command: 'echo AURORA_CMD' }, CONTEXT)
+
+    expect(result.isError).toBe(false)
+    expect(tool.description).toContain('以 CMD 执行')
+    expect(tool.parameters.properties?.['command']?.description).toContain('CMD 命令')
+    expect(Object.keys(tool.parameters.properties ?? {})).not.toContain('shell')
+    expect(calls[0]?.shell).toBe('cmd')
   })
 
   it('显式 cwd 与 timeoutMs 生效', async () => {

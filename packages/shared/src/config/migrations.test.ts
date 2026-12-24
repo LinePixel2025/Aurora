@@ -26,48 +26,52 @@ describe('配置迁移链', () => {
   })
 
   it('v51 → v52：一次补齐输出上限、MCP 策略与 trace，合法旧值原样保留', () => {
-    const outcome = migrate({
-      version: 51,
-      llm: {
-        providers: {
-          p: {
-            model: 'm1',
-            modelParams: {
-              m1: { reasoningEffort: 'high', contextWindow: 128_000, vision: true },
-              m2: {
-                reasoningEffort: 'low',
-                contextWindow: 32_000,
-                vision: false,
-                maxOutputTokens: 2_048,
+    const outcome = migrate(
+      {
+        version: 51,
+        llm: {
+          providers: {
+            p: {
+              model: 'm1',
+              modelParams: {
+                m1: { reasoningEffort: 'high', contextWindow: 128_000, vision: true },
+                m2: {
+                  reasoningEffort: 'low',
+                  contextWindow: 32_000,
+                  vision: false,
+                  maxOutputTokens: 2_048,
+                },
               },
             },
           },
         },
+        mcp: {
+          servers: [
+            {
+              name: 'first',
+              transport: 'stdio',
+              command: 'node',
+              envEnc: {},
+              headersEnc: {},
+              enabled: true,
+              autoApprove: true,
+            },
+            {
+              name: 'second',
+              transport: 'http',
+              url: 'http://127.0.0.1:3000',
+              envEnc: {},
+              headersEnc: {},
+              enabled: true,
+              readonly: true,
+            },
+          ],
+        },
+        advanced: { proxy: 'http://127.0.0.1:7890', trace: { enabled: true } },
       },
-      mcp: {
-        servers: [
-          {
-            name: 'first',
-            transport: 'stdio',
-            command: 'node',
-            envEnc: {},
-            headersEnc: {},
-            enabled: true,
-            autoApprove: true,
-          },
-          {
-            name: 'second',
-            transport: 'http',
-            url: 'http://127.0.0.1:3000',
-            envEnc: {},
-            headersEnc: {},
-            enabled: true,
-            readonly: true,
-          },
-        ],
-      },
-      advanced: { proxy: 'http://127.0.0.1:7890', trace: { enabled: true } },
-    })
+      undefined,
+      52,
+    )
 
     expect(outcome.applied[0]).toContain('v51 → v52')
     expect(outcome.data['version']).toBe(52)
@@ -168,6 +172,37 @@ describe('配置迁移链', () => {
         }
       ).providers.p.modelParams.m.maxOutputTokens,
     ).toBe(0)
+  })
+
+  it('v52 → v53：两条终端链路分别补 PowerShell 默认值，已有 CMD 原样保留', () => {
+    const out = migrate({
+      version: 52,
+      general: { terminal: { shell: 'cmd' }, language: 'zh-CN' },
+      agent: { tools: { terminal: { shell: 'powershell', enabled: false } } },
+    })
+    expect(out.data['version']).toBe(CONFIG_VERSION)
+    expect(out.data['general']).toMatchObject({ terminal: { shell: 'cmd' }, language: 'zh-CN' })
+    expect(out.data['agent']).toMatchObject({
+      tools: { terminal: { shell: 'powershell', enabled: false } },
+    })
+
+    const missing = migrate({ version: 52, general: {}, agent: { tools: {} } })
+    expect(missing.data['general']).toEqual({ terminal: { shell: 'powershell' } })
+    expect(missing.data['agent']).toEqual({ tools: {} })
+
+    const invalid = migrate({
+      version: 52,
+      general: { terminal: { shell: 'bash' } },
+      agent: { tools: { terminal: { shell: 7 } } },
+    })
+    expect(invalid.data['general']).toMatchObject({ terminal: { shell: 'powershell' } })
+    expect(invalid.data['agent']).toMatchObject({ tools: { terminal: { shell: 'powershell' } } })
+  })
+
+  it('v52 → v53：缺少外层分组时不凭空造半截对象', () => {
+    const out = migrate({ version: 52 })
+    expect(out.data['general']).toBeUndefined()
+    expect(out.data['agent']).toBeUndefined()
   })
 
   it('当前版本配置原样通过，不执行迁移', () => {
@@ -457,6 +492,7 @@ describe('配置迁移链', () => {
         language: 'en-US',
         hotkey: 'Ctrl+Alt+A',
         chat: { showThinking: true },
+        terminal: { shell: 'powershell' },
         // v19 → v20 补的出厂档（要求管理员身份启动，docs/08 §1）
         requireAdmin: true,
         gameMode: { enabled: true },
@@ -472,6 +508,7 @@ describe('配置迁移链', () => {
           workspaceDir: '',
           terminal: {
             enabled: true,
+            shell: 'powershell',
             timeoutMs: 60_000,
             maxOutputChars: 8000,
             allowPatterns: [],
@@ -567,6 +604,7 @@ describe('配置迁移链', () => {
         workspaceDir: '',
         terminal: {
           enabled: true,
+          shell: 'powershell',
           timeoutMs: 60_000,
           maxOutputChars: 8000,
           allowPatterns: [],
@@ -787,6 +825,7 @@ describe('配置迁移链', () => {
         language: 'zh-CN',
         hotkey: 'Ctrl+Alt+A',
         chat: { showThinking: true },
+        terminal: { shell: 'powershell' },
         // v19 → v20 补的出厂档（docs/08 §1）
         requireAdmin: true,
         gameMode: { enabled: true },
@@ -1117,6 +1156,7 @@ describe('配置迁移链', () => {
       expect(loadTerminal(outcome.data)['maxOutputChars']).toBe(4_000)
       expect(outcome.data['general']).toEqual({
         language: 'zh-CN',
+        terminal: { shell: 'powershell' },
         // v19 → v20 补的出厂档（docs/08 §1）
         requireAdmin: true,
         gameMode: { enabled: true },
@@ -1347,6 +1387,7 @@ describe('配置迁移链', () => {
         'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
         'v50 → v51：新增独立的液态玻璃开关',
         'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
+        'v52 → v53：终端 Shell：AI 命令与手动终端分别选择 PowerShell / CMD',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const agent = outcome.data['agent'] as Record<string, unknown>
@@ -1411,6 +1452,7 @@ describe('配置迁移链', () => {
         'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
         'v50 → v51：新增独立的液态玻璃开关',
         'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
+        'v52 → v53：终端 Shell：AI 命令与手动终端分别选择 PowerShell / CMD',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       expect(outcome.data['center']).toEqual({
@@ -1865,6 +1907,7 @@ describe('配置迁移链', () => {
         'v49 → v50：v49 → v50：官方 Center 地址迁到 HTTPS /center 子路径',
         'v50 → v51：新增独立的液态玻璃开关',
         'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
+        'v52 → v53：终端 Shell：AI 命令与手动终端分别选择 PowerShell / CMD',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const provider = outcome.data['stt'] as Record<string, unknown> as Record<string, unknown>
@@ -1970,6 +2013,7 @@ describe('配置迁移链', () => {
       expect(none.data['general']).toEqual({
         language: 'zh-CN',
         gameMode: { enabled: true },
+        terminal: { shell: 'powershell' },
       })
       expect(none.data['version']).toBe(CONFIG_VERSION)
     })
@@ -2106,6 +2150,7 @@ describe('配置迁移链', () => {
       expect(missing.data['general']).toEqual({
         language: 'zh-CN',
         gameMode: { enabled: true },
+        terminal: { shell: 'powershell' },
       })
 
       const disabled = migrate({
@@ -2285,7 +2330,10 @@ describe('配置迁移链', () => {
       expect(loopOf(outcome.data)).toEqual({ maxParallelCalls: 8 })
       const agent = outcome.data['agent'] as Record<string, unknown>
       expect(agent['permissionMode']).toBe('auto')
-      expect(agent['tools']).toEqual({ enabled: true, terminal: { timeoutMs: 30_000 } })
+      expect(agent['tools']).toEqual({
+        enabled: true,
+        terminal: { shell: 'powershell', timeoutMs: 30_000 },
+      })
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
     })
 

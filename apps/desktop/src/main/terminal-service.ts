@@ -18,7 +18,8 @@
 import { webContents } from 'electron'
 import { homedir } from 'node:os'
 import { spawn, type IPty } from '@lydell/node-pty'
-import type { Logger } from '@aurora/shared'
+import type { Logger, TerminalShell } from '@aurora/shared'
+import { terminalShellExecutable } from './terminal-shell.js'
 
 interface TerminalEntry {
   pty: IPty
@@ -36,12 +37,8 @@ export interface TerminalServiceDeps {
   logger: Logger
   /** 会话工作目录回落链（docs/06 §5.1）；解析不出 / 为空时落用户主目录 */
   rootOf(sessionId: string): string | undefined
-}
-
-/** shell 选择：Windows 全系自带 PowerShell；其它平台（将来）回落 $SHELL / bash */
-function pickShell(): string {
-  if (process.platform === 'win32') return 'powershell.exe'
-  return process.env.SHELL ?? '/bin/bash'
+  /** 右侧手动终端的缺省 Shell；每个标签创建时现读一次，已有标签不跟随后续修改。 */
+  shellOf(): TerminalShell
 }
 
 export class TerminalService {
@@ -72,7 +69,7 @@ export class TerminalService {
     }
 
     const cwd = this.deps.rootOf(sessionId) || homedir()
-    const shell = pickShell()
+    const shell = terminalShellExecutable(this.deps.shellOf())
     const pty = spawn(shell, [], {
       name: 'xterm-256color',
       cols: 80,

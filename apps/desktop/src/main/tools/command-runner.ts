@@ -20,8 +20,9 @@
  */
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { createNoopLogger } from '@aurora/shared'
+import { createNoopLogger, type TerminalShell } from '@aurora/shared'
 import type { CommandRequest, CommandResult } from '@aurora/agent-core'
 import {
   isPathOutsideError,
@@ -73,6 +74,42 @@ const POWERSHELL_ARGS = [
   'Bypass',
   '-Command',
 ] as const
+
+/**
+ * CMD 没有 PowerShell 的参数与输出编码前导，必须使用自己的调用形状：
+ * - `/d` 禁用 AutoRun，避免用户注册表里的启动脚本污染每次 AI 命令；
+ * - `/s` 配合外层整串引号，保留用户命令自身的引号与操作符；
+ * - 先执行一次 `chcp.com` 报告当前 OEM 代码页；它既用于下方选择正确的解码器，也避免
+ *   把命令放进第二层 `cmd /c` 而被外层提前展开 `%VAR%`（环境变量里的 `&` 会因此变成
+ *   额外命令）。CMD 的内置命令与原生程序继续使用同一个活动代码页，输出语义不变。
+ *
+ * `windowsVerbatimArguments: true` 使 Node 不再按 C 运行库规则转义整段脚本；
+ * 这正是 `cmd /s /c` 需要的解析形状。
+ */
+const CMD_ARGS = ['/d', '/s', '/c'] as const
+
+function cmdCodePagePrefix(): string {
+  const systemRoot = process.env['SystemRoot'] ?? process.env['windir'] ?? 'C:\\Windows'
+  return `"${join(systemRoot, 'System32', 'chcp.com')}" & `
+}
+
+function shellInvocation(
+  shell: TerminalShell,
+  command: string,
+): { executable: string; args: string[]; verbatim: boolean } {
+  if (shell === 'cmd') {
+    return {
+      executable: 'cmd.exe',
+      args: [...CMD_ARGS, `"${cmdCodePagePrefix()}${command}"`],
+      verbatim: true,
+    }
+  }
+  return {
+    executable: 'powershell.exe',
+    args: [...POWERSHELL_ARGS, ENCODING_PREFIX + command],
+    verbatim: false,
+  }
+}
 
 export function createCommandRunner(options: CommandRunnerOptions): GuardedCommandRunner {
   const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES
@@ -128,12 +165,14 @@ export function createCommandRunner(options: CommandRunnerOptions): GuardedComma
           ? request.cwd
           : options.defaultCwd
       const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS
+      const shell = request.shell ?? 'powershell'
+      const invocation = shellInvocation(shell, request.command)
 
       const started = performance.now()
-      const script = ENCODING_PREFIX + request.command
-      const child = spawn('powershell.exe', [...POWERSHELL_ARGS, script], {
+      const child = spawn(invocation.executable, invocation.args, {
         cwd,
         windowsHide: true,
+        windowsVerbatimArguments: invocation.verbatim,
         env: process.env,
         stdio: ['ignore', 'pipe', 'pipe'],
       })
@@ -157,11 +196,20 @@ export function createCommandRunner(options: CommandRunnerOptions): GuardedComma
         if (settled) return
         settled = true
         cleanup()
+        const stdoutBytes = stdout.toBuffer()
+        const stderrBytes = stderr.toBuffer()
+        const decoded =
+          shell === 'cmd'
+            ? decodeCmdOutput(stdoutBytes, stderrBytes)
+            : {
+                stdout: new TextDecoder('utf-8').decode(stdoutBytes),
+                stderr: new TextDecoder('utf-8').decode(stderrBytes),
+              }
         resolve({
           command: request.command,
           exitCode,
-          stdout: stdout.toString(),
-          stderr: stderr.toString(),
+          stdout: addTruncationNote(decoded.stdout, stdout.isTruncated, maxOutputBytes),
+          stderr: addTruncationNote(decoded.stderr, stderr.isTruncated, maxOutputBytes),
           timedOut,
           aborted,
           durationMs: performance.now() - started,
@@ -196,7 +244,7 @@ export function createCommandRunner(options: CommandRunnerOptions): GuardedComma
         if (settled) return
         settled = true
         cleanup()
-        reject(new Error(`无法启动 PowerShell：${error.message}`))
+        reject(new Error(`无法启动 ${shell === 'cmd' ? 'CMD' : 'PowerShell'}：${error.message}`))
       })
 
       // 退出码取 `close`（不是 `exit`）：`close` 保证 stdout/stderr 已全部收完
@@ -262,12 +310,115 @@ class OutputCollector {
     this.bytes += chunk.length
   }
 
-  toString(): string {
-    // 统一按 UTF-8 解码（前缀已把 PowerShell 的输出编码设成 UTF-8）；
-    // 残缺字节由 Node 解码成 U+FFFD，不抛错——命令输出不该因为半个字符就让整次调用失败。
-    const text = Buffer.concat(this.chunks).toString('utf8')
-    if (!this.truncated) return text
-    return `${text}\n…（输出超过 ${describeBytes(this.limit)} 已截断）…\n`
+  get isTruncated(): boolean {
+    return this.truncated
+  }
+
+  toBuffer(): Buffer {
+    return Buffer.concat(this.chunks)
+  }
+}
+
+function addTruncationNote(text: string, truncated: boolean, limit: number): string {
+  if (!truncated) return text
+  return `${text}\n…（输出超过 ${describeBytes(limit)} 已截断）…\n`
+}
+
+function encodingForCodePage(codePage: number): string {
+  switch (codePage) {
+    case 65001:
+      return 'utf-8'
+    case 936:
+      return 'gbk'
+    case 950:
+      return 'big5'
+    case 932:
+      return 'shift_jis'
+    case 949:
+      return 'euc-kr'
+    case 866:
+      return 'ibm866'
+    case 874:
+      return 'windows-874'
+    case 1250:
+      return 'windows-1250'
+    case 1251:
+      return 'windows-1251'
+    case 1253:
+      return 'windows-1253'
+    case 1254:
+      return 'windows-1254'
+    case 1255:
+      return 'windows-1255'
+    case 1256:
+      return 'windows-1256'
+    case 1257:
+      return 'windows-1257'
+    case 1258:
+      return 'windows-1258'
+    // 西欧 / 美国旧 OEM 页在 Node 的 WHATWG 解码器里没有逐字节对应；可打印字符范围重合，
+    // 西文扩展字符用 1252 近似，避免把整段输出按不匹配的 UTF-8 变成替换字符。
+    case 437:
+    case 850:
+    case 860:
+    case 861:
+    case 863:
+    case 865:
+      return 'windows-1252'
+    case 852:
+      return 'windows-1250'
+    case 855:
+      return 'windows-1251'
+    case 857:
+      return 'windows-1254'
+    case 862:
+      return 'windows-1255'
+    case 869:
+      return 'windows-1253'
+    default:
+      return 'utf-8'
+  }
+}
+
+function decodeText(bytes: Uint8Array, encoding: string): string {
+  try {
+    // TextDecoder 的 fatal 默认 false：残缺多字节字符变成 U+FFFD，不让整次调用失败。
+    return new TextDecoder(encoding).decode(bytes)
+  } catch {
+    return new TextDecoder('utf-8').decode(bytes)
+  }
+}
+
+/**
+ * CMD 输出按活动 OEM 代码页解码，并从 stdout 去掉第一条 `chcp.com` 回显。
+ *
+ * 回显行只含本地化文字与 ASCII 数字，直接从 latin1 字节里取最后一组数字即可定位代码页；
+ * 之后 stdout 与 stderr 用同一代码页解码。找不到回显时保守按 UTF-8 处理并保留原文。
+ */
+function decodeCmdOutput(
+  stdoutBytes: Buffer,
+  stderrBytes: Buffer,
+): { stdout: string; stderr: string } {
+  const newline = stdoutBytes.indexOf(0x0a)
+  if (newline < 0) {
+    return {
+      stdout: decodeText(stdoutBytes, 'utf-8'),
+      stderr: decodeText(stderrBytes, 'utf-8'),
+    }
+  }
+  const firstLine = stdoutBytes.subarray(0, newline + 1).toString('latin1')
+  const numbers = firstLine.match(/\d+/g)
+  const codePage = numbers === null ? Number.NaN : Number(numbers[numbers.length - 1])
+  if (!Number.isInteger(codePage)) {
+    return {
+      stdout: decodeText(stdoutBytes, 'utf-8'),
+      stderr: decodeText(stderrBytes, 'utf-8'),
+    }
+  }
+  const encoding = encodingForCodePage(codePage)
+  return {
+    stdout: decodeText(stdoutBytes.subarray(newline + 1), encoding),
+    stderr: decodeText(stderrBytes, encoding),
   }
 }
 

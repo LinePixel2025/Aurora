@@ -6,7 +6,12 @@
  */
 import { z } from 'zod'
 
-export const CONFIG_VERSION = 52 as const
+export const CONFIG_VERSION = 53 as const
+
+/** 终端 Shell 的用户可选项（v53，docs/06 §11、docs/08 §1）。 */
+export const TERMINAL_SHELLS = ['powershell', 'cmd'] as const
+export type TerminalShell = (typeof TERMINAL_SHELLS)[number]
+export const TerminalShellSchema = z.enum(TERMINAL_SHELLS)
 
 /**
  * 模式展示 / 装配顺序：**ClassRoom 在前**（v1 首发且唯一完整实现）。
@@ -131,6 +136,10 @@ export const GeneralSchema = z.object({
   language: z.string().min(2),
   launchAtLogin: z.boolean(),
   hotkey: z.string().min(1),
+  /** 右侧手动终端的新标签缺省 Shell（v53）；已有标签与 AI 命令终端均不跟随。 */
+  terminal: z.object({
+    shell: TerminalShellSchema,
+  }),
   edgeBar: EdgeBarSchema,
   gameMode: GameModeSchema,
   /** 各窗口位置 / 尺寸记忆（docs/02 §2.2、docs/07 §2）。 */
@@ -806,6 +815,8 @@ export const SETTINGS_READONLY_PREFIXES = [
   'general.firstRun',
   'general.launchAtLogin',
   'general.hotkey',
+  // 终端 Shell 是用户显式选择的执行环境（v53）：AI 不得改变自己的 Shell，也不得改用户手动终端偏好。
+  'general.terminal.shell',
   // 管理员提权（v20，docs/08 §1）：这是 Agent 自己能碰到的权限边界本身 ——
   // AI 把它关掉（或阻止自己重启提权）等于自己降低权限约束面，属自我提权路径。
   // 只保留「用户在设置页手动关」这一条路径（设置页走 `settings:update`）。
@@ -820,6 +831,7 @@ export const SETTINGS_READONLY_PREFIXES = [
   // 确认闸门 —— 否则 AI 给自己加一条 `git*` 就再也不用确认了，属自我提权。
   // 只保留「用户在设置页手动加白名单」这一条路径（设置页走 `settings:update`，不经过本黑名单）。
   'agent.tools.terminal.allowPatterns',
+  'agent.tools.terminal.shell',
   // 项目机制（v13，docs/06 §5.1）：切项目会同时改「注入给模型的指令」与「权限层认定的项目根」，
   // 等于改 Agent 的权限面与行为面，属自我提权路径 —— 只能由用户在设置页 / 界面触发。
   'projects',
@@ -935,6 +947,8 @@ export const AgentToolsSchema = z.object({
   workspaceDir: z.string(),
   terminal: z.object({
     enabled: z.boolean(),
+    /** AI 的 run_command 缺省 Shell（v53）；下一次调用生效，模型不能逐次覆盖。 */
+    shell: TerminalShellSchema,
     timeoutMs: z.number().int().min(1_000).max(300_000),
     maxOutputChars: z.number().int().min(500).max(100_000),
     /**
@@ -1525,11 +1539,13 @@ const READONLY_PREFIX_REASONS: Record<(typeof SETTINGS_READONLY_PREFIXES)[number
   'general.firstRun': '首次运行标记不允许通过工具修改',
   'general.launchAtLogin': '开机自启不允许通过工具修改',
   'general.hotkey': '全局快捷键不允许通过工具修改',
+  'general.terminal.shell': '手动终端 Shell 是用户偏好，不允许通过工具修改',
   'general.requireAdmin': '管理员提权是 Agent 自己的权限边界，不允许通过工具关闭（docs/08 §1）',
   'advanced.confirmSensitiveTools': '关闭它等于摘掉敏感工具的确认闸门，不允许通过工具修改',
   'advanced.trace': 'trace 可能记录完整请求与工具输入，不允许通过工具自行开启',
   'agent.tools.terminal.allowPatterns':
     '免确认命令模式等于摘掉终端工具自己的确认闸门，不允许通过工具修改',
+  'agent.tools.terminal.shell': 'AI 命令终端 Shell 由用户选择，不允许通过工具修改',
   projects: '项目根同时决定注入的指令与权限边界，不允许通过工具修改',
   'modes.work.workspaceDir':
     'Work 工作目录是权限边界根的一级，AI 改写它等于把免确认范围扩到任意目录，不允许通过工具修改',

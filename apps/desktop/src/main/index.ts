@@ -4271,6 +4271,7 @@ async function bootstrap(): Promise<void> {
   terminalService = new TerminalService({
     logger: logger.child('terminal'),
     rootOf: (sessionId) => sessionProjects.boundaryRoot(sessionId),
+    shellOf: () => settings!.get().general.terminal.shell,
   })
   deps.terminal = terminalService
   if (centerTransferStore !== undefined) deps.transfers = centerTransferStore
@@ -6892,6 +6893,41 @@ async function runSmokeTest(userData: string): Promise<void> {
       '开关热生效：关掉终端立刻摘掉 run_command（open_path 仍在），改回即恢复且 files/open 没被写丢',
       hotSwitchOk,
       hotSwitchOk ? '' : `subtreeKept=${subtreeKept}`,
+    )
+
+    // AI 终端 Shell（v53）：设置更新触发工具重建，说明与下一次执行所用的 Shell 同步切换；
+    // 模型入参不能自己带 shell，切回 PowerShell 后恢复原说明。
+    let terminalShellHotOk = false
+    if (settings !== undefined) {
+      const agentBefore = settings.get().agent
+      const before = agentBefore.tools
+      settings.update({
+        agent: {
+          ...agentBefore,
+          tools: { ...before, terminal: { ...before.terminal, shell: 'cmd' } },
+        },
+      })
+      syncToolRegistries()
+      const cmdTool = tools?.get('run_command')
+      const cmdReady =
+        cmdTool?.description.includes('以 CMD 执行') === true &&
+        cmdTool.parameters.properties?.['shell'] === undefined
+
+      settings.update({
+        agent: {
+          ...agentBefore,
+          tools: { ...before, terminal: { ...before.terminal, shell: 'powershell' } },
+        },
+      })
+      syncToolRegistries()
+      const restored =
+        tools?.get('run_command')?.description.includes('以 PowerShell 执行') === true
+      terminalShellHotOk = cmdReady && restored
+    }
+    record(
+      'AI 终端 Shell 热生效：切到 CMD 后说明同步且模型不能逐次覆盖，切回 PowerShell 恢复',
+      terminalShellHotOk,
+      terminalShellHotOk ? '' : 'terminalShellHotOk=false',
     )
 
     // 总开关：`00-index.md` 完成标准点名的那一条 —— 关闭后全部电脑操控工具**一个都不剩**，

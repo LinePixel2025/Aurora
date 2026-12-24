@@ -195,6 +195,113 @@ describe.skipIf(process.platform !== 'win32')('createCommandRunner（真实 Powe
 })
 
 /**
+ * CMD 适配器真启动 cmd.exe：重点验证 PowerShell 的参数 / 编码前导没有漏进来，
+ * 以及引号、操作符、重定向、退出码与中文输出在 `cmd /d /s /c` 下保持原义。
+ */
+describe.skipIf(process.platform !== 'win32')('createCommandRunner（真实 CMD）', () => {
+  const runCmd = (command: string, timeoutMs = TIMEOUT) =>
+    runner({ command, shell: 'cmd', timeoutMs })
+
+  it(
+    '执行普通命令并回带 stdout、退出码 0 与所选 Shell',
+    async () => {
+      const result = await runCmd('echo AURORA_CMD_OK')
+      expect(result.stdout.trim()).toBe('AURORA_CMD_OK')
+      expect(result.exitCode).toBe(0)
+      expect(result.timedOut).toBe(false)
+      expect(result.command).toBe('echo AURORA_CMD_OK')
+    },
+    TIMEOUT,
+  )
+
+  it(
+    '中文输出不乱码',
+    async () => {
+      const result = await runCmd('echo 中文 CMD 输出测试')
+      expect(result.stdout).toContain('中文 CMD 输出测试')
+      expect(result.stdout).not.toContain('\uFFFD')
+      expect(result.exitCode).toBe(0)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    'stderr 与 stdout 使用同一代码页解码，且不混入代码页回显',
+    async () => {
+      const result = await runCmd('echo CMD错误输出 1>&2')
+      expect(result.stdout).toBe('')
+      expect(result.stderr).toContain('CMD错误输出')
+      expect(result.stderr).not.toContain('\uFFFD')
+      expect(result.exitCode).toBe(0)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    '保留引号、环境变量、命令分隔符与管道语义',
+    async () => {
+      const result = await runCmd('echo cmd_value|findstr /x cmd_value&&echo A&&echo B')
+      expect(result.stdout).toContain('cmd_value')
+      expect(result.stdout).toContain('A')
+      expect(result.stdout).toContain('B')
+      expect(result.exitCode).toBe(0)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    '重定向与含空格路径都交给 CMD 原义解析',
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'aurora cmd redirect '))
+      const marker = join(dir, 'output file.txt')
+      try {
+        const result = await runCmd(`echo AURORA_REDIRECT>"${marker}"`)
+        expect(result.exitCode).toBe(0)
+        expect(existsSync(marker)).toBe(true)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+    TIMEOUT,
+  )
+
+  it(
+    '非零退出码原样回带',
+    async () => {
+      const result = await runCmd('exit /b 3')
+      expect(result.exitCode).toBe(3)
+      expect(result.timedOut).toBe(false)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    'cwd 生效，超时会终止命令',
+    async () => {
+      const cwd = tmpdir()
+      const where = await runner({
+        command: 'cd',
+        shell: 'cmd',
+        cwd,
+        timeoutMs: TIMEOUT,
+      })
+      expect(where.exitCode).toBe(0)
+      expect(where.cwd).toBe(cwd)
+
+      const timed = await runner({
+        command: 'ping -n 6 127.0.0.1 >nul',
+        shell: 'cmd',
+        cwd,
+        timeoutMs: 800,
+      })
+      expect(timed.timedOut).toBe(true)
+      expect(timed.durationMs).toBeLessThan(4_000)
+    },
+    TIMEOUT,
+  )
+})
+
+/**
  * 项目根边界（v13，docs/06 §11.1）：`cwd` 与文件类工具走同一套 realpath 前缀校验。
  *
  * 成对断言 —— 越界**不执行**、显式放行才**能执行**；否则「边界生效」这句话在单测里无从证伪。

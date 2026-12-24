@@ -796,7 +796,8 @@
       窗口缩放、标签激活（常驻面板从 `display:none` 回来）都会让容器尺寸变化，
       只挂 window resize 会让 PTY 停在旧列数。
       cwd 按会话工作目录回落链解析（**创建那一刻**解析一次）；输出按 `terminalId` 过滤后
-      只推给创建它的窗口；Windows 默认 PowerShell；shell 退出显示 exit code 并可重开。
+      只推给创建它的窗口；Windows 的新标签按 `general.terminal.shell` 选择 PowerShell（默认）
+      或 CMD（**创建那一刻**读取，已有标签不切换）；shell 退出显示 exit code 并可重开。
       终端是**用户的手动操作面**：不进 AI 工具面、不接确认闸门。IPC：`terminal:create /
 input / resize / kill` + `terminal:data / exit` 推送（on/off 成对）。
       打包：`@lydell/node-pty` 经 electron-builder `asarUnpack` 解出（.node 不能进 asar）。
@@ -1874,6 +1875,8 @@ Markdown 全文预览；顶部提供「打开文件夹」「用系统打开当�
   「启动」区组内、开机自启（`general.launchAtLogin`）之下是 **「以管理员身份运行」**
   （v20 新增，`data-field="general.requireAdmin"`，常显 checkbox）—— 启动时未提权会用 UAC
   重新拉起（**改动重启后生效**，理由与四条边界见 docs/08 §1、docs/09 §9）；
+  另有**手动终端 Shell**（v53 新增，`data-field="general.terminal.shell"`，PowerShell / CMD）：
+  只决定之后新建的右侧终端标签，已有标签与 AI 命令终端均不跟随；
   本页的死字段口径不变：`general.language` 任何页面都不渲染（见下条）。
 - 模式页（**BetaV2**）：两模式卡片选择 + 引导状态；**只渲染当前模式的配置内容** ——
   ClassRoom 区组不变；Work 已实装，提供工作目录 `workspaceDir`（`data-field="modes.work.workspaceDir"`）
@@ -1933,7 +1936,7 @@ Markdown 全文预览；顶部提供「打开文件夹」「用系统打开当�
   `agent-skills` **技能**（`skills.*`）、`agent-mcp` **MCP 服务器**（`mcp.*`）；
   各页字段锚点 / `data-empty` / 保存语义与拆分前一致。
   - **电脑操控页（`agent-tools`）**：单张 section-card（标题「工具与循环」）内部用 `.sub` 小节，
-    外层不再折叠；依次为总开关 / 工作目录 / 终端（开关、超时、输出上限）/ **免确认命令模式** /
+    外层不再折叠；依次为总开关 / 工作目录 / 终端（开关、Shell、超时、输出上限）/ **免确认命令模式** /
     文件（开关、单次读取上限）/ **文件备份**（`agent.snapshots.*` 三档上限 + `SnapshotList.vue`
     的快照列表，主界面右栏不再展示）/ **文件检索**（`agent.tools.search.*`）/ 打开 /
     「当前生效工具」/ **Agent 循环**（`agent.loop.maxParallelCalls` 唯一旋钮）。

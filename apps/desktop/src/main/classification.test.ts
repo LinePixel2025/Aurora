@@ -95,6 +95,7 @@ function settingsWith(overrides: {
       language: 'zh-CN',
       launchAtLogin: false,
       hotkey: 'Alt+Space',
+      terminal: { shell: 'powershell' },
       edgeBar: {
         enabled: true,
         opacity: 0.9,

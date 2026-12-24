@@ -1719,6 +1719,53 @@ const migrateV51ToV52: Migration = {
   },
 }
 
+/**
+ * v52 → v53：为两条独立的终端链路补缺省 Shell。
+ *
+ * 只补已经存在的分组，已有合法值原样保留；缺失或非法值回落 PowerShell，保证升级后行为不变。
+ */
+const migrateV52ToV53: Migration = {
+  from: 52,
+  to: 53,
+  describe: '终端 Shell：AI 命令与手动终端分别选择 PowerShell / CMD',
+  transform(raw) {
+    const next: Record<string, unknown> = { ...raw }
+    const readShell = (value: unknown): 'powershell' | 'cmd' =>
+      value === 'cmd' ? 'cmd' : 'powershell'
+
+    const general = asRecord(raw['general'])
+    if (general !== undefined) {
+      const terminal = asRecord(general['terminal'])
+      next['general'] = {
+        ...general,
+        terminal: {
+          ...(terminal ?? {}),
+          shell: readShell(terminal?.['shell']),
+        },
+      }
+    }
+
+    const agent = asRecord(raw['agent'])
+    const tools = asRecord(agent?.['tools'])
+    const terminal = asRecord(tools?.['terminal'])
+    if (agent !== undefined && tools !== undefined && terminal !== undefined) {
+      next['agent'] = {
+        ...agent,
+        tools: {
+          ...tools,
+          terminal: {
+            ...terminal,
+            shell: readShell(terminal['shell']),
+          },
+        },
+      }
+    }
+
+    next['version'] = 53
+    return next
+  },
+}
+
 export const MIGRATIONS: Migration[] = [
   migrateV0ToV1,
   migrateV1ToV2,
@@ -1772,6 +1819,7 @@ export const MIGRATIONS: Migration[] = [
   migrateV49ToV50,
   migrateV50ToV51,
   migrateV51ToV52,
+  migrateV52ToV53,
 ]
 
 export interface MigrationOutcome {

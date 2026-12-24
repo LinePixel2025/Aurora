@@ -387,6 +387,7 @@ describe('SettingsSchema / defaults 一致性', () => {
       workspaceDir: '',
       terminal: {
         enabled: true,
+        shell: 'powershell',
         timeoutMs: 60_000,
         maxOutputChars: 8000,
         // v12：默认空数组 = 全部逐次确认（不改变 v12 之前的行为）
@@ -400,6 +401,11 @@ describe('SettingsSchema / defaults 一致性', () => {
 
     expect(fieldAccepts('agent.tools.terminal.timeoutMs', 60_000)).toBe(true)
     expect(fieldAccepts('agent.tools.terminal.timeoutMs', 'x')).toBe(false)
+    expect(fieldAccepts('agent.tools.terminal.shell', 'powershell')).toBe(true)
+    expect(fieldAccepts('agent.tools.terminal.shell', 'cmd')).toBe(true)
+    expect(fieldAccepts('agent.tools.terminal.shell', 'bash')).toBe(false)
+    expect(fieldAccepts('general.terminal.shell', 'cmd')).toBe(true)
+    expect(fieldAccepts('general.terminal.shell', 'pwsh')).toBe(false)
     expect(fieldAccepts('agent.tools.enabled', false)).toBe(true)
     expect(fieldAccepts('agent.tools.workspaceDir', 'D:\\工作目录')).toBe(true)
     expect(fieldAccepts('agent.tools.workspaceDir', 123)).toBe(false)
@@ -832,6 +838,11 @@ describe('AI 改配置的路径黑名单（set_setting，docs/06 §12）', () =>
     // 同一 terminal 组里的其它字段仍可写（别把整个 terminal 分组一起封死）
     expect(canWriteSettingPath('agent.tools.terminal.enabled')).toBe(true)
     expect(canWriteSettingPath('agent.tools.terminal.timeoutMs')).toBe(true)
+    // v53：Shell 由用户显式选择，AI 不能切自己的执行环境，也不能改用户手动终端偏好。
+    expect(canWriteSettingPath('agent.tools.terminal.shell')).toBe(false)
+    expect(canWriteSettingPath('general.terminal.shell')).toBe(false)
+    expect(settingsReadonlyReason('agent.tools.terminal.shell')).toContain('由用户选择')
+    expect(settingsReadonlyReason('general.terminal.shell')).toContain('用户偏好')
   })
 
   it('项目分组不可由 AI 读写（切项目 = 改指令面与权限面，v13）', () => {

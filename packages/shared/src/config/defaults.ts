@@ -212,6 +212,7 @@ export const DEFAULT_AGENT_TOOLS = {
   workspaceDir: '',
   terminal: {
     enabled: true,
+    shell: 'powershell',
     timeoutMs: 60_000,
     maxOutputChars: 8000,
     /**
@@ -365,6 +366,10 @@ export const DEFAULT_TOOLCHAIN_CONFIG: Settings = {
     language: 'zh-CN',
     launchAtLogin: false,
     hotkey: 'Alt+Space',
+    // v53：右侧手动终端的新标签默认保持 PowerShell；AI 命令终端在 agent.tools.terminal 下独立配置。
+    terminal: {
+      shell: 'powershell',
+    },
     // v20 出厂档：要求管理员身份（docs/08 §1）。用户可在设置页「常规」关掉。
     requireAdmin: true,
     edgeBar: {

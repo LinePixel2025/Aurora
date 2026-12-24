@@ -9,9 +9,15 @@
  * 不做命令黑名单，安全靠「逐次确认 + 输出上限 + 总开关」三道。
  */
 import type { ToolDefinition, ToolResult } from './registry.js'
+import type { TerminalShell } from '@aurora/shared'
 
 export interface CommandRequest {
   command: string
+  /**
+   * 本次命令使用的 Shell。工具层按用户设置注入，模型入参里没有这一项；
+   * 直接调用 runner 的旧路径省略时按 PowerShell 处理。
+   */
+  shell?: TerminalShell
   cwd?: string
   timeoutMs?: number
   signal?: AbortSignal
@@ -61,6 +67,8 @@ export type DefaultCommandCwd = string | ((sessionId: string | undefined) => str
 
 export interface TerminalToolOptions {
   run: CommandRunner
+  /** 用户选择的 AI 命令 Shell（v53）；与工具说明、实际执行保持同一份快照。 */
+  shell: TerminalShell
   /** 默认超时（来自 agent.tools.terminal.timeoutMs） */
   timeoutMs: number
   /** 回填给模型的输出上限（来自 agent.tools.terminal.maxOutputChars） */
@@ -80,11 +88,12 @@ const HEAD_RATIO = 0.6
 
 export function createTerminalTool(options: TerminalToolOptions): ToolDefinition {
   const maxTimeoutMs = Math.max(MIN_TIMEOUT_MS, options.maxTimeoutMs ?? DEFAULT_MAX_TIMEOUT_MS)
+  const isCmd = options.shell === 'cmd'
 
   return {
     name: RUN_COMMAND_TOOL_NAME,
     description:
-      '在 Windows 上以 PowerShell 执行一条命令，返回退出码、stdout 与 stderr。' +
+      `在 Windows 上以 ${isCmd ? 'CMD' : 'PowerShell'} 执行一条命令，返回退出码、stdout 与 stderr。` +
       '需要用户确认后才会真正执行，因此**先向用户说明你要做什么、为什么**，再调用本工具。' +
       '非交互执行：不适合需要持续输入的程序（REPL、密码提示、more 等），这类命令会一直挂到超时；' +
       '需要交互时请改写成非交互写法。超时会终止整棵进程树。',
@@ -93,7 +102,7 @@ export function createTerminalTool(options: TerminalToolOptions): ToolDefinition
       properties: {
         command: {
           type: 'string',
-          description: '要执行的 PowerShell 命令（单条、非交互）',
+          description: `要执行的 ${isCmd ? 'CMD' : 'PowerShell'} 命令（单条、非交互）`,
         },
         cwd: {
           type: 'string',
@@ -126,6 +135,7 @@ export function createTerminalTool(options: TerminalToolOptions): ToolDefinition
       try {
         result = await options.run({
           command: parsed.command,
+          shell: options.shell,
           cwd,
           timeoutMs,
           ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),

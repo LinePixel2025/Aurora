@@ -267,6 +267,26 @@ describe('registerComputerTools', () => {
     expect((runner.calls[0] as { cwd?: string }).cwd).toBe(HOME)
   })
 
+  it('AI 终端 Shell 按设置装配，改设置后重建工具并同步说明与内部请求', async () => {
+    const settings = makeSettings()
+    const runner = fakeRunner()
+    const { tools, registry } = setup(settings, runner)
+    registry.sync()
+
+    const psTool = tools.get('run_command')!
+    expect(psTool.description).toContain('PowerShell')
+    await psTool.execute({ command: 'echo ps' }, { sessionId: 't' })
+    expect((runner.calls[0] as { shell?: string }).shell).toBe('powershell')
+
+    settings.agent.tools.terminal.shell = 'cmd'
+    registry.sync()
+    const cmdTool = tools.get('run_command')!
+    expect(cmdTool.description).toContain('CMD')
+    expect(cmdTool.description).not.toContain('PowerShell')
+    await cmdTool.execute({ command: 'echo cmd' }, { sessionId: 't' })
+    expect((runner.calls[1] as { shell?: string }).shell).toBe('cmd')
+  })
+
   it('会话绑定项目时缺省 cwd 按会话解析（两个会话各用各的根，docs/06 §5.1）', async () => {
     const runner = fakeRunner()
     const tools = new ToolRegistry()

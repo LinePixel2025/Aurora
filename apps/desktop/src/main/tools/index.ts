@@ -228,6 +228,7 @@ export function registerComputerTools(deps: ComputerToolsDeps): ComputerTools {
         deps.tools.register(
           createTerminalTool({
             run: deps.run,
+            shell: cfg.terminal.shell,
             timeoutMs: cfg.terminal.timeoutMs,
             maxOutputChars: cfg.terminal.maxOutputChars,
             defaultCwd: (sessionId) => deps.sessionWorkspaceDir(sessionId),

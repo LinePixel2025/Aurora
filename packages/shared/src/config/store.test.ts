@@ -223,6 +223,7 @@ describe('SettingsStore · 初始化', () => {
       workspaceDir: '',
       terminal: {
         enabled: true,
+        shell: 'powershell',
         timeoutMs: 60_000,
         maxOutputChars: 8000,
         allowPatterns: [],

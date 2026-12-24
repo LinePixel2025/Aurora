@@ -415,6 +415,27 @@ async function openWorkspace(): Promise<void> {
 
           <template v-if="tools.enabled">
             <PreferenceRow
+              data-field="agent.tools.terminal.shell"
+              label="命令终端"
+              inline-hint
+              hint="仅作用于 AI 执行的命令，下次调用生效"
+            >
+              <select
+                class="input"
+                :value="tools.terminal.shell"
+                @change="
+                  saveTerminal({
+                    shell: ($event.target as HTMLSelectElement)
+                      .value as AgentToolsConfig['terminal']['shell'],
+                  })
+                "
+              >
+                <option value="powershell">PowerShell（默认）</option>
+                <option value="cmd">命令提示符（CMD）</option>
+              </select>
+            </PreferenceRow>
+
+            <PreferenceRow
               data-field="agent.tools.terminal.enabled"
               label="启用终端工具"
               hint="关闭后仍可使用其他工具"

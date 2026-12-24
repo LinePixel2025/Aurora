@@ -2,15 +2,18 @@
 
 状态：`已定稿`（v1 基线）
 
-## 1. 配置 Schema（config.json，v52）
+## 1. 配置 Schema（config.json，v53）
 
 ```jsonc
 {
-  "version": 52,
+  "version": 53,
   "general": {
     "language": "zh-CN",
     "launchAtLogin": false,
     "hotkey": "Alt+Space",
+    // v53 新增：右侧手动终端的新标签缺省 Shell（powershell | cmd），默认保持 PowerShell；
+    // 只读：AI 的 set_setting 不得改变用户的手动终端偏好
+    "terminal": { "shell": "powershell" },
     // v20 新增：要求以管理员身份运行（出厂 true）。启动时若当前进程未提权，用 UAC
     // 重新拉起一个管理员实例（先释放单实例锁再退出，否则子进程会因「已有实例」秒退）；
     // 用户拒绝 UAC 时不阻断启动（以普通权限继续 + 记 warn）；改动重启后生效。
@@ -196,10 +199,12 @@
       "general.firstRun",
       "general.launchAtLogin",
       "general.hotkey",
+      "general.terminal.shell",
       "advanced.confirmSensitiveTools",
       // v13 新增：项目根同时决定注入的指令与权限边界；权限档位等于 Agent 自己的确认闸门
       "projects",
       "agent.permissionMode",
+      "agent.tools.terminal.shell",
       // v20 新增：提权是 Agent 自己能碰到的权限边界本身 —— AI 关掉它（或阻止自己重启提权）
       // 等于自己降低权限约束面，属自我提权；只能由用户在设置页改
       "general.requireAdmin",
@@ -234,6 +239,9 @@
       "workspaceDir": "", // 工具默认工作目录；空串 = 按 06 §5.1 回落链（Work 模式目录 > 它 > 主目录）
       "terminal": {
         "enabled": true,
+        // v53 新增：AI 的 run_command 缺省 Shell（powershell | cmd），默认保持 PowerShell；
+        // 只读：由用户在设置页选择，模型不能按单次调用自行切换
+        "shell": "powershell",
         "timeoutMs": 60000,
         "maxOutputChars": 8000,
         // v12 新增：命中即免确认的命令模式（glob 全串匹配、大小写不敏感）；空数组 = 全部逐次确认
@@ -571,12 +579,13 @@
   越界值在写入时被拒（渲染层输入框 `min`/`max` 同步限制）。Agent 可写（`modes.classroom.*` 不在黑名单）。
 - `modes.classroom.schedule.classisland.timeoutMs` 同时是**提醒命令通道**（05 §3.4 v3）文件模式
   轮询 `command-result.json` 的超时预算 —— 桥接不可用时按此超时返回 `ok: false`，不阻塞调用方。
-- `agent.tools`（v5 新增，见 06 §11）：5 个开关 + 4 个上限 + 1 份免确认模式列表 ——
+- `agent.tools`（v5 新增，见 06 §11）：包含各工具开关、上限、终端 Shell 与免确认模式列表 ——
   `enabled` 是电脑操控工具**总开关**（`false` 时全部工具都不注册）；`workspaceDir` 是 **`run_command`
   的缺省 `cwd`**，同时也是 `grep` / `glob` 的**缺省搜索根**（取值按 06 §5.1 的 `effectiveWorkspaceDir`
   回落链：**当前项目根（配置了当前项目时）> 激活模式工作目录（Work）> `workspaceDir` > 用户主目录**，没配当前项目时与既往一致；
   它只作**默认值**、不是沙箱；其余文件类工具不读它，见 06 §11.1 / §11.5）；`terminal.enabled` 开关终端工具、
-  `terminal.timeoutMs` 是单次命令超时（毫秒）、`terminal.maxOutputChars` 是回传输出的截断上限；
+  `terminal.shell`（**v53 新增**）选择 `powershell`（默认）或 `cmd`，`terminal.timeoutMs`
+  是单次命令超时（毫秒）、`terminal.maxOutputChars` 是回传输出的截断上限；
   `files.enabled` 开关文件读写与 Office 专用工具（`office_read` / `office_help` /
   `office_create` / `office_edit` / `office_render` / `office_pdf` / `office_raw_edit`）、
   `files.maxReadBytes` 是单次文本读取上限（字节）；Office safe 工具在只读档保留，
@@ -607,6 +616,11 @@
   **只读，AI 的 `set_setting` 一律拒绝读写它**，只能由用户在设置页手动维护 ——
   否则 AI 可以给自己加一条 `git*` 直接摘掉自己的确认闸门，属于**自我提权**
   （与 `advanced.confirmSensitiveTools` 只读同款理由）。
+- `agent.tools.terminal.shell` 与 `general.terminal.shell`（**v53 新增**）：两个独立的用户偏好，
+  枚举均为 `powershell | cmd`，默认 `powershell`。前者只控制 AI 的 `run_command`，在下一次调用时生效；
+  后者只控制右侧手动终端之后新建的标签，已有标签不切换。两项都在默认只读黑名单里，AI 不得用
+  `set_setting` 修改；模型也不能在 `run_command` 入参中临时指定 Shell。切换不清空 `allowPatterns`，
+  但两种 Shell 的语法不同，旧模式只按命令文本匹配、不做跨 Shell 翻译。
 - `projects`（**v13 新增**，见 06 §5.1）：项目机制 —— `projects.list[]` 每条是
   `{ id, name, root }`（`root` 可为绝对路径，或相对进程 cwd 的路径），
   `projects.maxAgentsBytes` 是每轮注入的项目级 `AGENTS.md` 字节预算（1 字节 – 1 MiB，默认 32768）。
@@ -855,7 +869,7 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
 - 读取：`get()` 返回**深拷贝**（调用方可安全改写，用于设置页 / 迁移等低频路径）；
   `snapshot()` 返回**只读的当前快照**，供 agent loop 的每轮 getter（v34 起只有
   `maxParallelCalls` 一项）热路径使用，避免每轮深拷贝整份配置。两者只差拷贝成本，语义都是"当前值"。
-- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 52`：
+- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 53`：
   `v0 → v1`（补齐 version、扁平字段归一、`llm.apiKey → apiKeyEnc`）、
   `v1 → v2`（补齐 `modes.classroom.classification` 与 `advanced.confirmSensitiveTools`）、
   `v2 → v3`（补齐 `modes.classroom.schedule.classisland`）、
@@ -1010,11 +1024,15 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
   `mcp.servers[]` 条目补 `autoApprove: false` / `readonly: false`（已有布尔值保留）；
   为已有 `advanced` 补 `trace: { enabled: false }`（已有布尔值保留）。缺失的外层分组不凭空造对象，
   交给 Schema 默认兜底；`maxOutputTokens: 0` 不下发请求字段，升级后现有请求体逐字不变。
-  五十二条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
+  `v52 → v53`（**终端 Shell**）：为已有 `general` 补 `terminal.shell: 'powershell'`，为已有
+  `agent.tools.terminal` 补 `shell: 'powershell'`；缺失 / 非法值回落默认值，已有合法值
+  `'powershell' | 'cmd'` 原样保留。缺失的外层分组交给默认配置兜底，不凭空造半截对象；幂等，
+  升级后两条终端链路都保持原有 PowerShell 行为。
+  五十三条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
   方向是放宽；`v25 → v26` 同样刻意改写，但**只往上抬**；`v33 → v34` 则是刻意**删字段**），
   重复执行结果一致 ——
   `pnpm verify` 的迁移条数断言
-  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **52** 条。
+  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **53** 条。
 - 凭据：`apiKeyEnc` / `envEnc` / `headersEnc` 用 **safeStorage** 加密后落盘；日志、错误上报、配置导出时一律脱敏（`***`）。
 
 ## 3. 首次安装引导流程

@@ -144,6 +144,30 @@ async function toggleEdgeBar(): Promise<void> {
         />
       </PreferenceRow>
 
+      <PreferenceRow
+        data-field="general.terminal.shell"
+        label="手动终端 Shell"
+        inline-hint
+        hint="仅影响之后新建的终端标签"
+      >
+        <select
+          class="input"
+          :value="general.terminal.shell"
+          @change="
+            commit(() => ({
+              general: {
+                terminal: {
+                  shell: ($event.target as HTMLSelectElement).value as General['terminal']['shell'],
+                },
+              },
+            }))
+          "
+        >
+          <option value="powershell">PowerShell（默认）</option>
+          <option value="cmd">命令提示符（CMD）</option>
+        </select>
+      </PreferenceRow>
+
       <PreferenceRow data-field="general.hotkey" label="显示或隐藏主窗口">
         <div class="column grow">
           <input

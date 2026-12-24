@@ -12181,6 +12181,8 @@ export const SETTINGS_FIELDS_SCRIPT = `(() => {
     // v20：管理员提权开关（docs/08 §1）常显 —— 它是"会不会被权限卡住"的唯一开关，
     // 被顺手删掉/改名时这里立刻报 FAIL（与 general.launchAtLogin 同款常显口径）
     const requireAdminField = count('[data-field="general.requireAdmin"]')
+    // v53：手动终端缺省 Shell 常显；AI 命令终端的独立选择由 agent-tools 探针断言。
+    const manualTerminalShell = count('[data-field="general.terminal.shell"]')
     // v30：游戏模式开关常显（docs/06 §8.3）
     const gameModeField = count('[data-field="general.gameMode.enabled"]')
     // v32："外观"区组三件套常显（主题三档 / 强调色 / 毛玻璃开关）；v33 加流光特效开关。
@@ -12216,6 +12218,7 @@ export const SETTINGS_FIELDS_SCRIPT = `(() => {
       edgeBarDetail,
       quietHoursFields,
       requireAdminField,
+      manualTerminalShell,
       gameModeField,
       appearanceTheme,
       appearanceAccent,
@@ -12237,6 +12240,7 @@ export const SETTINGS_FIELDS_SCRIPT = `(() => {
         languageFields === 0 &&
         quietHoursFields === 2 &&
         requireAdminField === 1 &&
+        manualTerminalShell === 1 &&
         gameModeField === 1 &&
         appearanceTheme === 1 &&
         appearanceAccent === 1 &&
@@ -12279,6 +12283,7 @@ export const SETTINGS_AGENT_TOOLS_FIELDS_SCRIPT = `(async () => {
     const enabled = toggle === null ? null : toggle.checked
     const total = count('[data-field^="agent.tools"]')
     const terminalFields = count('[data-field^="agent.tools.terminal"]')
+    const terminalShellFields = count('[data-field="agent.tools.terminal.shell"]')
     const filesFields = count('[data-field^="agent.tools.files"]')
     const searchFields = count('[data-field^="agent.tools.search"]')
     const openFields = count('[data-field^="agent.tools.open"]')
@@ -12352,6 +12357,7 @@ export const SETTINGS_AGENT_TOOLS_FIELDS_SCRIPT = `(async () => {
       enabled,
       total,
       terminalFields,
+      terminalShellFields,
       allowPatternsFields,
       filesFields,
       searchFields,
@@ -12373,6 +12379,7 @@ export const SETTINGS_AGENT_TOOLS_FIELDS_SCRIPT = `(async () => {
         toggle !== null &&
         (enabled !== true ||
           (terminalFields > 0 &&
+            terminalShellFields === 1 &&
             allowPatternsFields === 1 &&
             filesFields > 0 &&
             searchFields >= 2 &&
