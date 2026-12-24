@@ -659,7 +659,7 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
 
 ## 2026-12-23 Agent 内核上下文与失败恢复（阶段 1）
 
-- 完成 `plans/agent-core-hardening` 的 T1.1–T1.9：模型窗口感知预算、工具循环内粘性裁剪、
+- 完成 `plans/archive/agent-core-hardening` 的 T1.1–T1.9：模型窗口感知预算、工具循环内粘性裁剪、
   上下文溢出单次恢复、`finishReason` 收尾、流中断重试与部分消息落盘、请求级输出上限、
   自动滚动摘要持久化，以及默认关闭的运行档 token 硬闸门。行为口径见
   [06 §4.0.1](./06-agent-core.md)。
@@ -668,7 +668,7 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
   `meta.compact` 分离，重启后取时间较新的一份继续使用。
 - 验收：相关单测 **360/360**、全仓 typecheck、工作区构建、格式检查、全量冒烟
   **317/317**、任务面板 / 上下文详解定向截图 **2/2**。实施记录见
-  `plans/agent-core-hardening/artifacts/01-context-and-recovery.md`。
+  `plans/archive/agent-core-hardening/artifacts/01-context-and-recovery.md`。
 
 ## 2026-12-23 Agent 内核协议、计量与工具执行（阶段 2）
 
@@ -680,7 +680,7 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
   瞬时失败重试一次。
 - 预算改用 `js-tiktoken` 端口；任务新增消耗与上下文占用分账，估算用量不混入计费
   累计与缓存命中率。行为口径见 [06 §4.0.2](./06-agent-core.md) 与 §7，实施记录见
-  `plans/agent-core-hardening/artifacts/02-protocol-and-metering.md`。提交 `079084d`
+  `plans/archive/agent-core-hardening/artifacts/02-protocol-and-metering.md`。提交 `079084d`
   已合入 `main`；全仓 3739 条单测、全量冒烟 317/317、typecheck 与 desktop build 通过。
 
 ## 2026-12-23 Agent 子代理与工具面（阶段 3）
@@ -695,7 +695,7 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
   提示词与请求体共用同一视图。行为口径见 [06 §5.2](./06-agent-core.md#52-运行档run-profilev028)、
   [06 §5.4](./06-agent-core.md#54-工具选择顺序与工具面预算逻辑合并2026-11) 与
   [06 §19](./06-agent-core.md#19-子代理工具taskv002)；实施记录见
-  `plans/agent-core-hardening/artifacts/03-subagent-and-tool-face.md`。
+  `plans/archive/agent-core-hardening/artifacts/03-subagent-and-tool-face.md`。
 - 验收：全仓单测 **3763/3763**、全量冒烟 **317/317**、typecheck / build 通过；桌面与 Center
   子代理证据定向检查各 **2/2**。实现提交 `ef8bcb4`。
 
@@ -710,7 +710,7 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
   在线效果，且未引入 `promptfoo` / OpenTelemetry 运行时依赖。
 - 验收：相关单测 **175/175**、全量冒烟 **317/317**、评测自检与 16/16 基线对比无回归。
   行为口径见 [06 §30](./06-agent-core.md#30-结构化-trace)；实施记录见
-  `plans/agent-core-hardening/artifacts/04-observability-and-eval.md`。
+  `plans/archive/agent-core-hardening/artifacts/04-observability-and-eval.md`。
 
 ## 2026-12-23 Agent 安全边界与追加式会话存储（阶段 5）
 
@@ -727,7 +727,7 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
   投影拆成纯模块，原入口继续导出既有符号，行为不变。行为口径见
   [06 §4](./06-agent-core.md#4-会话管理)、[06 §10](./06-agent-core.md#10-安全) 与
   [11 §6](./11-privacy.md#6-权限与系统能力)；实施记录见
-  `plans/agent-core-hardening/artifacts/05-safety-and-storage.md`。
+  `plans/archive/agent-core-hardening/artifacts/05-safety-and-storage.md`。
 - 验收：相关内核单测 **715/715**、全量冒烟 **317/317**、Center Web **116/116**、build /
   typecheck 通过。
 
@@ -743,5 +743,44 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
   **144/144**、onboarding **6/6**、记忆库与感知光效 **3/3**、Center Web **116/116**；
   `verify` **26/26**、评测 cassette **16/16** 无回归，build / typecheck / lint / format 全绿。
   当前桌面截图口径实际为三轮 **153 checks**，与阶段 0 冻结值一致。详细命令、环境异常与
-  修复证据见 `plans/agent-core-hardening/artifacts/06-final-verification.md`。
+  修复证据见 `plans/archive/agent-core-hardening/artifacts/06-final-verification.md`。
 - 本轮没有用户发布决定：T6.3 未执行，不改版本号、不写 release notes、不打 tag、不打包上传。
+
+## Agent harness 成熟度与下一阶段优先级
+
+以下是对 Aurora 当前工程状态的定性判断，不是与任何第三方产品逐版本审计后的分数，也不把
+内部测试全绿等同于真实任务效果。比较对象是 Codex CLI、Claude Code、DeepSeek Harness
+等“模型 + 工具循环 + 上下文治理 + 权限 + 评测”共同调优的成熟 agent harness。
+
+**当前定位**：Aurora 已从“薄工具循环”进入具备生产级内核机制的阶段，架构层级接近成熟
+harness；它仍是桌面通用 Agent，优势在 Windows 系统能力、异步自动化、权限解释、写前快照
+与本地数据边界。对于大型代码库里的无人监督长期开发，成熟 coding agent harness 的真实
+成功率与工程闭环仍更稳。
+
+| 维度 | Aurora 当前基线 | 面向成熟 harness 的主要差距 |
+| --- | --- | --- |
+| 上下文与压缩 | 模型窗口感知预算、轮内粘性裁剪、溢出恢复、自动摘要持久化、真实 tokenizer | 尚无分层长期记忆、语义检索与经过大规模任务验证的多阶段压缩 |
+| 失败恢复 | 流中断续传、`Retry-After`、部分消息落盘、截断收尾 | 尚无跨 provider 故障转移；进程重启后的长任务事务性、工具副作用幂等与任务树恢复证据不足 |
+| MCP 与工具 | 官方 SDK、动态刷新、完整 schema、信任 / 只读 / 并发策略、统一结果上限 | MCP OAuth 未接入；resources / prompts 尚无模型工具入口；插件与工具生态较小 |
+| 子代理 | 24k 只读上下文、只读 MCP、结构化证据、最多三路并行、写入串行 | 子代理生命周期短；没有递归派生、长期后台任务、复杂 handoff 与可恢复任务树 |
+| 代码工程 | 项目约定、文件检索、精确编辑、命令执行、测试与修改前快照 | 没有 repo map / 符号索引、worktree / branch / PR 一等编排、持久交互式 shell 与成熟验证修复闭环 |
+| 安全隔离 | 三档权限、项目边界、确认链、快照回滚、工具结果结构隔离 | **首要短板**：默认完全权限且没有 OS 沙箱；插件仍为“安装即信任”，不等于受控执行环境 |
+| 可观测与评测 | 默认关闭的本地元数据 trace、16 条 cassette、自检与无回归门禁 | trace 无界面且默认关闭；缺少真实模型上的任务成功率、成本、轮数和误操作率回归，也没有外部代码任务基准 |
+| 成本与模型协同 | OpenAI 兼容 / Responses、模型参数、稳定缓存前缀、usage 分账 | 保持模型无关带来可移植性，但未针对 DeepSeek 等特定模型联合调优提示词、工具、压缩与评测 |
+
+这里的比较边界是“模型层”与“harness 层”分开：DeepSeek 是模型，Aurora 与 DeepSeek
+Harness 是承载模型的外层系统。同一模型在不同 harness 下的工具格式、上下文保留、压缩时机、
+代码检索、验证循环和成本控制不同，最终成功率也会不同；不能只用底层模型名称判断两者效果。
+
+下一阶段按以下顺序补齐，先提高结果可信度，再扩大自主性：
+
+1. **OS 级隔离与安全默认值**：把确认策略升级为真实执行边界，覆盖命令、文件与插件副作用。
+2. **真实模型端到端评测**：在有凭据、受控预算和固定语料下记录成功率、成本、轮数及误操作率；
+   cassette 继续作为离线门禁，不替代在线基线。
+3. **仓库级 coding loop**：补 repo map、精确上下文检索、worktree / PR 编排和“修改 → 测试 →
+   修复”的可持续验证闭环。
+4. **长期任务可靠性**：持久交互式 shell、可恢复任务树、工具副作用幂等与跨进程恢复。
+5. **生产反馈闭环**：trace 可视化、失败分类与评测回流，使真实失败持续改进压缩、工具契约和提示词。
+
+在这五项完成前，Aurora 适合受控桌面自动化、内部试用与有人监督的长任务；不宜把内部单测、
+冒烟和离线 cassette 全绿解释为“已达到成熟 coding harness 的真实任务成功率”。

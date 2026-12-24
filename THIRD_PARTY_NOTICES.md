@@ -1,7 +1,7 @@
 # Third-Party Notices
 
 > 本文件记录 Aurora 采用或明确计划采用并可能随产品分发的第三方组件。
-> 仅作设计参考、不会随产品分发的项目由 `plans/agent-core-hardening/artifacts/licenses.md` 审计。
+> 仅作设计参考、不会随产品分发的项目由 `plans/archive/agent-core-hardening/artifacts/licenses.md` 审计。
 > 阶段 2 已安装下表三个直接依赖；版本与传递树由 `pnpm-lock.yaml` 锁定。
 
 | 组件 | 锁定版本 | 许可证 | 用途 | 是否进入运行时 / 分发形态 | 状态 |

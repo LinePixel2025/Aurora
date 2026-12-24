@@ -84,4 +84,4 @@ jobs:
         run: node scripts/eval-agent-core.mjs --self-test
 
       - name: Replay cassette baseline
-        run: node scripts/eval-agent-core.mjs --compare plans/agent-core-hardening/artifacts/04-eval-baseline.json
+        run: node scripts/eval-agent-core.mjs --compare plans/archive/agent-core-hardening/artifacts/04-eval-baseline.json

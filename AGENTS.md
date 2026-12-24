@@ -218,7 +218,7 @@ pnpm package          # 构建 + electron-builder NSIS 安装包
 - 配置 / 引导 / 凭据 → `docs/08-settings-onboarding.md`
 - Agent 内核（LLM / 会话 / 循环 / Skill / MCP / 感知 / 主动引导）→ `docs/06-agent-core.md`
 - 模式系统与文件分类管线 → `docs/05-mode-system.md`
-- 窗口体系与 UI 规格 → `docs/07-ui-spec.md`（视觉设计另见 `ui-ux-pro-max` / `frontend-design` skill）
+- 窗口体系与 UI 规格 → `docs/07-ui-spec.md`
 - 进程 / 模块 / IPC 约定 → `docs/02-architecture.md`
 - 打包发布与自动更新拓扑 → `docs/09-packaging-release.md`
 

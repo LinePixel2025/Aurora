@@ -1,9 +1,11 @@
 # Aurora Agent 内核加固与开源能力整合 — 计划总览
 
+> **状态：已归档（2026-12-24）。阶段 0–6 已完成并合入 `main`；T6.3 发布准备属条件项，本轮未触发。**
+
 > 本目录是「Agent 内核加固 + 开源 harness 能力整合」议题的**执行计划**。
 > **本文件是总文档**：缺陷台账、任务矩阵、阶段依赖、硬约束、分支策略、验收档位、风险与决策记录都在这里；
 > 各阶段任务书是同目录的 `0X-*.md`，每张任务卡自包含，可直接当工作指令用。
-> 本目录只放计划与产出物，**不放实现代码**；产出物统一写 `plans/agent-core-hardening/artifacts/`。
+> 本目录只放计划与产出物，**不放实现代码**；产出物统一写 `plans/archive/agent-core-hardening/artifacts/`。
 >
 > 议题来源：2026-12-23 对 `packages/agent-core` + 主进程装配层的一次只读评审（缺陷编号 D01–D16 沿用该次评审）。
 
@@ -12,7 +14,7 @@
 1. **工作目录**：`D:\AICOP\Projects\Aurora`。
 2. **先看 git 现状**：本轮工作树已有他人未提交改动（`AGENTS.md` 被修改；`plans/00-baseline-and-git.md` … `plans/05-optimization.md` 与 `plans/README.md` 被删除）。
    `plans/aurora-desktop-performance.md` 与 `plans/artifacts/` 属已跟踪文件（提交 `60a03a0`），本计划不动它们；
-   本目录 `plans/agent-core-hardening/` 目前**未跟踪**，是否提交由用户决定。
+   本目录 `plans/archive/agent-core-hardening/` 目前**未跟踪**，是否提交由用户决定。
    硬约定：**禁止** `stash` / `checkout` / `switch` / `reset` / `clean` / `restore`；提交只 `git add` 自己改的文件（绝不 `git add -A` / `commit -a`）；改文件前先 `git status --porcelain <路径>` 确认没被他人改动。
 3. **先读**：本文件 → `artifacts/00-baseline.md`（阶段 0 产出，未产出前先跑 T0.1）→ 当前阶段任务书。
 4. **命令口径**：
@@ -210,3 +212,9 @@ OS 级沙箱（AppContainer / 受限令牌 / 作业对象）· Anthropic 原生�
   相关内核 715 条单测、全量冒烟 317/317、Center Web 116/116、build / typecheck 全绿。
   JSONL 每消息持久化基准写放大降低 99.29%，阶段记录见 `artifacts/05-safety-and-storage.md`；
   实现提交止于 `77200fa`，下一阶段 T6 尚未开始。
+- 2026-12-24：阶段 6（T6.1–T6.2）完成：架构 / 依赖 / 内核 / 设置 / 界面 / 隐私 /
+  Center / 路线图与当前实现重新对齐；全仓单测 3785、冒烟 317/317、桌面截图 153/153、
+  Center Web 116/116、cassette 16/16，build / typecheck / lint / format / verify 全绿。
+  验收中修复旧工具调用缺参数导致上下文预算崩溃的问题，并清理 lint 阻塞。
+  提交 `70a0037` 已合入并推送 `main`，记录见 `artifacts/06-final-verification.md`。
+  T6.3 等待用户明确决定发布，本计划代码实施阶段至此完成。

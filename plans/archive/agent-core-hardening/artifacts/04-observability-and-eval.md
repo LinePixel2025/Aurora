@@ -50,7 +50,7 @@
   - `--self-test`：评分 / 重复调用 / 缺失工具 3 条断言 + 回归门禁自检；
   - `--out` 保存结果，`--compare <baseline>` 在通过率 / 工具选择正确率下降、重复 / 约定违反 /
     失败用例上升或单用例通过转失败时退出码 1。
-- 基线：`plans/agent-core-hardening/artifacts/04-eval-baseline.json`
+- 基线：`plans/archive/agent-core-hardening/artifacts/04-eval-baseline.json`
   （16/16 通过，工具选择正确率 1，平均 2.5625 轮，token 合计 17035）。
 - 口径说明：本机没有配置真实模型凭据，本次基线是 **cassette 回放基线**（验证评分链路与回归
   门禁），不是真实模型效果数据；后续有凭据时用同一判据与语料录制真实观测再更新基线。
@@ -75,7 +75,7 @@
 | 相关单测 | `pnpm vitest run packages/agent-core/src/trace packages/agent-core/src/host/agentHost.test.ts packages/agent-core/src/loop apps/desktop/src/main/trace.test.ts` | **175 / 175 通过**（5 个文件） |
 | 全量冒烟 | `AURORA_SMOKE=1 pnpm dev` | **317 / 317 通过**（与基线一致） |
 | 评测自检 | `node scripts/eval-agent-core.mjs --self-test` | 通过 |
-| 基线回放 | `node scripts/eval-agent-core.mjs --compare plans/agent-core-hardening/artifacts/04-eval-baseline.json` | 16/16，no regression |
+| 基线回放 | `node scripts/eval-agent-core.mjs --compare plans/archive/agent-core-hardening/artifacts/04-eval-baseline.json` | 16/16，no regression |
 | 格式化 | `pnpm exec prettier --write <本次改动文件>` | 通过 |
 
 ## 5. 遗留 / 后续阶段

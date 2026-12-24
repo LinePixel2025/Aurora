@@ -14,7 +14,7 @@
   - `7ee6576` feat(v0.9.7): 增强液态玻璃折射与交互高光并默认关闭 (#32)
   - `75f202c` fix(center): 限制发布内存占用并统一流式上传流程（Center 0.9.7） (#31)
 - 开工前已有改动：`AGENTS.md` 被修改；`plans/00-baseline-and-git.md` 至
-  `plans/05-optimization.md`、`plans/README.md` 被删除；`plans/agent-core-hardening/` 未跟踪。
+  `plans/05-optimization.md`、`plans/README.md` 被删除；`plans/archive/agent-core-hardening/` 未跟踪。
   本轮未暂存、恢复、覆盖或清理这些改动。
 - 运行时：Windows / PowerShell，Node `v24.15.0`，pnpm `11.15.1`。
 

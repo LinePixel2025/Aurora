@@ -24,6 +24,14 @@
 更早版本见 [`release-notes/`](./release-notes/) 与 [04-roadmap.md](./04-roadmap.md) 的「实现说明」；
 本文只保留最近两次发布，避免与发布说明重复增长。
 
+**Agent 内核加固阶段 0–6 已完成并合入 `main`，尚未随桌面版本发布。** 当前主线具备
+窗口感知上下文预算、轮内裁剪与溢出恢复、流中断重试、官方 MCP SDK 端口、真实 token
+预算、工具 schema 校验、子代理只读上下文与证据回传、跨来源工具总闸、本地 trace、
+离线评测、追加式 JSONL 会话存储和图片 LRU。内部工程基线完整，但不等于已经追平成熟的
+coding agent harness：OS 级隔离、真实模型成功率评测、仓库级理解与长期任务恢复仍是
+下一阶段的主要差距。能力与优先级见
+[04-roadmap.md §Agent harness 成熟度与下一阶段优先级](./04-roadmap.md#agent-harness-成熟度与下一阶段优先级)。
+
 **鼠标键盘模拟已由 Computer Use 落地**（v39，随 v0.5.9 发布；用户显式授权 + 多模态模型门控，
 见 [06 §28](./06-agent-core.md)）；录屏、持久交互式 shell、命令黑名单、Anthropic 等
 非 OpenAI 兼容协议**仍属后续范围**（截图另由 `screenshot` 工具承接，见 [06 §25](./06-agent-core.md)）。
