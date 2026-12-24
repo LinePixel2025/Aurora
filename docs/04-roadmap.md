@@ -682,3 +682,66 @@ desktop `main/center` 22 用例（连接状态机 / 命令闸门 / 会话桥 / �
   累计与缓存命中率。行为口径见 [06 §4.0.2](./06-agent-core.md) 与 §7，实施记录见
   `plans/agent-core-hardening/artifacts/02-protocol-and-metering.md`。提交 `079084d`
   已合入 `main`；全仓 3739 条单测、全量冒烟 317/317、typecheck 与 desktop build 通过。
+
+## 2026-12-23 Agent 子代理与工具面（阶段 3）
+
+- 子代理从只注入人设与工具清单升级为接收总量 24k 字符的只读上下文：项目约定、工作目录、
+  感知摘要、Skill 清单与父会话摘要；完整父历史仍不继承。
+- 带 `readOnlyHint: true` 的 MCP 工具可进入子代理；未信任项仍由父会话确认，写入 / 执行档
+  不会因此取得非只读 MCP。子代理结果新增文件、关键结果与失败证据小节，桌面与 Center
+  在既有快照上折叠展示。
+- 工具面新增 13 个工具组的登记与运行档裁剪；ClassRoom 摘除 `computerUse` 组。跨来源总闸
+  `TOOL_FACE_MAX_TOTAL = 128` 按内置 / 已信任插件 / 未信任插件 / MCP 的确定顺序裁剪，
+  提示词与请求体共用同一视图。行为口径见 [06 §5.2](./06-agent-core.md#52-运行档run-profilev028)、
+  [06 §5.4](./06-agent-core.md#54-工具选择顺序与工具面预算逻辑合并2026-11) 与
+  [06 §19](./06-agent-core.md#19-子代理工具taskv002)；实施记录见
+  `plans/agent-core-hardening/artifacts/03-subagent-and-tool-face.md`。
+- 验收：全仓单测 **3763/3763**、全量冒烟 **317/317**、typecheck / build 通过；桌面与 Center
+  子代理证据定向检查各 **2/2**。实现提交 `ef8bcb4`。
+
+## 2026-12-23 Agent 可观测性与离线评测（阶段 4）
+
+- 新增默认关闭的结构化 trace：内核只产元数据，主进程异步写入
+  `<userData>/traces/trace-YYYY-MM-DD.jsonl`，按天保留 7 份；不记录对话正文、工具参数 / 结果
+  原值或凭据，不新增 IPC / UI。
+- 新增 16 条固定语料与 cassette 离线回放，检查必需 / 禁止工具、重复调用、项目约定、终态与
+  轮次 / token 上限。基线 16/16，工具选择正确率 1；回归脚本 `pnpm eval:agent` 可对比既有
+  baseline，CI 仅在手动选择 `run_agent_eval` 时运行。当前基线是评分链路基线，不代表真实模型
+  在线效果，且未引入 `promptfoo` / OpenTelemetry 运行时依赖。
+- 验收：相关单测 **175/175**、全量冒烟 **317/317**、评测自检与 16/16 基线对比无回归。
+  行为口径见 [06 §30](./06-agent-core.md#30-结构化-trace)；实施记录见
+  `plans/agent-core-hardening/artifacts/04-observability-and-eval.md`。
+
+## 2026-12-23 Agent 安全边界与追加式会话存储（阶段 5）
+
+- 默认权限档继续为完全权限；文档与设置页明确它只关闭确认、不构成 OS 沙箱。模型看到的工具
+  结果统一包入带工具名与 `trust="untrusted"` 的定界标签并转义正文；持久化与界面仍保留原文。
+  这降低工具输出伪造提示结构的风险，但不宣称提示注入免疫。
+- 图片输入缓存改为 **64 条 / 32 MiB** 双上限 LRU；当前请求另持快照，关闭 vision 时不会因缓存
+  命中绕过护栏。
+- 会话文件升到 `SESSION_FILE_VERSION = 8`：每会话追加写完整 JSONL，消息逐条落行，meta /
+  提问 / 工具卡更新写快照，半行与非法尾行容忍，8 MiB 或行数阈值触发原子 compaction。
+  v7 旧 `.json` 首次访问生成 `.jsonl` 并回读核对，旧文件原位保留以便回退。300 次后续写入的
+  写放大下降 99.29%。
+- `agentHost`、`agentLoop`、`store`、`task` 的图片准备、批次规划、JSONL 编解码与子代理证据 /
+  投影拆成纯模块，原入口继续导出既有符号，行为不变。行为口径见
+  [06 §4](./06-agent-core.md#4-会话管理)、[06 §10](./06-agent-core.md#10-安全) 与
+  [11 §6](./11-privacy.md#6-权限与系统能力)；实施记录见
+  `plans/agent-core-hardening/artifacts/05-safety-and-storage.md`。
+- 验收：相关内核单测 **715/715**、全量冒烟 **317/317**、Center Web **116/116**、build /
+  typecheck 通过。
+
+## 2026-12-24 Agent 内核加固收尾与全量验收（阶段 6）
+
+- 将技术选型、架构、Agent 内核、设置、界面、隐私、Center 与路线图重新对齐到当前实现：
+  MCP 官方 SDK 端口适配、`js-tiktoken` / Ajv、trace 与离线评测、工具组与跨来源总闸、
+  子代理只读上下文与证据、JSONL 会话存储、快照回滚、完全权限风险和本地 trace 数据边界。
+- 关闭发布档验收暴露的两个问题：上下文预算现在容忍旧会话 / 异常流留下的缺失工具参数，
+  不会在请求发出前因历史形状不完整而崩溃；ESLint 忽略已被 Git 忽略的本机 `promo/`
+  临时脚本，并清掉内核与评测脚本中的未使用符号。
+- 最终验收：全仓 **276 文件 / 3785 条单测**、全量冒烟 **317/317**、桌面主轮截图
+  **144/144**、onboarding **6/6**、记忆库与感知光效 **3/3**、Center Web **116/116**；
+  `verify` **26/26**、评测 cassette **16/16** 无回归，build / typecheck / lint / format 全绿。
+  当前桌面截图口径实际为三轮 **153 checks**，与阶段 0 冻结值一致。详细命令、环境异常与
+  修复证据见 `plans/agent-core-hardening/artifacts/06-final-verification.md`。
+- 本轮没有用户发布决定：T6.3 未执行，不改版本号、不写 release notes、不打 tag、不打包上传。

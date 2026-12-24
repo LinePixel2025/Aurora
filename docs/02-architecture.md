@@ -106,7 +106,11 @@ metrics-changed` 时提示条重新贴边 + 重算 shape，其余非最大化窗
 | `perception`                                  | 系统感知采集器注册与调度（见 06 §8）                                                               |
 | `schedule` / `pre-class-reminder`             | 课程表 provider 与课前 5 分钟提醒（见 05 §3.4）                                                    |
 | `proactive`                                   | 主动引导调度与敏感工具确认（勿扰时段、超时按拒绝，见 06 §9）                                       |
-| `agent-host`                                  | 装配 agent-core 与 modes，向渲染层暴露统一 API                                                     |
+| `agent-host`                                  | 装配 agent-core 与 modes，向渲染层暴露统一 API；注入 token 计数、工具 schema 校验、会话确认、子代理上下文与 trace 端口 |
+| `mcp-sdk-client`                              | 官方 MCP SDK 的 stdio / streamable-http 适配；按进程注入内核 hub，失败或关闭协议开关时由自研客户端降级 |
+| `tool-schema-validator`                       | Ajv 工具入参校验端口；按工具名缓存 schema 编译结果，不可编译时跳过并告警 |
+| `tools/mode-tool-groups`                      | 把模式策略映射成 `RunProfile` 的工具组裁剪；当前 ClassRoom 保守摘除 `computerUse` |
+| `trace`                                       | 接收内核元数据记录，异步写入按天 JSONL、保留 7 份并做字符串脱敏；默认关闭 |
 | `browser-agent`                               | 内置浏览器 Agent 工具的主进程端口：会话登记、guest 归属校验、`loadURL` 导航与 CDP 驱动（见 06 §27） |
 | `browser-agent-sessions`                      | Agent 浏览器会话的并发槽位与空闲释放（electron-free，可单测；上限与空闲时长走 live getter）        |
 | `computer-use/*`                              | Computer Use（v39，06 §28）：后端接口 `backend.ts` 与两种实现——默认常驻 PowerShell 宿主、可选进程内 Cua SDK（v49，见 06 §28.1）；坐标 / 应用策略 / 会话服务 / 截屏与浮层协调；工具与端口分层，纯逻辑可单测 |
@@ -117,15 +121,21 @@ metrics-changed` 时提示条重新贴边 + 重算 shape，其余非最大化窗
 
 ### 3.2 Agent 内核（`packages/agent-core`，纯 Node，不依赖 Electron）
 
-| 模块        | 职责                                                           |
-| ----------- | -------------------------------------------------------------- |
-| `llm`       | LLM Provider 抽象与 OpenAI 兼容实现（见 06 §3）                |
-| `session`   | 会话 / 消息历史 / 持久化                                       |
-| `loop`      | 工具调用循环（Agent Loop，见 06 §5）                           |
-| `skills`    | Skill 注册表、匹配、执行                                       |
-| `mcp`       | MCP 客户端连接管理与工具注册                                   |
-| `context`   | 上下文组装（人设 + 模式片段 + 感知摘要 + 工具清单 + 安全规则） |
-| `proactive` | 主动引导触发器注册与调度                                       |
+| 模块          | 职责                                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------------------------- |
+| `llm`         | Provider 抽象、OpenAI 兼容实现、流中断前缀对账与重试退避（见 06 §3 / §4.0.1）                         |
+| `session`     | 会话 / 消息历史、追加式 JSONL 编解码、v7 迁移、摘要与用量持久化；不依赖文件系统实现细节（见 06 §4）   |
+| `loop`        | 工具调用循环、窗口感知预算、轮内裁剪、溢出恢复、finishReason 收尾、幂等重试与工具批次规划（见 06 §5） |
+| `tools`       | 工具注册表、来源记录、分组与 128 个总闸、子代理编排、证据摘要、结果隔离与统一限长                        |
+| `skills`      | Skill 注册表、匹配、执行                                                                              |
+| `mcp`         | 连接 hub、工具注册、信任 / 只读 / 并发策略；协议客户端由 `McpClientLike` 端口注入                      |
+| `context`     | 上下文组装（人设 + 模式片段 + 感知摘要 + 工具清单 + 安全规则）与稳定前缀排序                            |
+| `host`        | 请求生命周期编排、端口消费、摘要恢复、图片双上限 LRU 与本轮图片快照                                     |
+| `trace`       | 纯内存元数据采集器；通过 `traceSink` 交给壳层，不读写文件                                              |
+| `proactive`   | 主动引导触发器注册与调度                                                                              |
+
+`agent-core` 不直接依赖 Electron、DOM、MCP SDK、tokenizer 或 Ajv。桌面主进程通过端口注入这些能力；
+未注入时分别使用自研 MCP 客户端、保守字符估算或跳过 schema 校验，便于纯 Node 单测和其它壳层装配。
 
 ### 3.3 模式包（`packages/modes`）
 
@@ -208,6 +218,11 @@ chokidar 事件 → FileWatcher 稳定判定 → 分类队列（并发 2）
 ## 6. IPC 契约约定
 
 - 通道命名：`namespace:action`，如 `chat:send`、`settings:get`、`classify:subscribe`。
+- **Agent 内核加固不新增 IPC 通道**：配置继续走 `settings:*`（Schema v52），请求结果继续走
+  `chat:event`，子代理快照继续走既有 `chat:event` / `chat:history` 携带的 DTO。兼容扩展包括
+  `done.truncated`、`JobPendingReason='budget'`、估算用量字段、`SubagentSnapshot.evidence`
+  与配置中的 trace / maxOutputTokens 等字段；preload 白名单没有新增面。trace 只写本机文件，
+  不进入 IPC。新增字段时必须继续同时核对 `packages/shared/src/ipc` 与 preload 双向断言。
 - **右栏工具化通道（2026-10-03，docs/07 §2.3）**：`preview:read`（文件预览：路径受会话
   边界根 realpath 校验 + 文本 2 MB / 图片 10 MB 上限，实现 `main/file-preview.ts`）、
   `chat:compact`（手动压缩上下文 → 内核 `agent.compact`，06 §4）、

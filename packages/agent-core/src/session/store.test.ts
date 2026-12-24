@@ -1621,7 +1621,6 @@ describe('SessionStore · 会话级计划模式（/plan，docs/06 §29）', () =
     expect(await store.planOf('quick')).toEqual({ active: true, record: record() })
     expect(store.planOfSync('quick')).toEqual({ active: true, record: record() })
 
-    const path = sessionFilePath(SESSION_DIR, 'quick')
     const persisted = readFile(fs, 'quick') as unknown as {
       meta?: { plan?: unknown }
     }

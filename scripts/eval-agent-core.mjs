@@ -17,13 +17,6 @@ import { fileURLToPath } from 'node:url'
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(SCRIPT_DIR, '..')
 const DEFAULT_CORPUS_DIR = resolve(REPO_ROOT, 'evals', 'agent-core')
-const DEFAULT_BASELINE = resolve(
-  REPO_ROOT,
-  'plans',
-  'agent-core-hardening',
-  'artifacts',
-  '04-eval-baseline.json',
-)
 
 function tokensOf(observed) {
   const rounds = observed.rounds ?? []

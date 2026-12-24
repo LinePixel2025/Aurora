@@ -284,7 +284,7 @@ export interface LlmProvider {
   还没拿到 requestId，且发送方在 send() 里已本地 push 过同一条消息。
 - 同一会话并发请求返回 `E_BUSY`（不排队），避免历史交错。
 
-#### 4.0.1 上下文预算、轮内压缩与失败恢复（阶段 1）
+#### 4.0.1 上下文预算、轮内压缩与失败恢复
 
 - **窗口感知预算**：模型配置了 `contextWindow` 时，历史预算按「窗口 × 0.6 −
   系统提示 − 同一次请求实际下发的工具数组 − 输出预留」计算，输出预留取
@@ -321,7 +321,7 @@ export interface LlmProvider {
   按本次任务各轮新增 token 累计，触顶后以 `paused + pendingReason = 'budget'` 收口，
   与轮次用尽一样保留续跑入口。
 
-#### 4.0.2 协议、计量与工具执行兜底（阶段 2）
+#### 4.0.2 用量计量与工具执行兜底
 
 - **用量两口径**：`usage` 事件仍原样携带 provider 的 `promptTokens /
   completionTokens / totalTokens`；其中 `promptTokens` 表示本轮上下文占用，
@@ -755,7 +755,7 @@ interface AgentHostDeps {
 - **`allowedTools` = 请求级白名单**：与 `hiddenTools` 同一套 `ToolSource` 视图机制（先取白名单、
   再应用隐藏项）。计划模式（§29）用它表达「只读工具面」：新工具（插件 / MCP / 未来内置）默认
   不可见，只读工具必须显式加入白名单。
-- **工具组开关（阶段 3，§5.4）**：`RunProfile` 另有 `allowedToolGroups` /
+- **工具组开关（§5.4）**：`RunProfile` 另有 `allowedToolGroups` /
   `hiddenToolGroups` / `toolTrimReason`。组是**请求级视图**的又一层过滤：`allowedToolGroups`
   给出时只保留这些非核心工具组（`core` 组始终保留），`hiddenToolGroups` 摘除对应组；
   与 `allowedTools` / `hiddenTools` 叠加生效。被组开关裁掉的工具会进入提示词的
@@ -868,13 +868,13 @@ interface AgentHostDeps {
   超出部分按 `plugin.<id>.<name>` 字典序不注册（docs/14 §3.1.1）。单插件仍 ≤ 32（清单校验）。
 - MCP 工具也有独立的全局硬上限 **64**（`MCP_TOOL_FACE_LIMIT`，`agent-core/src/mcp/hub.ts`）：
   按「服务器名 + 工具名」字典序跨服务器分配，超出部分不注册（docs/06 §7）。
-- **跨来源总闸（阶段 3 起）**：三份独立上限之外再加一道请求级总闸（128 个），
+- **跨来源总闸**：三份独立上限之外再加一道请求级总闸（128 个），
   见下方「跨来源总闸」小节；总闸之前的最坏情况（191）已不再可能进入请求体。
 - 2026-11 基线（v45）：全量 63 个（新增 `submit_plan`）按本口径 **约 35k 字符**；42k 留约 7k 余量。
   **抬高阈值必须同时改本节与常量**，并在评审里说明新增的是哪一类能力；插件的 64 同样受
   「63 + 64 ≤ 128（单来源叠加）」单测约束。
 
-**工具组登记与按需裁剪（阶段 3，T3.4）**：
+**工具组登记与按需裁剪**：
 
 - 组登记表在 `agent-core/src/tools/toolGroups.ts`：`file`（文件读写 / 目录 / 剪贴板）、
   `terminal`（`run_command`）、`search`（`grep` / `glob` / `web_fetch`）、`office`、
@@ -892,7 +892,7 @@ interface AgentHostDeps {
 - 被组开关裁掉的工具在提示词中追加「### 本轮不可用的工具」清单（工具名 + 组 + 原因）；
   该小节属静态段（随运行档稳定，不破坏 §21 的缓存边界）。
 
-**跨来源总闸（阶段 3，T3.5）**：
+**跨来源总闸**：
 
 - 在内核 `registry.ts` 定义 `TOOL_FACE_MAX_TOTAL = 128`（内核常量，不是设置项）：
   请求级视图在运行档过滤之后，对**同一次请求可见的全部工具**再按总数量封顶。
@@ -932,14 +932,13 @@ interface AgentHostDeps {
 ## 7. MCP 子系统
 
 - **McpClientHub**：维护多个 MCP 连接（`stdio` / `streamable-http`）；启动时按配置连接，失败降级并标记状态（设置页可见状态灯）。
-- **协议客户端（阶段 2）**：桌面主进程装配 `@modelcontextprotocol/sdk` 的
+- **协议客户端**：桌面主进程装配 `@modelcontextprotocol/sdk` 的
   `Client` + `StdioClientTransport` / `StreamableHTTPClientTransport`，通过
   `McpClientLike` 端口注入内核 hub；`agent-core` 仍保持运行时零第三方依赖。
   协议版本由 SDK 与服务端协商并向状态 / 日志暴露；支持 `tools/list_changed`
   自动刷新并重排工具面、请求取消与超时贯通（`AbortSignal` + 请求级 timeout）。
   内核保留自研 `McpClient` / `McpTransport` 作为常量开关控制的降级路径，
-  `createClient` 未注入时行为与旧版一致；见
-  `plans/agent-core-hardening/artifacts/02-mcp-spike.md`。
+  `createClient` 未注入时使用该实现。
   SDK 客户端继续支持：
   - `stdio`：`child_process.spawn(command, args, { env, stdio: ['pipe','pipe','pipe'], windowsHide: true })`，
     按 **Content-Length 分帧**读 stdout（兼容按纯 JSON 行发送的实现），stderr 收集为日志；
@@ -956,7 +955,7 @@ interface AgentHostDeps {
     `close()` 与 `reconfigure()` 会取消挂起中的重连。
   - **tools/list 分页（v0.0.2 起）**：跟随响应的 `nextCursor` 自动翻页（上限 **20 页**），
     服务器工具数超过单页上限时不再静默丢工具。
-- **Schema 与内容保真（阶段 2）**：`tools/list` 的 `inputSchema` 原样保留
+- **Schema 与内容保真**：`tools/list` 的 `inputSchema` 原样保留
   `$ref` / `$defs` / `anyOf` / `oneOf` 等关键字（不再只摘 `type` / `properties`）；
   图片块经主进程落盘为 `ToolImage` 路径并跨轮重放，`structuredContent` 与文本
   并列回填并标明来源。`resources` / `prompts` 只提供只读客户端方法，不注册为工具、
@@ -2404,7 +2403,7 @@ provider 配置组（`stt.*` / `imagegen.*`）与 TTS 同构但独立，见 docs
 - **取舍（safe、不弹确认）**：`task` 标记 `sensitivity: 'safe'`，不走确认卡片——子代理只用
   父工具表里已放行的工具（见下），权限面不会比父循环更宽；但它**消耗独立的模型调用**
   （费用与时延随子循环轮数增长），这个代价靠 §5 的「子代理使用规范」约束使用时机，不靠逐次确认。
-- **上下文隔离 + 只读上下文继承（阶段 3，T3.1）**：子代理仍从**空白历史**开始，系统提示词独立
+- **上下文隔离 + 只读上下文继承**：子代理仍从**空白历史**开始，系统提示词独立
   组装（子代理人设 + 子工具清单 + 安全规则），**不注入完整父历史**；但装配层可选注入一份
   **只读上下文**：项目约定（`projectInstructions`，沿用 `projects.maxAgentsBytes` 截断）、
   生效工作目录（`workspaceHint`）、系统感知摘要（`perceptionSummary`）、Skill 清单
@@ -2414,7 +2413,7 @@ provider 配置组（`stt.*` / `imagegen.*`）与 TTS 同构但独立，见 docs
   读取失败逐项降级、不阻断子代理。**未注入任何来源时提示词与从前逐字一致**。
   注入只是只读信息：不因此新增任何工具，权限仍按下一节的工具表过滤计算；
   任务细节仍应由父模型写进 `prompt`。
-- **结果回传（阶段 3，T3.3）**：正文报告仍是主结果（上限 **20_000 字符**不变）；之后追加
+- **结果回传**：正文报告仍是主结果（上限 **20_000 字符**不变）；之后追加
   独立的「子代理证据」小节：触及文件清单（绝对路径、去重）、关键工具结果摘要（工具名 + 单条截断）、
   失败 / 未完成项、实际档位与实际模型。证据小节整体受 `MAX_TASK_EVIDENCE_CHARS = 6_000`
   单独限长（只截证据、不挤占正文），同一份结构也写入 `SubagentSnapshot.evidence` 供界面展示。
@@ -2424,7 +2423,7 @@ provider 配置组（`stt.*` / `imagegen.*`）与 TTS 同构但独立，见 docs
   写文件（`write_file`）、**改文件（`edit_file`）**、打开路径（`open_path`）、剪贴板、生图、
   `set_setting` 在子代理里**一律不可见**（它们都是 `confirm` 级）——**除非显式授予
   `permission: 'write'` / `execute`**（下一节）。
-- **MCP 只读访问（阶段 3，T3.2）**：`mcp.*` 不再是整类排除。只有带 `readOnlyHint: true` 注解的
+- **MCP 只读访问**：`mcp.*` 不再是整类排除。只有带 `readOnlyHint: true` 注解的
   MCP 工具可以进入子表（`mcp.servers[].readonly` 的服务器在 hub 注册阶段就已过滤掉非只读工具，
   两处口径一致；注解缺失一律不给）。已信任的只读 MCP 工具是 `safe`，未信任的仍是 `confirm`：
   后者**只读档也走父会话确认链**（`sessionId` 钉回父会话，不因只读而降级跳过确认）；
@@ -2515,7 +2514,7 @@ v46 起再扩一档 `execute`，给「改完顺便跑构建 / 测试」的实现
   每个事件（文本段 / 工具调用开始与结束）后组一份 `SubagentSnapshot` 上报：
   `{ taskId, callId, description, prompt, status, startedAt, endedAt?, steps[], toolCalls, report? }`
   （2026-09 起另有 `permission` / `tools` / `messages` / `transcriptTruncated`，见 §19.2 / §19.3；
-  阶段 3 起另有 `evidence`，见 §19 的结果回传）。
+  另有 `evidence`，见 §19 的结果回传）。
   步骤按 `call.id` 原地更新（同一工具调用不会出现两条），步骤数上限 60、单步文本 4000 字符、
   报告随累积实时带上（上限同 `MAX_TASK_RESULT_CHARS = 20_000）。**过期保护与限额只影响展示**，
   回传主代理的报告口径不变。
@@ -2618,7 +2617,7 @@ v46 起再扩一档 `execute`，给「改完顺便跑构建 / 测试」的实现
 - **计划模式仍不派子代理**：`/plan` 的白名单是静态工具名，表达不了"按子代理档位逐次降级"；
   放开会破坏计划模式的只读保证。要做需要单独的「按档位限制」注入点，本轮不做。
 - **子代理拿不到非只读 MCP / `task` / `ask_user` / `submit_plan`**；带 `readOnlyHint` 的 MCP 工具
-  可进入只读工具面（阶段 3），未信任的仍走父会话确认链。
+  可进入只读工具面，未信任的仍走父会话确认链。
 - **配置在运行中被改 / 删不影响 in-flight 运行**：名称、档位、模型在派发时定格进快照。
 
 ### 19.7 侧栏对话面板（v46，2026-11）
@@ -3534,7 +3533,7 @@ docs/12 §5）—— **只影响展示**：会话与 job 照常落盘、可经 `
   「提交 → 文件 / 列表 / 正文 → 批准 → 执行轮 → 索引状态」，主进程侧读桩请求体断言工具面；
   截图场景 `chat-plan-mode` / `chat-plan-card` / `chat-plan-panel`。
 
-## 30. 结构化 trace（阶段 4，2026-12-23）
+## 30. 结构化 trace
 
 **定位**：旁路观测，不改变 Agent 事件序列、请求体与会话落盘；默认关闭时内核不创建采集器、
 主进程不写文件。内核不碰文件系统，只依赖注入端口。
@@ -3553,7 +3552,7 @@ docs/12 §5）—— **只影响展示**：会话与 job 照常落盘、可经 `
   不是内容副本。
 - **落盘**：主进程 `TraceWriter` 写到 `<userData>/traces/trace-YYYY-MM-DD.jsonl`，按天轮转、
   保留 7 份；串行异步追加，不阻塞热路径；写失败降级为 `warn` 且不抛出。退出前 `close()`
-  等待队列（与 Logger 同款）。**不进 IPC**，本轮不提供 UI 面板。
+  等待队列（与 Logger 同款）。**不进 IPC**，不提供 UI 面板。
 - **零副作用**：未注入端口或开关关闭时，循环的 trace 回调全部为空操作；单测断言关闭时
   不创建目录 / 文件，且既有事件序列与请求体逐字不变。
 - **测试**：`packages/agent-core/src/trace/collector.test.ts`（字段完整性、错误截断、

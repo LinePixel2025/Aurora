@@ -60,8 +60,10 @@ export function chatMessageTokens(
   message: ChatRequestMessage,
   countTokens: CountTokens = conservativeTokenCount,
 ): number {
-  let tokens = countTokens(message.content)
-  for (const call of message.toolCalls ?? []) tokens += countTokens(call.arguments)
+  // 旧会话 / 流中断可能留下没有正文或工具参数半截的调用；预算只统计实际存在的内容，
+  // 不能因为历史形状不完整而让新请求在到达 provider 之前崩掉。
+  let tokens = countTokens(message.content ?? '')
+  for (const call of message.toolCalls ?? []) tokens += countTokens(call.arguments ?? '')
   tokens += (message.images?.length ?? 0) * 800
   return tokens
 }
@@ -182,7 +184,12 @@ export function compactChatContext(
     }
     if (message.role === 'assistant' && (message.toolCalls?.length ?? 0) > 0) {
       const calls = message.toolCalls?.map((call) => {
-        if (call.arguments.length <= MAX_TOOL_ARGUMENT_CHARS) return call
+        if (
+          typeof call.arguments !== 'string' ||
+          call.arguments.length <= MAX_TOOL_ARGUMENT_CHARS
+        ) {
+          return call
+        }
         const argumentsText = compactedArguments(call.arguments)
         if (argumentsText !== call.arguments) compacted = true
         return { ...call, arguments: argumentsText }

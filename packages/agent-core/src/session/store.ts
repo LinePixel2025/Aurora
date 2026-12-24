@@ -181,7 +181,7 @@ export class SessionStore {
    * 提问留痕（本轮，docs/12 §5）：与元信息同一套懒加载 + 脏标记。
    *
    * 单独的 Map 而不是塞进 `meta`：它是**数组**且可能增长，而 `meta` 是"小而稳定"的
-   * 开关集合（`isEmptyMeta` 逐字段判空、每次都整份写）。分开之后留痕的有界环与
+   * 开关集合（以小快照落盘）。分开之后留痕的有界环与
    * 归档 / 可见性这些开关互不影响。
    */
   private readonly askCache = new Map<string, StoredAskRecord[]>()
@@ -1221,7 +1221,7 @@ export class SessionStore {
     this.touch(id)
     const space = options?.space
     // 只为 'work' 落缓存键：'agent' 是缺省空间（`spaceOf` 已归一），写 `{ space: 'agent' }`
-    // 会让 summaries / isEmptyMeta 出现「有键但无信息量」的空值键
+    // 避免摘要与磁盘快照出现「有键但无信息量」的空值
     if (space === 'work') {
       this.metaCache.set(id, { space })
     }
@@ -2246,43 +2246,6 @@ function mergeAsks(onDisk: StoredAskRecord[], cached: StoredAskRecord[]): Stored
     merged.push(record)
   }
   return merged.slice(-MAX_ASK_RECORDS)
-}
-
-/**
- * 空 meta（无字段或字段全 undefined / 空串）判定：决定要不要往 payload 里写 `meta` 键。
- *
- * `projectId` 按归一口径参与判定：空串与 undefined 一样算「未绑定」，
- * 不让 `"projectId": ""` 这种空值把每个会话文件都多写一行。
- */
-function isEmptyMeta(meta: SessionMeta): boolean {
-  return (
-    (meta.title === undefined || meta.title.trim() === '') &&
-    meta.titleState === undefined &&
-    meta.archived === undefined &&
-    meta.archivedAt === undefined &&
-    meta.pinned === undefined &&
-    (meta.projectId === undefined || meta.projectId === '') &&
-    // centerVisible 只有 false 才有信息量（true = 缺省可见），setCenterVisible 写入侧已归一；
-    // 这里再兜一道：不让 `"centerVisible": true` 把每个会话文件多写一行
-    meta.centerVisible === undefined &&
-    meta.permissionMode === undefined &&
-    // llm 只有写入了有效覆盖才有信息量；setModelOverride 写入侧已归一，这里再兜一道
-    meta.llm === undefined &&
-    // usage 四个字段全 0（rounds 也为 0）与「从未累计」等价，不落键
-    (meta.usage === undefined ||
-      (meta.usage.promptTokens === 0 &&
-        meta.usage.completionTokens === 0 &&
-        meta.usage.totalTokens === 0 &&
-        meta.usage.cachedTokens === 0 &&
-        meta.usage.rounds === 0)) &&
-    meta.compact === undefined &&
-    meta.autoSummary === undefined &&
-    meta.historyLimit === undefined &&
-    // 计划模式（/plan）：未进入 / 已清空时不落键
-    meta.plan === undefined &&
-    // space 只有 'work' 才有信息量（'agent' = 缺省空间），setSpace / createSession 写入侧已归一
-    (meta.space === undefined || meta.space === 'agent')
-  )
 }
 
 /** 会话标题最大长度（中文字符按 1 计） */

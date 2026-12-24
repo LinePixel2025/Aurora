@@ -22,7 +22,6 @@ import type {
   ReasoningEffortLevel,
 } from '../llm/types.js'
 import type {
-  ToolDefinition,
   ToolDisplayImage,
   ToolImage,
   ToolProgress,

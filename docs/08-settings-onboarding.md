@@ -209,7 +209,7 @@
       "agent.browser",
       // v46 新增：子代理定义（权限档 / 独立模型 = 用户对 Agent 的授权边界，见 06 §19.6）
       "agent.subagents",
-      // v52 新增：trace 可能记录完整请求与工具输入，AI 不得自行打开
+      // v52 新增：trace 是用户可控的旁路落盘链路，AI 不得自行打开
       "advanced.trace",
     ],
   },
@@ -1004,7 +1004,7 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
   `http://120.24.223.65:8787` 或 `ws://120.24.223.65:8787` 的 `center.serverUrl` 改为
   `https://120.24.223.65/center`；令牌、`clientId` 与其他字段原样保留，自托管地址不动）。
   `v50 → v51`（**液态玻璃**）：补 `appearance.liquidGlass`，默认关闭，保留已写入的值。
-  `v51 → v52`（**Agent 内核加固的一次性配置**）：为每个已有
+  `v51 → v52`（**模型输出、MCP 策略与 trace 默认值**）：为每个已有
   `llm.providers.<id>.modelParams.<model>` 补 `maxOutputTokens: 0`（条目归一统一走
   `normalizeModelParams`，缺失 / 非法值按字段回落，合法旧值保留）；为每个已有
   `mcp.servers[]` 条目补 `autoApprove: false` / `readonly: false`（已有布尔值保留）；

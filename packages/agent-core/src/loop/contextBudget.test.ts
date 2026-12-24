@@ -116,4 +116,25 @@ describe('contextBudget', () => {
     }
     expect(looksLikeContextOverflow('invalid api key')).toBe(false)
   })
+
+  it('历史工具调用缺正文或参数时按空内容计量，裁剪也不抛错', () => {
+    const malformed = [
+      {
+        role: 'assistant',
+        toolCalls: [{ id: 'legacy', name: 'echo' }],
+      },
+      { role: 'tool', toolCallId: 'legacy', content: 'ok' },
+    ] as unknown as ChatRequestMessage[]
+
+    expect(chatMessagesTokens(malformed)).toBe(1)
+    const result = compactChatContext(malformed, {
+      maxTokens: 1,
+      keepRecentGroups: 0,
+      force: true,
+    })
+    expect(result.compacted).toBe(true)
+    expect(result.messages[0]).toEqual(malformed[0])
+    expect(result.messages[1]?.content).toContain(TOOL_RESULT_COMPACT_MARKER)
+    expect(result.afterTokens).toBeGreaterThan(0)
+  })
 })

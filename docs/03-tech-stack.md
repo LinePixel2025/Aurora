@@ -16,7 +16,10 @@
 | 包管理 / 工程 | **pnpm workspace**（monorepo，^9） | 见 ADR-009 |
 | 测试 | **vitest** | agent-core / modes / shared 单测 |
 | LLM 接入 | **OpenAI 兼容协议抽象**（自研轻量 client） | 见 ADR-003 |
-| MCP | **自研最小 JSON-RPC 客户端** | 见 ADR-004 |
+| MCP | **官方 TypeScript SDK + 主进程端口适配** | 见 ADR-004 |
+| 上下文 token 计量 | **js-tiktoken + 可注入计数端口** | 仅用于上下文预算；见 ADR-014 |
+| 工具入参校验 | **Ajv + 可注入校验端口** | 见 ADR-015 |
+| Trace / 评测 | **内核采集端口 + 主进程 JSONL；离线 cassette 评测** | 见 ADR-016 |
 | 文件监听 | **chokidar**（^3） | 见 ADR-006 |
 | 系统感知 | **systeminformation + PowerShell 封装**（前台窗口） | 见 ADR-007 |
 | 配置存储 | **自研 JSON store**（schema 版本迁移） | 见 ADR-008 |
@@ -45,16 +48,18 @@
 - 定义 `LlmProvider` 接口（流式 chat / 模型列表 / 连接测试），默认实现 `OpenAiCompatProvider`，通过 `baseURL + apiKey + model` 即可接入 DeepSeek、OpenAI、Ollama（本地）、vLLM 等。
 - 设置中可保存**多组模型配置**并切换默认；不绑定任何商业 SDK，避免锁定。
 
-### ADR-004 MCP：自研最小 JSON-RPC 客户端（零新增依赖）
+### ADR-004 MCP：官方 SDK 经端口注入，保留自研降级路径
 
-- 主进程内运行 MCP Client，支持 `stdio` 与 `streamable-http` 两种传输。
-- **实现说明（v0.3.0 起）**：未引入 `@modelcontextprotocol/sdk`，而是自研最小 JSON-RPC 2.0
-  客户端（`packages/agent-core/src/mcp`），只覆盖 v1 需要的协议子集：
-  `initialize` → `notifications/initialized` → `tools/list` → `tools/call`。
-  理由：协议子集很小，自研可避免 SDK 快速演进带来的升级成本，且能直接在 Node 里单测
-  （stdio 用 `Content-Length` 分帧、http 复用 `llm/sse.ts` 的分帧解析）。
-- 服务器工具自动注册进 Agent 工具表（命名 `mcp.<server>.<tool>`）；与 Skill 冲突时 MCP 优先并记日志。
-- 服务器列表与凭据存本机配置，敏感 env 与 HTTP 自定义请求头（`headersEnc`，v9 起）用 safeStorage 加密。
+- 桌面主进程使用 `@modelcontextprotocol/sdk@1.32.3` 的 stdio / streamable-http 客户端，
+  通过 `McpClientLike` 端口注入 `agent-core` 的 hub；协议版本协商、
+  `tools/list_changed`、完整 JSON Schema、图片、`structuredContent` 以及只读 resources / prompts
+  由官方 SDK 适配层承载，`agent-core` 不依赖 Electron 或 SDK。
+- 工具仍注册为 `mcp.<server>.<tool>`；服务器显式信任、`readonly`、
+  `readOnlyHint`、确认敏感度、并发槽位、结果上限与断线退避继续由 Aurora 的 hub / 策略层决定。
+- 自研最小 JSON-RPC 客户端保留为降级实现：主进程未注入客户端工厂时 hub 使用它；
+  `MCP_SDK_PROTOCOL_ENABLED` 是编译期开关，不新增用户设置。
+- 服务器列表与凭据存本机配置，敏感 env 与 HTTP 自定义请求头（`headersEnc`，v9 起）用
+  safeStorage 加密。
 
 ### ADR-005 Skill：SKILL.md 约定
 
@@ -131,11 +136,44 @@
   需要 `-Sta` 跑 UIAutomation；宿主以当前用户（通常已提权）运行，UIPI 下仍无法驱动更高
   完整性窗口。
 
+### ADR-014 上下文计量：js-tiktoken 端口，预算与计费分账
+
+- **决策**：桌面主进程注入 `js-tiktoken@1.0.21`；按模型族选择 `o200k_base` /
+  `cl100k_base`，编码器不可用或计量失败时回落保守字符估算。`agent-core` 只认
+  `countTokens` 端口，第三方依赖不进入纯内核包。
+- **理由**：窗口感知预算需要比字符数更稳定的 token 口径；桌面适配层可以随模型族替换实现，
+  内核单测继续零依赖。
+- **边界**：预算值只用于决定裁剪、输出预留和溢出恢复，不当作计费值。provider 回报的
+  usage 才进入计费累计与缓存命中率；流中断估算单独记在估算桶。
+
+### ADR-015 工具入参校验：Ajv + 宽容模式
+
+- **决策**：主进程注入由 `ajv@8.20.0` 实现的 schema 校验端口，按工具名缓存编译结果，
+  使用 `strict: false`；多余字段默认允许。未注入校验器、schema 编译失败或含未解析
+  `$ref` 时跳过并告警。
+- **理由**：模型的小偏差应得到包含字段、期望类型和实际值的可执行错误回传；校验不能因
+  第三方 schema 方言直接让工具永久不可用。`agent-core` 保持零第三方依赖。
+- **边界**：JSON Schema 校验解决入参形状，不替代各工具的路径、权限、内容与业务不变量校验。
+
+### ADR-016 Trace 与评测：旁路、本地优先、离线可复跑
+
+- **Trace**：内核只采集元数据并经注入端口交给主进程；主进程写
+  `<userData>/traces/trace-YYYY-MM-DD.jsonl`，按天保留 7 份。默认关闭，关闭时不创建采集器、
+  不写文件；记录不包含用户正文、模型正文、工具入参 / 结果原值与凭据。当前不引入
+  OpenTelemetry 运行时依赖，也不新增 IPC / UI。
+- **评测**：固定语料与 cassette 回放放在 `evals/agent-core/`，由
+  `scripts/eval-agent-core.mjs` 校验工具选择、重复调用、项目约定、终态与 token / 轮次上限；
+  CI 仅手动触发。当前不引入 `promptfoo`，需要真实模型数据时再录制为同一 cassette 结构。
+- **理由**：先得到隐私边界清楚、离线可重复的回归基线，避免为观测能力扩大运行时依赖和
+  默认数据收集面。
+
 ## 3. 依赖风险清单
 | 依赖 | 风险 | 缓解 |
 |---|---|---|
 | officeparser（v7.8.0，锁主版本） | 体积较大（含 pdfjs-dist / tesseract.js / `@napi-rs/canvas` 预编译二进制），原文抽取质量受文件影响，可能被杀软误报 | 只在 `utilityProcess` 内 `import()` 懒加载（用户不放文档就不付成本）；提取失败一律降级为「文件名证据」，分类管线不受影响；OCR 默认不启用（其 postinstall 仅赞助请求，已在 `pnpm-workspace.yaml` 显式放行 false 避免联网）；当前 Electron 44 内置 Node 24.18.1 已满足 v8 的 engines 要求，但 v8 仍待在真实文档夹具上单独验证，验证前保持 v7.8.0 |
 | tesseract.js（officeparser 传递依赖） | 体积与安装期联网 | `allowBuilds: false` 拒绝其 postinstall；本轮不启用 OCR |
 | systeminformation | 命令开销 | 感知项独立调度，低频轮询 + 事件触发 |
-| @modelcontextprotocol/sdk | 演进较快 | **v1 未引入**：MCP 客户端为自研最小 JSON-RPC 实现（见 06 §7），零依赖、可单测 |
+| @modelcontextprotocol/sdk（1.32.3，MIT） | 协议演进较快，并带入 zod / eventsource 等传递依赖 | 只放在桌面主进程适配层，经 `McpClientLike` 注入；agent-core hub 的单测不依赖 SDK；保留自研降级实现。许可证与运行时入库情况记入 `THIRD_PARTY_NOTICES.md` |
+| js-tiktoken（1.0.21，MIT） | 编码表体积与模型族差异 | 只在主进程装配层加载并按模型族选择编码；失败回落保守字符估算，只用于预算、不作计费 |
+| ajv（8.20.0，MIT） | JSON Schema 方言与严格模式差异 | 端口注入、`strict: false`、编译缓存；不可编译时跳过并告警，各工具仍保留领域校验 |
 | Electron | 大版本升级成本 | 锁定主版本；升级随 P6 打磨期统一评估 |

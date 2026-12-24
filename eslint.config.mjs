@@ -19,6 +19,7 @@ export default tseslint.config(
       '.readme-capture/**',
       '.capture-*/**',
       '.promo-cache/**',
+      'promo/**',
       'scripts/promo/**',
       'Design/**',
       'cu-test/**',
