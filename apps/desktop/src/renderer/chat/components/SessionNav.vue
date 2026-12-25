@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 主界面左栏（2026-09 重构，docs/07 §2.3；2026-09-30 会话三分）：品牌行 → 新对话 →
- * 固定项（子代理 / 自动化 / 任务）→ 会话滚动区**三区**（项目对话 / 工作目录对话 / Agent对话）→
+ * 固定项（子代理 / 自动化 / 文件传输 / 计划）→ 会话滚动区**三区**→
  * 「已归档 · N」分组 → 底部（模式徽章 / 右栏开关 / 设置齿轮）。
  *
  * 会话三分（docs/06 §4 会话空间 / docs/07 §2.3）：三个分区的工作目录互不相同 ——
@@ -51,7 +51,6 @@ import {
   ArrowDownUp,
   ChevronRight,
   ClipboardList,
-  ListChecks,
   PanelRight,
   Plus,
   SettingsGear,
@@ -97,12 +96,6 @@ const props = defineProps<{
   subagentCount: number
   /** 其中是否还有在跑的（角标用 running 色） */
   subagentRunning: boolean
-  /** 本会话任务条数（任务固定项角标；0 = 不渲染角标） */
-  jobsCount: number
-  /** 其中是否还有在跑的（角标用 running 色） */
-  jobsRunning: boolean
-  /** 任务面板是否展开（入口激活态） */
-  jobsOpen: boolean
   /** 右栏「计划」标签是否激活（入口激活态） */
   plansOpen: boolean
   /** 当前会话有「待批准计划」：入口带一个小圆点 */
@@ -129,8 +122,6 @@ const emit = defineEmits<{
   /** 切到文件传输页面（docs/12 §5） */
   (event: 'openTransfers'): void
   (event: 'toggleRightPanel'): void
-  /** 任务面板开关（原 App.vue 的 .nav-jobs，2026-09-30 收拢进本组件） */
-  (event: 'toggleJobs'): void
   /** 打开右栏「计划」标签（docs/06 §29） */
   (event: 'openPlans'): void
   (event: 'openSettings'): void
@@ -492,30 +483,6 @@ const noSessionsAtAll = computed(
     >
       <ArrowDownUp class="icon" :size="14" :stroke-width="1.6" aria-hidden="true" />
       <span class="item-title">文件传输</span>
-    </button>
-
-    <!--
-      固定顶置项：任务面板开关（原在 App.vue 的 .nav-jobs，2026-09-30 去杂糅收拢进本组件——
-      左栏固定项不再一处两式）。角标 = 本会话任务条数；`chat.jobs-entry` 探针锚点随按钮迁入，
-      面板容器锚点仍是 App.vue 的 `chat.jobs`（两者不同元素）。
-    -->
-    <button
-      type="button"
-      class="quick-item hover-fill press"
-      data-field="chat.jobs-entry"
-      :class="{ active: props.jobsOpen }"
-      :aria-expanded="props.jobsOpen"
-      :title="props.jobsOpen ? '收起任务面板' : '展开任务面板'"
-      @click="emit('toggleJobs')"
-    >
-      <ListChecks class="icon" :size="14" :stroke-width="1.6" aria-hidden="true" />
-      <span class="item-title">任务</span>
-      <span
-        v-if="props.jobsCount > 0"
-        class="count-badge tiny"
-        :class="{ running: props.jobsRunning }"
-        >{{ props.jobsCount }}</span
-      >
     </button>
 
     <!--

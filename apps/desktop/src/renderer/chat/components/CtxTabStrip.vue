@@ -24,6 +24,7 @@ import {
   FileText,
   Globe,
   LayoutGrid,
+  ListChecks,
   Plus,
   Terminal,
   X,
@@ -58,6 +59,7 @@ const emit = defineEmits<{
 /** 每种标签的图标（与左栏固定项 / 工具卡片同一套 lucide 语言；语义优先，别按外观挑） */
 const TAB_ICONS: Record<CtxTabKind, Component> = {
   context: LayoutGrid,
+  tasks: ListChecks,
   plans: ClipboardList,
   files: FileText,
   terminal: Terminal,
@@ -75,6 +77,7 @@ function iconOf(tab: CtxTab): Component {
 /** 新建菜单里的条目文案：上下文是单例，已有就「切过去」而不是再开一个 */
 const NEW_TAB_LABEL: Record<CtxTabKind, string> = {
   context: '上下文面板',
+  tasks: '任务面板',
   plans: '计划面板',
   files: '新建文件标签',
   terminal: '新建终端标签',

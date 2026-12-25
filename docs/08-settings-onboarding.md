@@ -2,11 +2,11 @@
 
 状态：`已定稿`（v1 基线）
 
-## 1. 配置 Schema（config.json，v53）
+## 1. 配置 Schema（config.json，v54）
 
 ```jsonc
 {
-  "version": 53,
+  "version": 54,
   "general": {
     "language": "zh-CN",
     "launchAtLogin": false,
@@ -31,7 +31,21 @@
     // 自动隐藏提示条并暂停文件自感知；退出后恢复。仅 Windows 生效。
     "gameMode": { "enabled": true },
     // v8 新增：对话窗展示偏好
-    "chat": { "showThinking": true }, // 对话界面展示思考过程（MessageList 可折叠思考块的门控，docs/07 §2.3）
+    "chat": {
+      "showThinking": true, // 对话界面展示思考过程（MessageList 可折叠思考块的门控，docs/07 §2.3）
+      // v54 新增：右栏「任务」标签页展示偏好。九项均为 true 时保持 v54 之前全部展示。
+      "taskSidebar": {
+        "terminal": true,
+        "subagent": true,
+        "browser": true,
+        "mcp": true,
+        "computer": true,
+        "office": true,
+        "file": true,
+        "other": true,
+        "archived": true,
+      },
+    },
     // 各窗口位置 / 尺寸记忆，key 集合见 WINDOW_NAMES
     "windowState": {},
   },
@@ -544,6 +558,13 @@
   `v7 → v8` 迁移为旧配置补齐 `imagegen.*`（默认关闭、无 provider）。
 - `general.chat.showThinking`（**v8 新增**）：对话界面是否展示思考过程（MessageList 可折叠思考块的
   门控，docs/07 §2.3，默认 `true`）。Agent 可写（显式登记）。设置页入口在「AI 模型」页（见 §5 / §6）。
+- `general.chat.taskSidebar`（**v54 新增**）：右栏「任务」标签页展示哪些工具任务。
+  八个工具类型键 `terminal` / `subagent` / `browser` / `mcp` / `computer` / `office` /
+  `file` / `other` 分别对应终端、子代理、浏览器、MCP / 插件、电脑操作、Office、文件读写与搜索、
+  其他工具；`archived: false` 隐藏下方已归档区。九项默认全为 `true`，升级后行为不变。
+  类型过滤同时作用于进行中与归档；暂停项属于恢复入口，始终显示，不受展示偏好过滤。
+  整组在 `SETTINGS_READONLY_PREFIXES` 里，只能由用户在设置页「通用 → 任务标签页」修改，
+  Agent 不得隐藏自己的工具活动。配置改变后主界面即时重算，不重启、不改任务存储。
 - `general.requireAdmin`（**v20 新增**，见 `main/elevation.ts` 与 docs/09 §9）：
   **要求以管理员身份运行**，出厂默认 `true`。启动时（配置就绪之后、建窗 / 托盘 / Center 连接
   之前）若当前进程未提权，用 `powershell -Command Start-Process -Verb RunAs` 拉起一个带
@@ -869,7 +890,7 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
 - 读取：`get()` 返回**深拷贝**（调用方可安全改写，用于设置页 / 迁移等低频路径）；
   `snapshot()` 返回**只读的当前快照**，供 agent loop 的每轮 getter（v34 起只有
   `maxParallelCalls` 一项）热路径使用，避免每轮深拷贝整份配置。两者只差拷贝成本，语义都是"当前值"。
-- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 53`：
+- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 54`：
   `v0 → v1`（补齐 version、扁平字段归一、`llm.apiKey → apiKeyEnc`）、
   `v1 → v2`（补齐 `modes.classroom.classification` 与 `advanced.confirmSensitiveTools`）、
   `v2 → v3`（补齐 `modes.classroom.schedule.classisland`）、
@@ -1028,11 +1049,15 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
   `agent.tools.terminal` 补 `shell: 'powershell'`；缺失 / 非法值回落默认值，已有合法值
   `'powershell' | 'cmd'` 原样保留。缺失的外层分组交给默认配置兜底，不凭空造半截对象；幂等，
   升级后两条终端链路都保持原有 PowerShell 行为。
-  五十三条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
+  `v53 → v54`（**任务标签页展示类型**）：为已有 `general.chat` 补 `taskSidebar`，九个布尔键
+  缺失或非法时全部回落 `true`，已有合法值原样保留；`general.chat` 缺失时不凭空造半截对象，
+  交给默认配置兜底。升级后保持“终端、子代理、浏览器、MCP、电脑操作、Office、文件、其他与归档”
+  全部展示。
+  五十四条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
   方向是放宽；`v25 → v26` 同样刻意改写，但**只往上抬**；`v33 → v34` 则是刻意**删字段**），
   重复执行结果一致 ——
   `pnpm verify` 的迁移条数断言
-  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **53** 条。
+  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **54** 条。
 - 凭据：`apiKeyEnc` / `envEnc` / `headersEnc` 用 **safeStorage** 加密后落盘；日志、错误上报、配置导出时一律脱敏（`***`）。
 
 ## 3. 首次安装引导流程
@@ -1194,7 +1219,9 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
     （状态、进度、检查 / 下载 / 安装与说明）、自动更新开关（只控制启动自动检查，下载与安装仍需确认）
     与许可信息；从「通用」页迁出。偏好落 `<userData>/update-preferences.json`（默认开启），
     不改 Schema、不升 `CONFIG_VERSION`；AI 无对应设置工具。
-  - **本机**：`general` 通用（启动与快捷键 / 个性化 / 提示条 / 勿扰时段），
+  - **本机**：`general` 通用（启动与快捷键 / 个性化 / 任务标签页 / 提示条 / 勿扰时段）。
+    **任务标签页区组（v54）** 提供八个工具类型复选卡与「显示已归档任务」开关，锚点
+    `general.chat.taskSidebar.<key>`；开关即时保存，右栏任务页随即按新偏好过滤。随后是
     **`sessions` 会话管理（2026-09-30 新增）**：
     **项目管理区组整体自「通用」页迁入**（`projects.*` 锚点与逻辑原样搬，见 §1 的 `projects`；
     项目根可用性警示也从右栏卡改到这里的 AppToast 文案「项目目录不可用」）+

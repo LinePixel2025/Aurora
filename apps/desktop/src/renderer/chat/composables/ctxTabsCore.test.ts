@@ -59,6 +59,15 @@ describe('openCtxTab', () => {
     expect(result?.tabs).toHaveLength(CTX_TABS_DEFAULT.length)
   })
 
+  it('「任务」是默认存在的单例标签：重开只激活已有项', () => {
+    expect(CTX_TAB_DEFAULT_TITLE.tasks).toBe('任务')
+    expect(CTX_TABS_DEFAULT.some((tab) => tab.kind === 'tasks')).toBe(true)
+    const result = openCtxTab(CTX_TABS_DEFAULT, 'tasks')
+    expect(result?.created).toBe(false)
+    expect(result?.tab.id).toBe('tasks')
+    expect(result?.tabs).toHaveLength(CTX_TABS_DEFAULT.length)
+  })
+
   it('「计划」也是单例：首次新建（标题「计划」），再次打开只激活已有项', () => {
     expect(CTX_TAB_DEFAULT_TITLE.plans).toBe('计划')
     const first = openCtxTab(CTX_TABS_DEFAULT, 'plans')
@@ -73,7 +82,7 @@ describe('openCtxTab', () => {
 
   it('「子代理」也是单例（v46）：查看器只有一个，再开只换焦点不刷标签', () => {
     expect(CTX_TAB_DEFAULT_TITLE.subagent).toBe('子代理')
-    // 不在初始四标签里（它必须由"某次运行"打开，不能凭空存在）
+    // 不在初始五标签里（它必须由"某次运行"打开，不能凭空存在）
     expect(CTX_TABS_DEFAULT.some((tab) => tab.kind === 'subagent')).toBe(false)
     const first = openCtxTab(CTX_TABS_DEFAULT, 'subagent')
     expect(first?.created).toBe(true)

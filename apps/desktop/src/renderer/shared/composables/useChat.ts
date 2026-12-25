@@ -829,7 +829,7 @@ export function useChat(windowName: WindowName, context: ChatContext) {
     }
     // 切回时旧错误提示不再重复弹：失败现场由消息气泡 / 左栏状态承担
     rt.error = null
-    // 暂停提示是「上一次收尾」的一次性交代：切会话即清（与旧口径一致；任务面板仍显示 paused）
+    // 暂停提示是「上一次收尾」的一次性交代：切会话即清；右栏活动任务仍保留 paused 项。
     rt.pendingNotice = null
     await hydrateRuntime(id, { force: true })
     await loadSessions()
@@ -1105,7 +1105,7 @@ export function useChat(windowName: WindowName, context: ChatContext) {
     loadSessions,
     /** 重拉任务列表（挂载 / 切会话后对齐；失败保留旧列表） */
     refreshJobs,
-    /** 续跑一条暂停的任务（渲染层唯一的「继续」入口） */
+    /** 续跑一条暂停的任务（右栏活动任务里的「继续」按钮走这里） */
     resumeJob,
     /** 取消一条在跑 / 排队 / 暂停的任务 */
     cancelJob,

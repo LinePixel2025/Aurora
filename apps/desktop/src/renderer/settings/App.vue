@@ -139,7 +139,7 @@ const currentTitle = computed(() => nav.find((item) => item.id === active.value)
 const topics: Record<PageId, [string, string]> = {
   general: [
     '#858a97',
-    '启动 开机 管理员 快捷键 外观 主题 深色 暗色 亮色 强调色 个性化 毛玻璃 液态玻璃 实验性 提示条 游戏模式 勿扰时段 透明度 系统感知',
+    '启动 开机 管理员 快捷键 外观 主题 深色 暗色 亮色 强调色 个性化 毛玻璃 液态玻璃 实验性 任务 标签页 终端 子代理 归档 提示条 游戏模式 勿扰时段 透明度 系统感知',
   ],
   sessions: ['#3486ed', '项目 归档 删除 历史'],
   modes: ['#9864dd', '教室 课堂 课表 科目 分类 工作'],

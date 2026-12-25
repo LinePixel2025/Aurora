@@ -108,7 +108,20 @@ function settingsWith(overrides: {
       // CONFIG_VERSION 20 新增（管理员提权，docs/08 §1）：本用例不涉及，保持默认态
       requireAdmin: true,
       // CONFIG_VERSION 8 新增子组：本用例不涉及对话展示，保持默认态
-      chat: { showThinking: true },
+      chat: {
+        showThinking: true,
+        taskSidebar: {
+          terminal: true,
+          subagent: true,
+          browser: true,
+          mcp: true,
+          computer: true,
+          office: true,
+          file: true,
+          other: true,
+          archived: true,
+        },
+      },
       windowState: {},
     },
     llm: { active: 'x', providers: {} },

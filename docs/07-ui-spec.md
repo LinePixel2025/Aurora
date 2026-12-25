@@ -495,22 +495,27 @@
        的 `running` 与事件流重建。四类会话行（项目 / 工作 / Agent / 归档）共用 `SessionRow`，
        因此状态点在那里都显示。
       固定顶置项为子代理（`chat.subagent-item`）/ 自动化（`chat.auto-item`）/
-      文件传输（`chat.transfers-item`）/ 任务（`chat.jobs-entry`）/ 计划（`chat.plans-entry`）
-      —— 前三者切**主区**，后两个开关右栏面板；「快速对话」不再是固定顶置项
+      文件传输（`chat.transfers-item`）/ 计划（`chat.plans-entry`）
+      —— 前三者切**主区**，计划开关右栏面板；「快速对话」不再是固定顶置项
       （它的入口随 Agent对话区下沉）。
       空态文案按分区显示：项目对话区空时不渲染
        空态（没有项目就没有分组），Agent对话区空时显示「还没有会话」（与归档分组都空的联合判定
        同旧口径，分区隐藏的 Work 区不参与该判定）。
-  - **左栏固定项「任务」（v15 新增；2026-09-30 收拢进 SessionNav 顶部固定项组）**：
-    `data-field="chat.jobs-entry"`，与 快速对话 / 子代理 / 自动化 同一组**顶部固定项**
-    （旧「左栏底部固定项」的一处两式样式已随杂糅清理删除，`aside.nav` 回到单行网格）；
-    角标是本会话的任务条数（复用 `.count-badge`，有在跑的用强调色）。
-    点击展开 / 收起右栏的「任务」面板（`aria-expanded` 跟 `jobsOpen`）；
-    面板容器锚点仍是 App.vue 的 `chat.jobs`（与按钮不同元素）。
-    （左栏**顶部固定项**现为五个：`chat.subagent-item` 子代理 / `chat.auto-item` 自动化 /
-    `chat.transfers-item` 文件传输 / `chat.jobs-entry` 任务 / `chat.plans-entry` 计划
-    —— 前三者切**主区**，后两个开关右栏面板；
-    「快速对话」固定项已随 2026-09-30 会话三分移入 Agent对话区，锚点 `chat.quick-item` 保留。）
+  - **右栏「任务」标签页（Codex 式活动 + 归档）**：`data-field="chat.tasks"`，
+    是右栏的默认单例标签之一，不占用标签条外的高度。面板上方 `chat.tasks-active` 显示
+    需要处理的暂停项与所有 `running` 工具调用；工具结算后自动移出运行区，归档到下方
+    `chat.tasks-archived`（成功 / 失败，新的在前）。归档从当前会话消息里的工具调用重建，
+    刷新后仍可回看，不新增任务存储。
+    - 行 `chat.task-item` 使用共享工具图标与既有语义标题（如「运行 pnpm test」「读取 src/App.vue」）；
+      `task` 用子代理任务简述，MCP / 未知工具回落真实工具名；运行中转圈，归档后显示对勾 / 叉号。
+    - 点击任一任务行**原位展开详情**（`chat.task-detail`）：终端任务展示命令、工作目录、Shell 与
+      输出摘要；其它任务展示参数与结果。再次点击收起，不跳转会话，也不另开窗口。
+    - `paused` Job 显示为 `chat.task-paused`，保留「继续」`chat.task-resume` / 「取消」
+      `chat.task-cancel`，仍调用既有 Job IPC；不展示轮次、token、待办快照和步骤时间线。
+    - 无任何任务时在标签页正文显示说明性空态；不恢复旧 JobPanel。
+    - 展示内容受设置 `general.chat.taskSidebar` 过滤（入口：设置 → 通用 → 任务标签页）：
+      八个工具类型同时过滤运行与归档，`archived` 单独控制归档区；偏好变化即时生效。
+      暂停项是恢复入口，始终显示；若存在任务但全部被筛选隐藏，空态提示用户去设置中调整。
   - **会话归档（2026-09 新增）**：会话项 hover 时右侧浮出一枚「归档」图标钮
     （`data-action="chat.archive-session"`，单击即归档、**可逆、不弹确认**）；
     归档后该会话从主列表移入底部「已归档 · N」分组，**仍可点开继续对话**，此时主区头部给一条
@@ -574,45 +579,27 @@
     **切回正在流式的会话（2026-11-07，见 06 §4.3）**：流式态属于会话运行态而不是当前视图，
     输入区恢复「正在回复中」语义（占位文案 / 停止 / 打断并发送都在），不需要等下一次事件；
     切换会话本身造成的 `streaming` 下降沿**不触发** TTS 自动朗读（自动朗读只认真正收尾的那次）。
-  - **右栏「任务」面板（v15 新增，`data-field="chat.jobs"`；面板自身 `chat.job-panel`）**：
-    停在右栏**最上方、`ContextPanel` 之上**（右栏是两行网格：任务面板按内容高度、上下文栏占满
-    剩余高度；面板收起时上下文栏独占整列）。位置比上下文信息更靠前，是因为"长任务停了"是
-    **要用户动手**的状态。默认展开（`jobsOpen = true`），由左栏底部入口按钮切换；
-    收起时整块**不渲染**（`v-if`），条数仍由入口按钮的角标兜住。
-    每条 job（`chat.job-item`）显示：状态徽标（`排队中` / `进行中` / `已暂停` / `已完成` /
-    `出错` / `已取消`）、本地时间（当天只给时刻，跨天带月日）、任务原文（单行省略、完整原文在
-    `title` 里）、`第 round/maxRounds 轮`、`token usedTokens`（v34 起**只报累计用量**：
-    预算上限已退役，不再有「/ 不限」这种分母，也没有 `已自动续 N 轮` 这一行）、
-    暂停原因、待办（最多 5 条，`completed` 划掉，余量折成一行「还有 N 项」）、
-    最近 3 条已完成步骤（`第 N 轮 · 工具名 · 成功/失败`）、`error` 文本（仅 `error` 状态）。
-    两颗按钮：**「继续」`chat.job-resume` 只在 `paused` 时渲染**（其余状态点了没有意义），
-    「取消」`chat.job-cancel` 在 `running` / `paused` / `queued` 时渲染 —— 与 `chat:cancelJob`
-    的受理范围同一口径（已结束的没有可取消的东西）。
-    暂停原因文案（v34 起两态：`max-rounds`「已达到轮次上限，已暂停」/
-    `aborted`「已取消」）**与 composer 那条提示共用同一份**（`useChat` 导出的
-    `PENDING_REASON_TEXT`），两处不许各写一套措辞。
-    空态（本会话没有任务）时**整块仍然渲染**并显示「暂无任务」—— 否则用户不知道这里会显示什么；
-    样式照文件备份卡空态（`.snapshot-empty`）的克制口径，类名是面板自己的 `.job-empty`，
-    **刻意不给 `data-empty` 锚点**：设置页探针把 `data-empty` 当作"门控空状态"白名单来断言，
-    这里的空态不是门控行为，多一个锚点只会把探针口径搅浑。
-    面板整体按内容增高，条目多了在自己的列表里滚（`max-height: 300px`），不把上下文栏挤没。
+  - **旧任务账本已移除**：右栏「上下文」不再承载 JobPanel，主界面也没有
+    `chat.jobs-entry` / `chat.jobs` / `chat.job-panel`。Job 持久化、暂停续跑与取消 IPC
+    仍由内核保留；桌面通过右栏「任务」标签页展示当前工具活动、归档与暂停项。
+    轮次、token、待办快照和步骤时间线不再作为常驻用户界面展示。
   - **右栏功能标签 = 浏览器式多标签（2026-10-03 新增，同日升级为「可多开」）**：
     右栏顶部是一条**可多开的标签条**（`chat.ctx-tabs`，标签锚点 `chat.ctx-tab-<id>`），
     一个标签 = 一个面板实例：**文件 / 终端 / 浏览器可各开多个**（追加实例的 id 为
-    `files-2` / `browser-2`…，首个实例沿用种类名），**「上下文」与「计划」是单例**
-    （上下文标签收任务面板 + 模式感知上下文栏；计划标签是当前会话计划 md 文件的只读列表，
-    见下方「计划面板」；**子代理查看器**（v46）是第三种单例：同一时刻跟一次运行，切换焦点
+    `files-2` / `browser-2`…，首个实例沿用种类名），**「上下文」「任务」「计划」是单例**
+    （上下文标签承载模式感知上下文栏；任务标签承载活动、归档与任务详情；计划标签是当前会话
+    计划 md 文件的只读列表，见下方「计划面板」；**子代理查看器**（v46）也是单例：同一时刻跟一次运行，切换焦点
     不刷标签，见下方「子代理对话面板」）。
-    初始标签集 = **「上下文 / 文件 / 终端 / 浏览器」**（每种一个，**缺省激活「上下文」**
-    —— 旧探针读的 DOM 与四个锚点逐字保留）。
-    - **开新标签**：「＋」（`chat.ctx-new-tab`）弹出 `chat.ctx-new-menu`（上下文 / 计划 /
+    初始标签集 = **「上下文 / 任务 / 文件 / 终端 / 浏览器」**（每种一个，**缺省激活「上下文」**
+    —— 旧探针读的四个锚点逐字保留，任务使用新增 `chat.ctx-tab-tasks`）。
+    - **开新标签**：「＋」（`chat.ctx-new-tab`）弹出 `chat.ctx-new-menu`（上下文 / 任务 / 计划 /
       文件 / 终端 / 浏览器；单例已在就切过去、不在则重建），标签总数上限 **12**。
       子代理查看器**不在这个菜单里** —— 它需要"某次运行"作为目标，入口只有对话里的
       子代理标识徽章与「子代理」页面运行卡。
     - **标签形制**：图标 + 标题 + 关闭 ✕（`chat.ctx-tab-close-<id>`，悬停 / 激活才显形，
       命中区 ≥ 24×24）。标题由**面板上报**：文件 = 当前目录名或文件名、终端 = cwd 末段、
       浏览器 = 页面标题（`page-title-updated`，回落主机名；Agent 专属标签另前置
-      `Agent · `，见下方「Agent 模式」）、上下文 = 固定「上下文」。
+      `Agent · `，见下方「Agent 模式」）、上下文 = 固定「上下文」、任务 = 固定「任务」。
       关闭终端标签 = `terminal:kill`（浏览器式语义：关标签就是关那个 shell）。
     - **溢出折叠 = 固定数量 + 「＋N」菜单**（2026-10-03 用户口径）：标签**不缩窄**
       （固定 88px），可见数量由标签条**实测宽度**算出
@@ -636,8 +623,7 @@
       新场景 `chat-ctx-tabs` 另断言**菜单打开时**的矩形与三键无交集。
     - **面板生命周期**：文件 / 终端 / 浏览器面板**首次激活挂载、之后常驻**
       （切走只是 `display:none`）—— 切标签不再重载网页（v1 的「重挂载即重载」取舍已消）、
-      不再重建 xterm；**「上下文」面板维持原 `v-if` 口径**（激活才挂载）：它没有本地状态，
-      且旧探针 `jobsHiddenOnFiles`（files 下 `chat.jobs` 必须缺席）正依赖这条语义。
+      不再重建 xterm；**「上下文」面板维持原 `v-if` 口径**（激活才挂载）：它没有本地状态。
       **内存回收（2026-10-04 性能轮）**：隐藏的**浏览器**标签在连续 10 分钟未被激活后，
       自动把 webview 导航到 `about:blank` 释放页面进程（地址、标题、标签都保留；再次激活时
       按原地址重载，可接受一次重载）。**Agent 会话占用中的标签不参与这条回收**（见下方
@@ -648,8 +634,6 @@
       每个会话一个，见下方「Agent 模式」）。
       **刻意不做跨重启记忆**：恢复浏览器 / 终端标签会在启动时偷偷加载页面、拉起 shell，
       收益不抵惊扰；宽度记忆（localStorage）不受影响。
-      左栏「任务」入口会先**确保上下文标签在**（被关掉则重建）并激活它，再翻面板显隐
-      （任务面板收在标签里，直接翻看不见）。
     - **计划面板（v45，2026-11-21 重做）**：当前会话的 `<userData>/plans/<sessionId>/` 计划文件。
       **不再渲染垂直列表**（旧版「列表 + 预览」双区在窄栏 / 紧凑高度下半行裁切、标题重复）：
       - 顶部 header：`chat.plan-panel` 内的标题 / 数量 / 「只读」；
@@ -668,14 +652,14 @@
       「在侧边栏查看」（`data-action="chat.plan-open"`）都打开它；**不自动抢焦点切栏**。
     - **无标签页时的工具快捷入口（2026-10-03 新增，2026-10-04 移至右栏）**：右栏标签**全部关掉**之后
       （`ctxTabs.length === 0`），右栏正文区出现「工具」分组（`chat.tool-shortcuts`），
-      五张卡片依次是右栏五种标签（上下文 / 计划 / 文件 / 终端 / 浏览器，`chat.tool-open-<kind>`，
+      六张卡片依次是常用右栏标签（上下文 / 任务 / 计划 / 文件 / 终端 / 浏览器，`chat.tool-open-<kind>`，
       图标与标签条 / 新建菜单同一套）。点卡片 = 打开该种类标签**并确保右栏展开** ——
       标签全关后不必再翻右上角的「＋」菜单，在右栏空态就能重开。
       本区**只在标签为空时存在**（它就是空态本身；有标签时留着只是占地方），
       位于右栏正文区、两列网格、卡片高 32px（与左栏固定项同一条命中线）。
       右栏宽度 264 → **384px 缺省**，左缘把手（`chat.ctx-resizer`）可拖拽调宽
       （**280–720px** 夹取，localStorage 记忆、双击复位；视图偏好**不进 config schema**），
-      JobPanel / ContextPanel 的固定宽跟随 `--ctx-w`（折叠时收 0 的语义不变）。
+      ContextPanel 的固定宽跟随 `--ctx-w`（折叠时收 0 的语义不变）。
       **左栏同样可拖拽**（2026-10-03）：右缘把手 `chat.nav-resizer`，240px 缺省、
       **200–520px** 夹取，`SessionNav` 的 `.nav-inner` 跟随 `--nav-w`（折叠时收 0 的语义不变），
       与右栏共用同一段拖拽实现（`startColumnResize`）。
@@ -851,7 +835,7 @@ input / resize / kill` + `terminal:data / exit` 推送（on/off 成对）。
       标签就用它，否则用最近激活过的那个；都没有才新建并激活），加载目标
       （本地文件的地址栏显示原始路径而不是 file:// URL）；只接受
       `sessionId === 当前会话` 的展示请求（后台会话不该顶掉用户正在看的右栏）。
-  - **右栏（模式感知上下文栏）**：栏内（任务面板之下）第一张是任务清单卡
+  - **右栏（模式感知上下文栏）**：栏内第一张是任务清单卡
     （当前会话最后一次 `todo_write` 的结构化清单，
     无清单不渲染）；classroom = 课堂状态卡（`data-field="context.classisland-card"`，
     非 classisland provider 时整卡不渲染；内含 `context.classisland-onclass` 徽章、
@@ -1473,9 +1457,9 @@ input / resize / kill` + `terminal:data / exit` 推送（on/off 成对）。
 - **长任务暂停提示（v15）**：`useChat` 收到带 `pendingReason` 的 `done` 事件时，把它译成一句话
   （v34 起两态：`max-rounds`「已达到轮次上限，已暂停」/ `aborted`「已取消」），以 `tone="warn"` 的 `AppToast` 挂在 composer 下方。
   **挂在 composer 里而不是消息滚动区**：滚动区的浮层会被自动滚底推走，而这条恰恰是"要你点继续"。
-  下一次发送 / 清空 / 切会话时由 `useChat` 复位（`pendingNotice`）；动作入口是右栏「任务」面板里
-  那条 job 的「继续」，这条提示只负责把"为什么停了"说清楚。
-  文案与面板的「暂停原因」**共用同一份**（`PENDING_REASON_TEXT`），两处措辞不许漂移。
+  下一次发送 / 清空 / 切会话时由 `useChat` 复位（`pendingNotice`）；动作入口是右栏「任务」标签页
+  暂停项里的「继续」，这条提示只负责把"为什么停了"说清楚。
+  暂停原因统一由 `PENDING_REASON_TEXT` 翻译，不在组件里另拼措辞。
 - **输入卡浮层的锚点与层级（2026-09 修复「浮层互相遮挡」，2026-10-18 扩为五个并改为贴按钮）**：
   斜杠命令、权限、模型、思考等级、上下文详解**五者的底边一律锚在输入卡 `.composer-box` 上方**
   （组件根节点都是 `position: static`），统一使用共享原子类 `.composer-flyout`：
@@ -1559,11 +1543,11 @@ input / resize / kill` + `terminal:data / exit` 推送（on/off 成对）。
   属**快照夹具 / 设置页**范围（与本轮渲染层与自动跟随无关：设置窗口的 DOM 与探针都没被本轮改过）。
   同批还有 `settings-general.png` 的 check 抛异常（`ok:false`，拿不到结果）。两处都留给后续排查。
   （2026-11 拆页后复跑：`settings-snapshot-list.png`（`?page=agent-tools`）与 `settings-general.png` 均已 PASS。）
-  任务面板（v15 新增）：右栏容器 `chat.jobs`（`jobsOpen` 为 false 时整块不渲染）、面板自身
-  `chat.job-panel`、每条 `chat.job-item`、「继续」`chat.job-resume`（**仅 `paused` 时渲染**）、
-  「取消」`chat.job-cancel`、左栏入口 `chat.jobs-entry`（角标是它内部的 `.jobs-count`，
-  不另设锚点）；面板空态**没有** `data-empty` 锚点（见上文右栏条目的理由）。
-  钉住它们的探针场景见 §5.3：`chat-job-panel.png`。
+  右栏「任务」标签页：标签 `chat.ctx-tab-tasks`、面板 `chat.tasks`、
+  进行中区 `chat.tasks-active` / 归档区 `chat.tasks-archived` /
+  任务行 `chat.task-item`（`data-state` = `running` / `success` / `error`）/
+  原位详情 `chat.task-detail`、暂停项 `chat.task-paused`、「继续」`chat.task-resume`、
+  「取消」`chat.task-cancel`。钉住它们的探针场景见 §5.3：`chat-task-sidebar.png`。
   钉住它们的探针场景见 §5.3：`chat-composer-slash.png`（浮层 + 权限钮文案 + 上下文仪表 +
   **textarea 自动增高** 36px→178px→36px，含 200px 上限与「上限后改为内部滚动」；
   1 行高度 = 行高 20.25px + 上下 padding 8px×2）、
@@ -1663,7 +1647,7 @@ input / resize / kill` + `terminal:data / exit` 推送（on/off 成对）。
 
 ### 文件传输页规格（2026-12 新增，docs/12 §5）
 
-- **入口**：左栏固定项「文件传输」（`data-field="chat.transfers-item"`，位于自动化与任务之间），
+- **入口**：左栏固定项「文件传输」（`data-field="chat.transfers-item"`，位于自动化与计划之间），
   点击把主区切到文件传输页（`view = 'transfers'`）。与子代理 / 自动化页同构，**不是会话**：
   不切换 `sessionId`、不触发水合；页头「返回对话」锚点为 `data-action="transfers-back"`。
 - **页根与账本**：根锚点 `data-field="chat.transfers-page"`，文件流锚点
@@ -2317,15 +2301,16 @@ Electron `nativeTheme.themeSource` 常态由 `appearance.theme` 决定（v32 起
      `chat-right-panel-toggle.png` → `chat-right-panel-work.png` → `chat-project-card.png`
      （右栏模式感知两条 + 项目卡一条，均自恢复、不动会话）→ `chat-snapshot-card.png`
      （v14 文件备份卡：prepare 种真实快照并 flush 落索引 + reload，act 点一次「回滚」停在待确认态）→
-     `chat-job-panel.png`（v15 右栏「任务」面板：夹具在跑计划前种下 `paused` 的
-     `<userData>/jobs/main.json`（**必须早于面板首读**），场景只 reload 让面板重新挂载，act **不点任何按钮**）→
+     `chat-task-sidebar.png`（右栏任务标签页：夹具在跑计划前种下 `paused` 的
+     `<userData>/jobs/main.json`（**必须早于任务区首读**），场景 reload 后点开「任务」标签，
+     再点一条已归档终端任务看详情）→
      `chat-right-tabs.png`（2026-10-03 右栏功能 tab：act 在「文件」tab 输入一个必然越界的
      绝对路径点预览，等错误文案出现后截图 —— 越界判定在 stat **之前**，离线可跑、不碰用户目录；
-     check 再依次切四个 tab 断言互斥、终端 xterm 跨 tab 往返存活、宽度变量生效；
+     check 再依次切默认 tab 断言互斥、终端 xterm 跨 tab 往返存活、宽度变量生效；
      2026-10-03 二次修订后「目标标签被折叠」时经「＋N」菜单进入）→
      `chat-ctx-tabs.png`（2026-10-03 二次修订 右栏多标签：act 用「＋」菜单开第二个浏览器标签、
      展开「＋N」菜单截图、从菜单激活一个被折叠的标签、关掉一个标签、再开第二个终端标签，
-     收尾恢复初始四标签；check 断言折叠计数与 `＋N` 按钮、滑动窗口把激活标签带回可见区、
+     收尾恢复初始五标签；check 断言折叠计数与 `＋N` 按钮、滑动窗口把激活标签带回可见区、
      菜单矩形与三键无交集、两个终端是**不同** PTY，并把右栏拖到最小 280px 断言
      **「＋N」「＋」完整落在标签条可视区内且「＋」能被 elementFromPoint 命中、点得开菜单**
      ——用户实测「右栏缩到最小后加号按钮不可用」的回归护栏；另把左栏拖到 200px 断言
@@ -2645,7 +2630,7 @@ Electron `nativeTheme.themeSource` 常态由 `appearance.theme` 决定（v32 起
   - **主界面命中区与可访问性盘点**（`CHAT_HIT_TARGETS_CHECK`，产物 `chat-hit-targets.png`，2026-09-29）：
     量左栏 / 标题栏 / 输入区 / 消息区里**所有可见可交互控件**的矩形，断言
     ① 无一低于 WCAG 2.2 SC 2.5.8 的 **24×24** 下限（`belowAbsolute` 必须为空）、
-    ② 高频动作（新建会话 / 左栏固定项 / 任务入口 / 右栏开关 / 设置 / 发送 / 麦克风 / caption）
+    ② 高频动作（新建会话 / 左栏固定项 / 右栏开关 / 设置 / 发送 / 麦克风 / caption）
     无一低于 **32×32**（`belowPrimary` 必须为空）、
     ③ 消息区 `aria-live="polite"` + `aria-atomic="false"`，且非流式时 `aria-busy="false"`。
     全量尺寸与两类违例都写进报告（`sizes` / `belowAbsolute` / `belowPrimary`）——
@@ -2682,7 +2667,7 @@ Electron `nativeTheme.themeSource` 常态由 `appearance.theme` 决定（v32 起
     单例标签与 `chat.subagent-panel`、标题取 `agentName`（`Coder`）、模型行含 provider/model、
     `.conv-turn` ≥ 3 / `.conv-tool` ≥ 2、`.conv` 内无输入控件（只读）；随后点「Searcher」
     那一枚断言**标签数仍是 1**（按唯一 `data-tab-id` 计，`data-tab-kind` 在折叠菜单里会重复）
-    且标题切到 `Searcher`；check 收尾关掉该标签并断言面板消失（后续场景按初始四标签集断言）。
+    且标题切到 `Searcher`；check 收尾关掉该标签并断言面板消失（后续场景按初始五标签集断言）。
     这条把「点标识 → 侧栏看对话」与「单例只换焦点」两条口径都变成了可执行判据；
   - **自动化页与详情窗口**（`CHAT_AUTOMATION_*`，产物 `chat-automation.png` /
     `chat-automation-normal.png` / `automation-editor.png` / `automation-history.png`，
@@ -2748,16 +2733,17 @@ Electron `nativeTheme.themeSource` 常态由 `appearance.theme` 决定（v32 起
     写文件对运行中的进程无效），check 断言卡**恰好一张** + 文本含项目名与根目录片段 +
     `context.project-unavailable` 计数为 0；收尾还原成 `{ current: '', list: [] }` 并把
     `restored`（卡片消失）并入 `pass`，后续场景读到的仍是「无项目」；
-  - **右栏「任务」面板**（`seedJobFixture` / `CHAT_JOB_PANEL_CHECK`，产物 `chat-job-panel.png`，v15）：
+  - **右栏「任务」标签页**（`seedJobFixture` / `CHAT_TASK_SIDEBAR_ACT` + `CHAT_TASK_SIDEBAR_CHECK`，
+    产物 `chat-task-sidebar.png`）：
     `runCapture` 在跑计划**之前**直接写文件种一份 `paused` 的 `<userData>/jobs/main.json`（不走进程内的
     `JobStore.create` —— 要造的正是"上次启动留下的那条 paused job"，它必须先于进程内的 job 存储存在）；
-    场景的 `prepare` 只 `reload('chat')` 让面板重新挂载并首读这份文件（面板只在挂载 / 切会话时拉一次列表，
-    而 job 存储**首读即缓存** —— 先读过空表之后再写文件，面板是看不见的，所以夹具不能放在 `prepare` 里，
-    这与 `seedChatTtsHistory` / `seedClassIslandFixture` 同批）；**act 什么都不点**（点「继续」会真的发起续跑，
-    那需要模型服务，不是截图阶段该干的事）。check 轮询等面板出现后断言：`chat.job-panel` 在、
-    `chat.job-item` ≥ 1、面板文本含「已暂停」与「轮次上限」（暂停原因必须说清"停在哪"，
-    而不是一句含糊的"未完成"）、含 `read_file` 与 `token`（面板的价值是"看得见进度"）、
-    `chat.job-resume` 存在（返回值里另记了它的文案 `resumeLabel`，只作信息、不参与 `pass`）；
+    场景的 `prepare` 只 `reload('chat')` 让主界面重新水合；act 点开 `chat.ctx-tab-tasks`，
+    再点一条已归档终端任务（不点「继续」，那会真的发起续跑）。check 断言：
+    任务标签处于激活态、`chat.tasks` 属于 `aside.context` 且不属左栏；
+    `chat.tasks-active` 在 `chat.tasks-archived` 之上，暂停项与继续 / 取消按钮存在；
+    已归档终端行存在，点击后的 `chat.task-detail` 显示 `pnpm typecheck`、`powershell.exe`
+    与「类型检查已通过」；旧 `chat.jobs-entry` / `chat.jobs` / `chat.job-panel` 全部缺席，
+    面板不含 `token`（旧账本信息不再进入任务标签页）；
   - **右栏功能 tab**（`CHAT_RIGHT_TABS_ACT` / `CHAT_RIGHT_TABS_CHECK`，产物 `chat-right-tabs.png`，
     2026-10-03）：act 切到「文件」tab、在路径框输入 `C:\Windows\win.ini`（必然在会话边界根之外）
     并点预览，等 `chat.file-preview-error` 出现后**停在该 tab 截图**——越界判定发生在 stat
@@ -2766,9 +2752,9 @@ Electron `nativeTheme.themeSource` 常态由 `appearance.theme` 决定（v32 起
     act/check 一律直接点 `chat.ctx-tab-<id>` 锚点 —— 折叠时它在 ＋N 菜单里，但**仍是可点的
     元素**（`.click()` 与可见性无关）；标签条自身的折叠 / 菜单交互由 `chat-ctx-tabs`
     场景用真实 UI 覆盖，两者分工见那条的场景注释）。check 断言：
-    四个 tab 锚点与拖拽把手都在、
+    五个默认 tab 锚点（含任务）与拖拽把手都在、
     右栏宽度落在 280–720px（`--ctx-w` 变量真的驱动布局）、越界文案含「边界」、
-    **tab 互斥**（files 下 `chat.jobs` 缺席、context 下恢复——旧探针零改动兼容正依赖这条）、
+    **旧账本缺席**（切到 files 或 context 都不会出现 `chat.jobs`，上下文只恢复 `.ctx-inner`）、
     终端 `.xterm` 跨 tab 往返仍在且行文本长度不减少（面板常驻：切走只是 `display:none`）、
     浏览器面板出现（webview 不等待网络加载）、文件 tab 的面包屑根段恒在且预览态点
     「返回列表」（`chat.file-exit`）后列表容器回来、**左栏把手在且宽度由 `--nav-w` 内联变量真正驱动**、
@@ -2800,7 +2786,7 @@ Electron `nativeTheme.themeSource` 常态由 `appearance.theme` 决定（v32 起
     并真的点开新建菜单 —— 只量「DOM 里在不在」是查不出「被 overflow 裁掉、点不到」的）、
     **左栏最窄**（左栏拖到 200px：`chat.add-project` / `chat.new-agent-session` 等
     「＋」入口逐个量矩形 + 命中测试，全都要可点），关闭后 `＋N` 数字回落、
-    收尾后标签总数回到初始 4；
+    收尾后标签总数回到初始 5；
   - **终端 tab 截图**（`CHAT_TERMINAL_ACT` / `CHAT_TERMINAL_CHECK`，产物 `chat-terminal.png`，
     2026-10-03）：不 reload（复用上一场景初始化好的常驻 shell，截图里自带 PowerShell 提示符），
     check 断言 `.xterm` 在 + 容器与 viewport 底色纯黑；行文本只作诊断字段（单独跑本场景时
@@ -3184,7 +3170,7 @@ Electron `nativeTheme.themeSource` 常态由 `appearance.theme` 决定（v32 起
 4. **命中面积（点击成本的可量部分，2026-09-29 新增）**：用户反馈「主界面按钮位置不太合理、
    点击成本大」—— 位置属偏好，**命中面积是客观可量的**。两条标准：
    - **硬性下限**：任何指针目标 ≥ **24×24 CSS px**（WCAG 2.2 SC 2.5.8 AA）；
-   - **高频动作**：新建会话 / 左栏固定项 / 任务入口 / 右栏开关 / 设置 / 发送 / 麦克风 /
+   - **高频动作**：新建会话 / 左栏固定项 / 右栏开关 / 设置 / 发送 / 麦克风 /
      标题栏 caption ≥ **32×32**（本仓 `--hit-target: 40px` 的降级版：40 是理想，32 是下限）。
      量的是**渲染出来的目标**（按钮 / 下拉），不是里面的图标 —— 图标小不是问题，它所在的按钮才是命中区。
      `opacity: 0` 但占位保持可命中的控件（会话行的归档钮）同样要达标。
