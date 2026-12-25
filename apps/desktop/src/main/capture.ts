@@ -2615,12 +2615,12 @@ export const SETTINGS_SNAPSHOT_LIST_CHECK = `(async () => {
 })()`
 
 /**
- * 种一条 `paused` 的 job（v15，docs/06 §4.1），供 `chat-job-panel.png` 场景断言。
+ * 种一条 `paused` 的 job（docs/06 §4.1），供 `chat-task-sidebar.png` 场景断言。
  *
  * 直接写文件（而不是走进程内的 `JobStore.create`）：这里要造的是"**上一次启动留下的** paused job"，
  * 这条记录必须先于进程内的 job 存储存在，才等价于"重启后还能续跑"的现场。
- * 场景的 `prepare` 会在种完之后 `reload('chat')`，让任务面板**重新挂载并首读**这份文件 ——
- * 面板只在挂载时拉一次列表，不 reload 就什么都看不到。
+ * 场景的 `prepare` 会在种完之后 `reload('chat')`，让主界面**重新挂载并首读**这份文件 ——
+ * 右栏活动任务只在挂载时拉一次列表，不 reload 就看不到暂停项。
  */
 export async function seedJobFixture(userData: string, sessionId = 'main'): Promise<string> {
   const dir = join(userData, 'jobs')
@@ -2657,37 +2657,103 @@ export async function seedJobFixture(userData: string, sessionId = 'main'): Prom
 }
 
 /**
- * "任务"面板探针（v15，docs/06 §4.1）：**只读**断言 —— 面板在、状态是"已暂停"、
- * 暂停原因、步骤痕迹与"继续"按钮都渲染出来了。**不点任何按钮**：点"继续"会真的发起续跑，
- * 那需要模型服务，不是截图阶段该干的事。
+ * 任务标签页探针（docs/07 §2.3）：切到「任务」标签并点开一条已归档终端任务。
+ * 断言标签页在右栏、进行中区在归档区上方、暂停项 / 续跑按钮在、终端详情显示命令与输出，
+ * 旧 JobPanel 入口和面板全部缺席。
  */
-export const CHAT_JOB_PANEL_CHECK = `(async () => {
+export const CHAT_TASK_SIDEBAR_ACT = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const tab = document.querySelector('[data-field="chat.ctx-tab-tasks"]')
+  if (tab !== null) tab.click()
+  await wait(250)
+  let terminal = null
+  for (let attempt = 0; attempt < 30 && terminal === null; attempt += 1) {
+    terminal = document.querySelector(
+      '[data-field="chat.tasks-archived"] [data-field="chat.task-item"][data-kind="terminal"]',
+    )
+    if (terminal === null) await wait(150)
+  }
+  if (terminal !== null) terminal.click()
+  await wait(200)
+  return { tab: tab === null ? 0 : 1, terminal: terminal === null ? 0 : 1 }
+})()`
+
+export const CHAT_TASK_SIDEBAR_CHECK = `(async () => {
   try {
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-    let panel = null
-    for (let attempt = 0; attempt < 20 && panel === null; attempt += 1) {
-      panel = document.querySelector('[data-field="chat.job-panel"]')
-      if (panel === null) await wait(150)
+    let section = null
+    for (let attempt = 0; attempt < 20 && section === null; attempt += 1) {
+      section = document.querySelector('[data-field="chat.tasks"]')
+      if (section === null) await wait(150)
     }
-    const text = panel === null ? '' : (panel.textContent || '').replace(/\\s+/g, ' ').trim()
-    const items = document.querySelectorAll('[data-field="chat.job-item"]').length
-    const resume = document.querySelector('[data-field="chat.job-resume"]')
+    const text = section === null ? '' : (section.textContent || '').replace(/\\s+/g, ' ').trim()
+    const paused = document.querySelectorAll('[data-field="chat.task-paused"]').length
+    const resume = document.querySelector('[data-field="chat.task-resume"]')
+    const cancel = document.querySelector('[data-field="chat.task-cancel"]')
+    const tab = document.querySelector('[data-field="chat.ctx-tab-tasks"]')
+    const activeSection = document.querySelector('[data-field="chat.tasks-active"]')
+    const archivedSection = document.querySelector('[data-field="chat.tasks-archived"]')
+    const archivedTerminal = document.querySelector(
+      '[data-field="chat.tasks-archived"] [data-field="chat.task-item"][data-kind="terminal"]',
+    )
+    const detail = section === null ? null : section.querySelector('[data-field="chat.task-detail"]')
+    const rightAside = document.querySelector('aside.context')
+    const leftAside = document.querySelector('aside.nav')
+    const tabs = document.querySelector('[data-field="chat.ctx-tabs"]')
+    const tabActive = tab !== null && tab.getAttribute('aria-selected') === 'true'
+    const inRight = section !== null && rightAside !== null && rightAside.contains(section)
+    const absentLeft =
+      leftAside !== null && leftAside.querySelector('[data-field="chat.tasks"]') === null
+    const belowTabs =
+      section !== null &&
+      tabs !== null &&
+      section.getBoundingClientRect().top >= tabs.getBoundingClientRect().bottom - 1
+    const archivedBelowActive =
+      activeSection !== null &&
+      archivedSection !== null &&
+      archivedSection.getBoundingClientRect().top >=
+        activeSection.getBoundingClientRect().bottom - 1
+    const detailText = detail === null ? '' : (detail.textContent || '').trim()
+    const legacy =
+      document.querySelector('[data-field="chat.jobs-entry"]') !== null ||
+      document.querySelector('[data-field="chat.jobs"]') !== null ||
+      document.querySelector('[data-field="chat.job-panel"]') !== null
     return {
-      panel: panel === null ? 0 : 1,
-      items,
+      section: section === null ? 0 : 1,
+      paused,
       text,
       resume: resume === null ? 0 : 1,
+      cancel: cancel === null ? 0 : 1,
+      tabActive: tabActive ? 1 : 0,
+      inRight: inRight ? 1 : 0,
+      absentLeft: absentLeft ? 1 : 0,
+      belowTabs: belowTabs ? 1 : 0,
+      archived: archivedSection === null ? 0 : 1,
+      archivedTerminal: archivedTerminal === null ? 0 : 1,
+      archivedBelowActive: archivedBelowActive ? 1 : 0,
+      detail: detail === null ? 0 : 1,
+      detailText,
+      legacy: legacy ? 1 : 0,
       resumeLabel: resume === null ? '' : (resume.textContent || '').trim(),
       pass:
-        panel !== null &&
-        items >= 1 &&
+        section !== null &&
+        paused >= 1 &&
         text.indexOf('已暂停') !== -1 &&
-        // 暂停原因必须说清"停在哪"，而不是一句含糊的"未完成"
-        text.indexOf('轮次上限') !== -1 &&
-        // 面板的价值是"看得见进度"：步骤痕迹与 token 用量都要在
-        text.indexOf('read_file') !== -1 &&
-        text.indexOf('token') !== -1 &&
-        resume !== null,
+        resume !== null &&
+        cancel !== null &&
+        tabActive &&
+        inRight &&
+        absentLeft &&
+        belowTabs &&
+        archivedSection !== null &&
+        archivedTerminal !== null &&
+        archivedBelowActive &&
+        detail !== null &&
+        detailText.indexOf('pnpm typecheck') !== -1 &&
+        detailText.indexOf('powershell.exe') !== -1 &&
+        detailText.indexOf('类型检查已通过') !== -1 &&
+        !legacy &&
+        text.indexOf('token') === -1,
     }
   } catch (error) {
     return { reason: String(error), pass: false }
@@ -2762,8 +2828,8 @@ export const CHAT_RIGHT_TABS_ACT = `(async () => {
  * ① tab 条（4 个锚点）与拖拽把手（`chat.ctx-resizer`）都在，右栏宽度落在
  *    280–560px（`--ctx-w` 变量真的驱动了布局，而不是内联宽度写死）；
  * ② 越界文案含"边界"（安全拒绝在渲染层链路可见，act 留下的现场）；
- * ③ tab 互斥：切到 files 时 `chat.jobs`（上下文 tab 的 DOM）不在，切回 context 时恢复 ——
- *    "旧探针零改动兼容"正依赖这条：上下文 tab 的 DOM 结构逐字保留；
+ * ③ 旧任务面板已移除：无论切到 files 还是 context，`chat.jobs` 都不能重新出现；
+ *    上下文 tab 只恢复 `.ctx-inner`；
  * ④ 终端 `xterm` 跨标签往返存活（面板首次激活挂载、之后常驻，切走只是 `display:none`）：
  *    切走再切回后 `.xterm` 仍在、行文本长度不减少（缓冲没有丢）；
  * ⑤ 浏览器 tab 面板出现（webview 不等待网络加载 —— 离线可跑）。
@@ -2782,7 +2848,7 @@ export const CHAT_RIGHT_TABS_CHECK = `(async () => {
       const rows = document.querySelector('[data-field="chat.terminal-host"] .xterm-rows')
       return rows === null ? '' : (rows.textContent || '').trim()
     }
-    const tabsPresent = ['files', 'terminal', 'browser', 'context'].every((id) =>
+    const tabsPresent = ['context', 'tasks', 'files', 'terminal', 'browser'].every((id) =>
       has('[data-field="chat.ctx-tab-' + id + '"]'),
     )
     const resizer = has('[data-field="chat.ctx-resizer"]')
@@ -2811,7 +2877,7 @@ export const CHAT_RIGHT_TABS_CHECK = `(async () => {
     const errorEl = document.querySelector('[data-field="chat.file-preview-error"]')
     const errorText = errorEl === null ? '' : (errorEl.textContent || '').trim()
     const filePanelOn = has('[data-field="chat.file-preview"]')
-    const jobsHiddenOnFiles = !has('[data-field="chat.jobs"]')
+    const legacyTasksAbsent = !has('[data-field="chat.jobs"]')
     // 文件管理器（2026-10-03）：目录条（根标签 + 相对路径）恒在 ——
     // 列表容器只在列表视图里（act 停在**预览态**：越界拒绝的现场就是预览视图的错误行），
     // 所以先点"返回"切回列表再断言容器与条目。条目内容取决于会话边界根，这里不追究具体文件
@@ -2890,10 +2956,10 @@ export const CHAT_RIGHT_TABS_CHECK = `(async () => {
     await wait(300)
     const browserOn = has('[data-field="chat.browser"]')
 
-    // 上下文 tab：旧 DOM（任务面板 + 模式感知卡）恢复
+    // 上下文 tab：只恢复模式感知卡，旧任务面板不得回来
     clickTab('context')
     await wait(300)
-    const contextOn = has('[data-field="chat.jobs"]') && has('.ctx-inner')
+    const contextOn = has('.ctx-pane-context .ctx-inner') && !has('[data-field="chat.jobs"]')
 
     // 侧栏拖拽调宽（2026-10-03）：**拖一次真的改宽度**才算数 ——
     // "把手在 + 变量驱动布局"推不出拖动可用（此前踩过：合成 PointerEvent 会被
@@ -2994,7 +3060,7 @@ export const CHAT_RIGHT_TABS_CHECK = `(async () => {
       asideMinWidth,
       errorText,
       filePanelOn,
-      jobsHiddenOnFiles,
+      legacyTasksAbsent,
       fileDirBar,
       fileListBack,
       asideOverflowX,
@@ -3064,8 +3130,8 @@ export const CHAT_RIGHT_TABS_CHECK = `(async () => {
         terminalBgOk &&
         // 越界必须被拒且说清原因（file-preview.ts 的文案）
         errorText.indexOf('边界') !== -1 &&
-        // tab 互斥：上下文 tab 的 DOM 在 files 下必须缺席（v-if 切换是真的）
-        jobsHiddenOnFiles &&
+        // 旧任务账本已整体下线：切换任何右栏 tab 都不能把它带回来
+        legacyTasksAbsent &&
         terminalOn &&
         xtermOn &&
         xtermBack &&
@@ -3200,7 +3266,7 @@ export const CHAT_CTX_TABS_ACT = `(async () => {
  * ⑤ **多终端是不同 PTY**：再开一个终端标签后，两个 `chat.terminal-host` 的
  *    `data-terminal-id` 互异且非空 —— 只数 DOM 个数是数不出"两个标签共用一条 shell"的
  *    （那正是"每窗口一个 shell"时代的失效形态）；
- * ⑥ **收尾**：把多开的两个标签关掉、激活回"上下文"，标签总数回到初始 4 ——
+ * ⑥ **收尾**：把多开的两个标签关掉、激活回"上下文"，标签总数回到初始 5 ——
  *    本场景不 reload，收尾不干净会污染后面的场景（docs/07 §5.3 的教训）。
  */
 export const CHAT_CTX_TABS_CHECK = `(async () => {
@@ -3398,7 +3464,7 @@ export const CHAT_CTX_TABS_CHECK = `(async () => {
         await wait(300)
       }
     }
-    for (const kind of ['context', 'files', 'terminal', 'browser']) {
+    for (const kind of ['context', 'tasks', 'files', 'terminal', 'browser']) {
       if (document.querySelector('[data-tab-id="' + kind + '"]') !== null) continue
       const reopen = document.querySelector('[data-field="chat.ctx-new-tab"]')
       if (reopen === null) break
@@ -3417,7 +3483,7 @@ export const CHAT_CTX_TABS_CHECK = `(async () => {
     const restoredCount = allTabs().length
     const contextEl = document.querySelector('[data-field="chat.ctx-tab-context"]')
     const restored =
-      restoredCount === 4 &&
+      restoredCount === 5 &&
       contextEl !== null &&
       (contextEl.className || '').indexOf('active') !== -1
 
@@ -3616,8 +3682,8 @@ export function chatFileLayoutAct(root: string): string {
 /**
  * 无标签页时的右栏工具快捷入口（2026-10-03，docs/07 §2.3）。
  *
- * 现场（截图停在这里）：reload 回初始四标签后，**走真实 ✕ 按钮**把四个标签逐个关掉 ——
- * 右栏标签条只剩"＋"，右栏正文区出现"工具"分组（四张卡片）。
+ * 现场（截图停在这里）：reload 回初始五标签后，**走真实 ✕ 按钮**把五个标签逐个关掉 ——
+ * 右栏标签条只剩"＋"，右栏正文区出现"工具"分组（常用面板快捷卡片）。
  * 截图要一眼看到：卡片长什么样、右栏确实是空的。
  * 后续（check 里）：卡片矩形与命中、点"文件"卡片把标签开回来、卡片区随之消失。
  */
@@ -4070,8 +4136,8 @@ export const SETTINGS_PLUGINS_MARKET_CHECK = `(() => {
 
 /** 无标签页工具快捷卡片的断言（2026-10-03，docs/07 §2.3）。
  *
- * 现场（act 留下）：右栏标签全关、右栏"工具"四张卡片在。
- * 断言：① 标签确实一个不剩；② 四张卡片锚点齐（context / files / terminal / browser）；
+ * 现场（act 留下）：右栏标签全关、右栏"工具"快捷卡片在。
+ * 断言：① 标签确实一个不剩；② 卡片锚点齐（context / tasks / plans / files / terminal / browser）；
  * ③ 每张卡片**矩形** ≥ 80×30；④ 卡片中心
  * `elementFromPoint` 真的命中卡片（只查 DOM 存在会漏"被裁掉 / 被盖住"这一类失效）；
  * ⑤ 卡片区位于右栏而不是左栏；⑥ 点"文件"卡片 → 文件标签回来、卡片区消失、文件窗格挂上 —— 闭环。
@@ -4082,7 +4148,7 @@ export const CHAT_CTX_EMPTY_CHECK = `(async () => {
   const report = { ok: false, reason: '' }
   try {
     const act = window.__auroraCtxEmptyAct || { ok: false, reason: 'act 没有留下读数' }
-    const kinds = ['context', 'plans', 'files', 'terminal', 'browser']
+    const kinds = ['context', 'tasks', 'plans', 'files', 'terminal', 'browser']
     const allTabs = () => document.querySelectorAll('[data-field^="chat.ctx-tab-"][data-tab-id]').length
     const cards = kinds.map((k) => document.querySelector('[data-action="chat.tool-open-' + k + '"]'))
     const cardPresent = cards.every((el) => el !== null)
@@ -5128,9 +5194,9 @@ export const CHAT_TERMINAL_CHECK = `(async () => {
 })()`
 
 /**
- * 综合概览卡的探针（step 5）：右栏出现"任务"面板 + 上下文卡，用于人工核对布局。
+ * 综合概览卡的探针（step 5）：右栏默认上下文卡 + 标签条里的「任务」入口，用于人工核对布局。
  *
- * 断言的是**布局不冲突**：任务面板在且显示真内容（"已暂停"），同时断言两类
+ * 断言的是**布局不冲突**：任务已收进独立标签页，默认上下文里不再叠任务面板；同时断言两类
  * **已下线卡片**的缺席（回归护栏）：快照卡（2026-09 迁设置页）与两张项目卡
  * （2026-09-30 迁"会话管理"页 —— `context.project-card` / `context.session-project-card`）。
  */
@@ -5140,25 +5206,31 @@ export const CHAT_OVERVIEW_CHECK = `(async () => {
     const count = (selector) => document.querySelectorAll(selector).length
     let ready = false
     for (let attempt = 0; attempt < 20 && !ready; attempt += 1) {
-      ready = count('[data-field="chat.job-panel"]') === 1
+      ready =
+        count('[data-field="chat.ctx-tab-tasks"]') === 1 &&
+        count('.ctx-pane-context .ctx-inner') === 1
       if (!ready) await wait(150)
     }
-    const panel = document.querySelector('[data-field="chat.job-panel"]')
-    const text = panel === null ? '' : (panel.textContent || '').replace(/\\s+/g, ' ').trim()
     return {
       project: count('[data-field="context.project-card"]'),
       sessionProject: count('[data-field="context.session-project-card"]'),
       snapshots: count('[data-field="chat.snapshot-card"]'),
-      jobs: count('[data-field="chat.job-panel"]'),
-      text,
+      taskTab: count('[data-field="chat.ctx-tab-tasks"]'),
+      context: count('.ctx-pane-context .ctx-inner'),
+      tasks: count('[data-field="chat.tasks"]'),
+      paused: count('[data-field="chat.task-paused"]'),
+      legacy: count('[data-field="chat.jobs"]') + count('[data-field="chat.job-panel"]'),
       pass:
-        count('[data-field="chat.job-panel"]') === 1 &&
+        count('[data-field="chat.ctx-tab-tasks"]') === 1 &&
+        count('.ctx-pane-context .ctx-inner') === 1 &&
+        count('[data-field="chat.tasks"]') === 0 &&
+        count('[data-field="chat.jobs"]') === 0 &&
+        count('[data-field="chat.job-panel"]') === 0 &&
         // 快照卡已迁设置页（SnapshotList），右栏必须为 0
         count('[data-field="chat.snapshot-card"]') === 0 &&
         // 两张项目卡已迁"会话管理"页（2026-09-30），右栏必须为 0
         count('[data-field="context.project-card"]') === 0 &&
-        count('[data-field="context.session-project-card"]') === 0 &&
-        text.indexOf('已暂停') !== -1,
+        count('[data-field="context.session-project-card"]') === 0,
     }
   } catch (error) {
     return { reason: String(error), pass: false }
@@ -5415,7 +5487,7 @@ export const CHAT_SUBAGENT_OPEN_CHECK = `(async () => {
  * 容器只读；随后点「Searcher」换成焦点，断言**标签数仍是 1**、标题跟着换 —— 这两条一起
  * 钉住"查看器只换焦点、不刷标签"的口径。
  *
- * 收尾：关掉该标签（后续场景按初始四标签集断言）。
+ * 收尾：关掉该标签（后续场景按初始五标签集断言）。
  */
 export const CHAT_SUBAGENT_PANEL_ACT = `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -5499,7 +5571,7 @@ export const CHAT_SUBAGENT_PANEL_CHECK = `(async () => {
       result.switchedTitle.includes('Searcher')
     // 收尾：关掉子代理标签（关闭按钮在悬停 / 激活时显形，「.click()」与可见性无关），
     // 再把「上下文」标签切回激活态 —— 关闭会按浏览器口径激活左邻（这里是浏览器），
-    // 而后续场景（ClassIsland 卡片 / 右栏任务面板）都假设上下文标签在前台。
+    // 而后续场景（ClassIsland 卡片 / 右栏上下文栏）都假设上下文标签在前台。
     // 注意：标签被折叠时它在＋N 菜单里（同一 data-field），因此**不限定 .ctx-tab-list**。
     const close = document.querySelector('[data-field="chat.ctx-tab-close-subagent"]')
     if (close !== null) close.click()
@@ -6184,7 +6256,6 @@ export const CHAT_HIT_TARGETS_CHECK = `(() => {
       'chat.quick-item',
       'chat.subagent-item',
       'chat.auto-item',
-      'chat.jobs-entry',
       'chat.right-panel-toggle',
       'chat.settings-open',
       'chat.mic',
@@ -12183,6 +12254,8 @@ export const SETTINGS_FIELDS_SCRIPT = `(() => {
     const requireAdminField = count('[data-field="general.requireAdmin"]')
     // v53：手动终端缺省 Shell 常显；AI 命令终端的独立选择由 agent-tools 探针断言。
     const manualTerminalShell = count('[data-field="general.terminal.shell"]')
+    // v54：任务标签页八类工具 + 归档开关常显；设置页唯一写入口。
+    const taskSidebarFields = count('[data-field^="general.chat.taskSidebar."]')
     // v30：游戏模式开关常显（docs/06 §8.3）
     const gameModeField = count('[data-field="general.gameMode.enabled"]')
     // v32："外观"区组三件套常显（主题三档 / 强调色 / 毛玻璃开关）；v33 加流光特效开关。
@@ -12219,6 +12292,7 @@ export const SETTINGS_FIELDS_SCRIPT = `(() => {
       quietHoursFields,
       requireAdminField,
       manualTerminalShell,
+      taskSidebarFields,
       gameModeField,
       appearanceTheme,
       appearanceAccent,
@@ -12241,6 +12315,7 @@ export const SETTINGS_FIELDS_SCRIPT = `(() => {
         quietHoursFields === 2 &&
         requireAdminField === 1 &&
         manualTerminalShell === 1 &&
+        taskSidebarFields === 9 &&
         gameModeField === 1 &&
         appearanceTheme === 1 &&
         appearanceAccent === 1 &&
@@ -16220,6 +16295,18 @@ export async function seedChatTtsHistory(userData: string | undefined): Promise<
               report: '今天两节课：数学 00:15、语文 01:00；无冲突。',
             },
           },
+          // 任务标签页的终端详情夹具：完成即归档；点击后在下方展开命令 / 目录 / Shell / 输出。
+          {
+            id: 'capture-terminal-1',
+            name: 'run_command',
+            input: {
+              command: 'pnpm typecheck',
+              cwd: 'D:\\AICOP\\Projects\\Aurora',
+              shell: 'powershell.exe',
+            },
+            state: 'success',
+            outputSummary: '类型检查已通过',
+          },
         ],
         createdAt: now,
       },
@@ -17039,18 +17126,18 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
       },
       check: CHAT_SNAPSHOT_CARD_REMOVED_CHECK,
     },
-    // 右栏"任务"面板（v15，docs/06 §4.1）：
-    // 现场由 runCapture 在跑计划前种好（seedJobFixture，**必须早于面板首读** —— job 存储
-    // 首读即缓存，读到空表后再写文件面板是看不见的）；act 什么都不点（点"继续"会真的
-    // 发起续跑），check 只读断言面板与状态文案。
+    // 右栏「任务」标签页（docs/07 §2.3）：
+    // 现场由 runCapture 在跑计划前种好暂停任务（必须早于列表首读）；act 切到任务标签并
+    // 点开已归档终端任务（不点「继续」，那会真的发起续跑）；check 断言上下分区与详情。
     {
       name: 'chat',
-      file: 'chat-job-panel.png',
-      // 本场景没有 query，captureWindows 不会替我们 reload：这里 reload 一次让面板重新挂载。
+      file: 'chat-task-sidebar.png',
+      // 本场景没有 query，captureWindows 不会替我们 reload：这里 reload 一次让列表重新水合。
       prepare: async () => {
         await manager.reload('chat', {})
       },
-      check: CHAT_JOB_PANEL_CHECK,
+      act: CHAT_TASK_SIDEBAR_ACT,
+      check: CHAT_TASK_SIDEBAR_CHECK,
     },
     // 右栏功能 tab（2026-10-03，docs/07 §2.3）：文件预览的越界拒绝现场（截图停在 files）
     // + 终端 xterm 初始化 + tab 互斥与跨 tab 往返存活。越界判定在 stat 之前，离线可跑、
@@ -17066,7 +17153,7 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
     },
     // 右栏多标签（2026-10-03 二次修订，docs/07 §2.3）：**不 reload** —— 走真实 UI 用
     // "＋"菜单开出第二个浏览器标签、展开"＋N"菜单（截图停在这里），check 再验证
-    // 折叠计数、菜单不碰三键、滑动窗口、关闭回落、两个终端是不同 PTY，收尾回初始四标签。
+    // 折叠计数、菜单不碰三键、滑动窗口、关闭回落、两个终端是不同 PTY，收尾回初始五标签。
     {
       name: 'chat',
       file: 'chat-ctx-tabs.png',
@@ -17375,10 +17462,10 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
         }
       })()`,
     },
-    // 综合概览（step 5）：右栏挂"任务"面板 + 上下文卡，用于人工核对布局。
+    // 综合概览（step 5）：右栏默认上下文卡 + 标签条中的任务入口，用于人工核对布局。
     // "当前项目"卡已随项目管理迁设置页（2026-09-30）：这里改为断言右栏**不再有**项目卡
     // （"context.project-card" / "context.session-project-card" 恒为 0，回归护栏）。
-    // 现场要现种一份 paused job，然后 reload 让面板水合；项目根仍建出来是因为
+    // 现场要现种一份 paused job，然后 reload 让右栏任务区水合；项目根仍建出来是因为
     // verify 的 AGENTS.md 假设依赖它存在。
     {
       name: 'chat',
@@ -17880,7 +17967,7 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
       })()`,
     },
     // 无标签页时的右栏工具快捷入口（2026-10-03，docs/07 §2.3）：prepare reload 回
-    // 初始四标签 → act 走真实 ✕ 关掉全部（截图停在这里：右栏四张卡片）→
+    // 初始五标签 → act 走真实 ✕ 关掉全部（截图停在这里：右栏快捷卡片）→
     // check 验证卡片矩形 / 命中，并点"文件"卡片把标签开回来。
     // **排在 chat 组末尾**：它把标签集与面板挂载状态改过了，后面不应再有 chat 场景。
     {

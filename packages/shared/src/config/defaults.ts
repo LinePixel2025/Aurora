@@ -387,6 +387,17 @@ export const DEFAULT_TOOLCHAIN_CONFIG: Settings = {
     windowState: {},
     chat: {
       showThinking: true,
+      taskSidebar: {
+        terminal: true,
+        subagent: true,
+        browser: true,
+        mcp: true,
+        computer: true,
+        office: true,
+        file: true,
+        other: true,
+        archived: true,
+      },
     },
   },
   appearance: {

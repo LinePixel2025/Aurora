@@ -59,8 +59,8 @@ import ComposerPermissionSelect from './components/ComposerPermissionSelect.vue'
 import ComputerUseStatusBar from './components/ComputerUseStatusBar.vue'
 import SlashCommandMenu from './components/SlashCommandMenu.vue'
 import ContextPanel from './components/ContextPanel.vue'
+import SessionTasks from './components/SessionTasks.vue'
 import PlanPanel from './components/PlanPanel.vue'
-import JobPanel from './components/JobPanel.vue'
 import FilePreviewPanel from './components/FilePreviewPanel.vue'
 import TerminalPanel from './components/TerminalPanel.vue'
 import BrowserPanel, { type BrowserTarget } from './components/BrowserPanel.vue'
@@ -176,14 +176,6 @@ const input = ref('')
 const navOpen = ref(true)
 /** 右栏显隐（同上；默认展开，1120px 宽下三栏并存） */
 const contextOpen = ref(true)
-/**
- * 「任务」面板显隐（左栏固定项里的入口按钮切换，2026-09 新增，docs/06 §4.1）。
- *
- * 默认展开：长任务被暂停时用户必须**不用先点任何东西**就能看见「继续」——
- * 面板收起后 `chat.jobs` 整块不渲染（入口按钮自带角标，收起了也看得出有几条任务）。
- */
-const jobsOpen = ref(true)
-
 // ── 左栏 / 右栏宽度记忆（2026-10-03，docs/07 §2.3） ──
 
 /** 宽度存 localStorage（视图偏好不进 config schema） */
@@ -307,7 +299,7 @@ function startColumnResize(
  * 左栏**实际生效**宽度：期望宽度再受「主区下限 + 另一侧栏」约束。
  *
  * CSS 里写的 `var(--nav-w)` 是内联进去的这个值（不是用户拖出的期望值）—— 栏内的
- * SessionNav / JobPanel 因此天然跟着实际宽度排版，窗口缩小时不会比 aside 还宽。
+ * SessionNav 因此天然跟着实际宽度排版，窗口缩小时不会比 aside 还宽。
  */
 const navEffWidth = computed(() => {
   const other = contextOpen.value ? ctxWidth.value : 0
@@ -355,7 +347,7 @@ const plansOpen = computed(
 /**
  * 已挂载过的标签（**首次激活挂载、之后常驻**，docs/07 §2.3）：文件 / 终端 / 浏览器面板
  * 切走只是 `display:none` —— 网页不重载、xterm 不重建。**上下文面板不走这条**（它维持
- * 原来的 `v-if` 口径：激活才挂载），旧断言 `jobsHiddenOnFiles` 正依赖那条语义。
+ * 原来的 `v-if` 口径：激活才挂载；旧任务面板已移除，这里只剩无本地状态的 ContextPanel）。
  * 用不可变 Set 换引用：`Set` 的增删不是响应式的，改引用才触发模板重算。
  */
 const ctxMountedTabs = ref<Set<string>>(new Set())
@@ -363,7 +355,7 @@ watch(
   ctxActiveId,
   (id) => {
     const tab = ctxTabs.value.find((item) => item.id === id)
-    if (tab === undefined || tab.kind === 'context') return
+    if (tab === undefined || tab.kind === 'context' || tab.kind === 'tasks') return
     if (ctxMountedTabs.value.has(id)) return
     ctxMountedTabs.value = new Set(ctxMountedTabs.value).add(id)
   },
@@ -780,15 +772,7 @@ function onCtxResizeStart(event: PointerEvent): void {
   })
 }
 
-/**
- * 「任务」入口：确保「上下文」标签在（被关掉时重建）并激活它，再翻转面板显隐 ——
- * 任务面板收在上下文标签里，用户在「终端」标签点任务入口时直接翻 `jobsOpen` 会看不到反馈。
- */
-function toggleJobs(): void {
-  ensureCtxKind('context')
-  jobsOpen.value = !jobsOpen.value
-}
-/** 是否还有任务在跑（左栏入口角标用 running 色，与「子代理」角标同一口径） */
+/** 是否还有请求在跑（窗口回收保护用；右栏活动任务直接读取工具调用状态） */
 const jobsRunning = computed(() => jobs.value.some((job) => job.status === 'running'))
 /**
  * 主区内容（2026-09 新增，docs/07 §2.3）：对话流 / 子代理页面。
@@ -2614,10 +2598,7 @@ async function markGuideDone(): Promise<void> {
         @pointerdown="onNavResizeStart"
         @dblclick="resetNavWidth"
       />
-      <!--
-        左栏固定项已整体收进 SessionNav（2026-09-30 去杂糅：任务入口从本组件迁入，
-        不再一处两式）。`chat.jobs-entry` 锚点随按钮迁走，面板容器锚点仍是 `chat.jobs`。
-      -->
+      <!-- 左栏固定项与按活动出现的任务已整体收进 SessionNav。 -->
       <SessionNav
         :project-groups="projectGroups"
         :work-sessions="workSessions"
@@ -2629,9 +2610,6 @@ async function markGuideDone(): Promise<void> {
         :view="view"
         :subagent-count="subagentRuns.length"
         :subagent-running="subagentRunning"
-        :jobs-count="jobs.length"
-        :jobs-running="jobsRunning"
-        :jobs-open="jobsOpen"
         :plans-open="plansOpen"
         :plans-pending="planPending"
         @new-session="startNewSession"
@@ -2647,7 +2625,6 @@ async function markGuideDone(): Promise<void> {
         @open-automations="view = 'automations'"
         @open-transfers="view = 'transfers'"
         @toggle-right-panel="contextOpen = !contextOpen"
-        @toggle-jobs="toggleJobs"
         @open-plans="openPlansPanel()"
         @open-settings="windowStore.show('settings')"
       />
@@ -3105,10 +3082,8 @@ async function markGuideDone(): Promise<void> {
         <CtxQuickAccess v-if="ctxTabs.length === 0" @open="openCtxTabFromEmpty" />
         <template v-for="tab in ctxTabs" :key="tab.id">
           <!--
-            「上下文」标签：任务面板（JobPanel）+ 模式感知上下文栏（ContextPanel），
-            两行网格语义与 tab 化之前逐字一致（jobs 在 auto 行、上下文栏在 1fr 行）。
-            **维持 v-if 口径**（激活才挂载）：它没有本地状态，而旧断言 `jobsHiddenOnFiles`
-            （files 下 `chat.jobs` 必须缺席）正依赖这条语义（docs/07 §2.3）。
+            「上下文」标签只承载模式感知上下文栏（ContextPanel）。**维持 v-if 口径**
+            （激活才挂载）：它没有本地状态，切走后无需保留隐藏 DOM。
           -->
           <div
             v-if="tab.kind === 'context' && tab.id === ctxActiveId"
@@ -3116,12 +3091,26 @@ async function markGuideDone(): Promise<void> {
             :data-tab-kind="tab.kind"
             :data-tab-id="tab.id"
           >
-            <Transition name="fade">
-              <div v-if="jobsOpen" class="jobs-host" data-field="chat.jobs">
-                <JobPanel :jobs="jobs" @resume="onResumeJob" @cancel="onCancelJob" />
-              </div>
-            </Transition>
             <ContextPanel :todos="currentTodos" />
+          </div>
+          <!--
+            「任务」标签页：仅激活时挂载（无本地持久状态）。上方运行 / 暂停项，下方归档已完成项；
+            点击任务在原位展开详情，不占用独立的右栏外层区域。
+          -->
+          <div
+            v-else-if="tab.kind === 'tasks' && tab.id === ctxActiveId"
+            class="ctx-pane ctx-pane-tasks"
+            :data-tab-kind="tab.kind"
+            :data-tab-id="tab.id"
+          >
+            <SessionTasks
+              :messages="messages"
+              :jobs="jobs"
+              :streaming="streaming"
+              :preferences="settingsStore.settings?.general.chat.taskSidebar"
+              @resume="onResumeJob"
+              @cancel="onCancelJob"
+            />
           </div>
           <!--
             文件 / 终端 / 浏览器标签：**首次激活挂载、之后常驻**（切走只是 display:none）——
@@ -3400,7 +3389,7 @@ async function markGuideDone(): Promise<void> {
 
 .context {
   /** 宽度可拖拽（2026-10-03）：内联 `--ctx-w` 同样是**实际生效宽度**（`ctxEffWidth`）。
-   *  JobPanel / ContextPanel 读同一个变量。 */
+   *  ContextPanel 读同一个变量。 */
   width: var(--ctx-w, 384px);
   position: relative;
   /**
@@ -3487,6 +3476,7 @@ body.col-resizing .nav {
 .ctx-pane > :deep(.tp),
 .ctx-pane > :deep(.bp),
 .ctx-pane > :deep(.plan-panel),
+.ctx-pane > :deep(.task-panel),
 .ctx-pane > :deep(.plugin-panel),
 .ctx-pane > :deep(.plugin-page),
 .ctx-pane > :deep(.plugin-pane-missing) {
@@ -3502,15 +3492,14 @@ body.col-resizing .nav {
   font-size: var(--text-sm);
 }
 
-/* 任务面板容器（上下文 tab 第一行）：宽度跟着栏走，高度由面板内容决定 */
-.jobs-host {
-  grid-row: 1;
-  min-width: 0;
+/* 上下文 tab 现在只承载 ContextPanel，独占窗格全部高度。 */
+.ctx-pane-context {
+  grid-template-rows: minmax(0, 1fr);
 }
 
-/* ContextPanel 的根（`.ctx-inner`）恒在第二行：收起任务面板时它独占整列 */
 .ctx-pane-context > .ctx-inner {
-  grid-row: 2;
+  grid-row: 1;
+  min-height: 0;
 }
 
 .nav.collapsed,
