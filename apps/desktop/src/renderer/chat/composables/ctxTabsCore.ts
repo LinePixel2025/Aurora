@@ -9,7 +9,7 @@
  * - **首个实例沿用种类名做 id**（`context` / `plans` / `files` / `terminal` / `browser`）：
  *   `data-field="chat.ctx-tab-<id>"` 因此与旧的四个固定 tab **逐字一致**，旧探针零改动；
  *   追加实例是 `files-2` / `browser-2`…。
- * - **「上下文」「计划」「子代理」是单例**：任务面板 + 模式感知栏收在上下文里；
+ * - **「上下文」「任务」「计划」「子代理」是单例**：模式感知栏收在上下文里；
  *   计划面板只是当前会话计划文件的只读列表，重复开一份没有意义；
  *   子代理面板是一个**查看器**（v46）——同一时刻跟着一次运行，切换运行只换焦点，
  *   因此关掉后重开、连点多枚标识都不会把标签条撑满。
@@ -19,7 +19,7 @@
 
 /** 右栏标签种类（同时也是「首个实例」的 id） */
 export type CtxTabKind =
-  'context' | 'plans' | 'files' | 'terminal' | 'browser' | 'subagent' | 'plugin'
+  'context' | 'tasks' | 'plans' | 'files' | 'terminal' | 'browser' | 'subagent' | 'plugin'
 
 /** 插件面板标签的归属（docs/14 §3.4，P3）：同一个面板只开一个标签 */
 export interface PluginTabInfo {
@@ -39,6 +39,7 @@ export interface CtxTab {
 /** 开新标签菜单的条目顺序（也是标签默认顺序；插件面板由菜单里的插件分组追加） */
 export const CTX_TAB_KINDS: readonly CtxTabKind[] = [
   'context',
+  'tasks',
   'plans',
   'files',
   'terminal',
@@ -48,6 +49,7 @@ export const CTX_TAB_KINDS: readonly CtxTabKind[] = [
 /** 面板上报标题之前的默认展示名（面板上报空串时回落到它） */
 export const CTX_TAB_DEFAULT_TITLE: Record<CtxTabKind, string> = {
   context: '上下文',
+  tasks: '任务',
   plans: '计划',
   files: '文件',
   terminal: '终端',
@@ -64,6 +66,7 @@ export const CTX_TAB_DEFAULT_TITLE: Record<CtxTabKind, string> = {
  */
 export const CTX_TABS_DEFAULT: readonly CtxTab[] = [
   { id: 'context', kind: 'context', title: CTX_TAB_DEFAULT_TITLE.context },
+  { id: 'tasks', kind: 'tasks', title: CTX_TAB_DEFAULT_TITLE.tasks },
   { id: 'files', kind: 'files', title: CTX_TAB_DEFAULT_TITLE.files },
   { id: 'terminal', kind: 'terminal', title: CTX_TAB_DEFAULT_TITLE.terminal },
   { id: 'browser', kind: 'browser', title: CTX_TAB_DEFAULT_TITLE.browser },
@@ -112,14 +115,14 @@ export interface CtxTabOpenResult {
 /**
  * 开一个标签：普通种类新建（到 CTX_TABS_MAX 返回 null，由调用方给提示）；
  * 「上下文」单例已存在时**不新建**，返回 `created: false` + 已有的那个（调用方切过去即可）。
- * 上下文单例**不受上限约束**：左栏「任务」入口随时要能把它叫出来，不能因为标签开满而失联。
+ * 单例**不受上限约束**：关闭后从「＋」菜单重开时始终能叫回原面板，不能因为标签开满而失联。
  */
 export function openCtxTab(
   tabs: readonly CtxTab[],
   kind: CtxTabKind,
   options: { title?: string; plugin?: PluginTabInfo } = {},
 ): CtxTabOpenResult | null {
-  if (kind === 'context' || kind === 'plans' || kind === 'subagent') {
+  if (kind === 'context' || kind === 'tasks' || kind === 'plans' || kind === 'subagent') {
     const existing = tabs.find((tab) => tab.kind === kind)
     if (existing !== undefined) return { tabs: [...tabs], tab: existing, created: false }
   } else if (kind === 'plugin' && options.plugin !== undefined) {

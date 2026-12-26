@@ -1418,7 +1418,7 @@ describe('job 生命周期（v15）', () => {
     })
   }
 
-  it('待办快照随每轮写进 job.todos（JobPanel 那段清单的唯一来源，docs/06 §4.1）', async () => {
+  it('待办快照随每轮写进 job.todos（保留为 Job 诊断快照，docs/06 §4.1）', async () => {
     const fs = new TestFileSystem()
     const jobs = createJobs(fs, tickingClock())
     const first: JobTodoSnapshot[] = [

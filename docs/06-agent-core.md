@@ -363,7 +363,8 @@ export interface LlmProvider {
   - **每轮随游标补一份（2026-10-17 接线）**：装配层经 `KernelAgentHost.jobTodos` 从
     `userData/todos/<sessionId>.json` 读一份 `{ id, text, status }`（与 `todoSummary`
     读的是**同一份数据**，只是换给界面画的形状）。这一项此前**没人写过**，
-    而 `JobPanel` 那段清单自 v15 起就在渲染 `job.todos` —— 面板因此永远显示不出清单。
+    而旧 JobPanel 自 v15 起就渲染 `job.todos`。桌面完整任务账本现已移除，该字段保留为
+    Job 诊断快照与历史兼容，不再作为常驻界面回读来源。
     端口未注入 / 抛错时**沿用上一份**并 warn 留痕（一次盘抖动不该把时间线抹平）；
     清单被清空时如实落一次空表（"沿用上一份"只用于读失败，不用于合法的清空）。
   - **`stepsDone` 上限 `MAX_JOB_STEPS = 200`**：job 落盘是**整表重写**，不设上限会让长任务的
@@ -391,11 +392,11 @@ export interface LlmProvider {
   而是内核常量 `RUNAWAY_MAX_ROUNDS = 512`（防失控兜底，正常任务碰不到；对齐主流代理
   "跑到模型自己收敛"的做法 —— 原来默认 32 轮，长任务半路断、还要用户点「继续」）。
   token **只统计不限制**：`budget.usedTokens` 照常累加 provider 回传的真实用量、照常显示在
-  任务面板与上下文仪表上，但没有任何触顶判定（原 `agent.loop.maxTotalTokens` 与
+  上下文仪表上，但没有任何触顶判定（原 `agent.loop.maxTotalTokens` 与
   `autoContinueRounds` 一并删除，迁移 `v33 → v34` 见 08 §2）。
 - **续跑要把 job 上的 `maxRounds` 刷成当前生效值**（2026-10-17）：它在建档那一刻写死，
   而老 job 文件里可能存着 v33 时代用户配的 8 / 32。循环读的是新值，
-  job 上留的是旧值 → 任务面板显示「1 / 1」而实际闸门已经是 512，数字对不上就是误导。
+  job 上留的是旧值 → 记录的轮次上限与实际 512 不一致，诊断和恢复都会误导。
   `reviveJob` 之后一并更新这两个字段（`budget` 走**浅合并**补丁，
   所以 `usedTokens` 这笔历史账本不会被顺手清零）。
 - **游标与「先记再决定」**：循环每跑完一个工具轮就回调一次 `onRoundComplete`
@@ -657,7 +658,7 @@ AGENTS.md 注入（`projectInstructions(sessionId)`，每轮组装提示词时�
   `usedTokens`（本次请求累计消耗，只用于展示与记账）。**正常收敛时没有 `pendingReason`**：
   它不是"每次结束都有的字段"，渲染层不能靠它来判断请求是否成功。
 - **token 只统计不限制（v34）**：`usedTokens` 只累加 provider 回传的真实用量，随 `done` 与
-  `job` 事件上报、在任务面板 / 上下文仪表上显示；没有任何触顶判定
+  `job` 事件上报并供诊断 / 恢复使用；没有任何触顶判定
   （原 `agent.loop.maxTotalTokens` 与 `pendingReason: 'budget'` 一并删除）。
 - **同轮工具并发（对齐主流 Agent：一轮里的批量查询不该排长队）**：`ToolDefinition.parallel`
   是工具自己的**显式 opt-in**（不是按 `sensitivity` 推出来的类别 —— 只读 ≠ 无副作用，

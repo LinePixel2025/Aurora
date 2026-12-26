@@ -2559,7 +2559,7 @@ async function bootstrap(): Promise<void> {
     settingsHint: () => SETTINGS_HINT,
     todoSummary: async (sessionId) => renderTodoList(await todoPort!.read(sessionId)),
     // job 的待办快照（docs/06 §4.1）：与 `todoSummary` 读的是**同一份**会话级清单，
-    // 只是换给界面画的形状（`content` → `text`）。JobPanel 那段清单自 v15 起就在渲染
+    // 只是换给界面画的形状（`content` → `text`）。旧 JobPanel 自 v15 起就在渲染
     // `job.todos`，而内核这一侧此前没人写它，面板因此永远显示不出清单。
     jobTodos: async (sessionId) =>
       (await todoPort!.read(sessionId)).map((item) => ({
@@ -4559,7 +4559,7 @@ async function runCapture(dir: string): Promise<void> {
   // ClassIsland 课堂状态卡的夹具（同上：必须在窗口首次读之前落盘）
   await seedClassIslandFixture(app.getPath('userData'))
   // 「任务」面板的 paused job 夹具（v15，docs/06 §4.1）：**同样必须在窗口首次读之前**——
-  // 任务面板挂载时会调 `chat:jobs`，而 `FileJobStore` 首读即缓存（读到空表后再写文件它看不见，
+  // 右栏活动任务挂载时会调 `chat:jobs`，而 `FileJobStore` 首读即缓存（读到空表后再写文件它看不见，
   // 表现为"面板一直显示暂无任务"）。种在这里而不是场景 prepare 里，就是为了抢在那个首读之前。
   await seedJobFixture(app.getPath('userData'))
   // 自动化夹具（docs/13 §11）：1 份 Normal 定义 + 2 条历史 + 1 个 `auto-` 会话。

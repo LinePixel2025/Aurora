@@ -205,6 +205,40 @@ describe('配置迁移链', () => {
     expect(out.data['agent']).toBeUndefined()
   })
 
+  it('v53 → v54：任务标签页偏好补默认全开，已有布尔值原样保留', () => {
+    const out = migrate({
+      version: 53,
+      general: {
+        chat: {
+          showThinking: false,
+          taskSidebar: { terminal: false, archived: false, browser: 'bad' },
+        },
+      },
+    })
+    expect(out.data['version']).toBe(CONFIG_VERSION)
+    expect(out.data['general']).toMatchObject({
+      chat: {
+        showThinking: false,
+        taskSidebar: {
+          terminal: false,
+          subagent: true,
+          browser: true,
+          mcp: true,
+          computer: true,
+          office: true,
+          file: true,
+          other: true,
+          archived: false,
+        },
+      },
+    })
+  })
+
+  it('v53 → v54：缺少 general.chat 时不凭空造半截对象', () => {
+    const out = migrate({ version: 53, general: { language: 'zh-CN' } })
+    expect(out.data['general']).toEqual({ language: 'zh-CN' })
+  })
+
   it('当前版本配置原样通过，不执行迁移', () => {
     const outcome = migrate({ version: CONFIG_VERSION, general: {} })
     expect(outcome.fromVersion).toBe(CONFIG_VERSION)
@@ -491,7 +525,20 @@ describe('配置迁移链', () => {
       expect(outcome.data['general']).toEqual({
         language: 'en-US',
         hotkey: 'Ctrl+Alt+A',
-        chat: { showThinking: true },
+        chat: {
+          showThinking: true,
+          taskSidebar: {
+            terminal: true,
+            subagent: true,
+            browser: true,
+            mcp: true,
+            computer: true,
+            office: true,
+            file: true,
+            other: true,
+            archived: true,
+          },
+        },
         terminal: { shell: 'powershell' },
         // v19 → v20 补的出厂档（要求管理员身份启动，docs/08 §1）
         requireAdmin: true,
@@ -824,7 +871,20 @@ describe('配置迁移链', () => {
       expect(outcome.data['general']).toEqual({
         language: 'zh-CN',
         hotkey: 'Ctrl+Alt+A',
-        chat: { showThinking: true },
+        chat: {
+          showThinking: true,
+          taskSidebar: {
+            terminal: true,
+            subagent: true,
+            browser: true,
+            mcp: true,
+            computer: true,
+            office: true,
+            file: true,
+            other: true,
+            archived: true,
+          },
+        },
         terminal: { shell: 'powershell' },
         // v19 → v20 补的出厂档（docs/08 §1）
         requireAdmin: true,
@@ -1388,6 +1448,7 @@ describe('配置迁移链', () => {
         'v50 → v51：新增独立的液态玻璃开关',
         'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
         'v52 → v53：终端 Shell：AI 命令与手动终端分别选择 PowerShell / CMD',
+        'v53 → v54：任务标签页：补齐工具类型与归档展示偏好（默认全开）',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const agent = outcome.data['agent'] as Record<string, unknown>
@@ -1453,6 +1514,7 @@ describe('配置迁移链', () => {
         'v50 → v51：新增独立的液态玻璃开关',
         'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
         'v52 → v53：终端 Shell：AI 命令与手动终端分别选择 PowerShell / CMD',
+        'v53 → v54：任务标签页：补齐工具类型与归档展示偏好（默认全开）',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       expect(outcome.data['center']).toEqual({
@@ -1908,6 +1970,7 @@ describe('配置迁移链', () => {
         'v50 → v51：新增独立的液态玻璃开关',
         'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
         'v52 → v53：终端 Shell：AI 命令与手动终端分别选择 PowerShell / CMD',
+        'v53 → v54：任务标签页：补齐工具类型与归档展示偏好（默认全开）',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const provider = outcome.data['stt'] as Record<string, unknown> as Record<string, unknown>

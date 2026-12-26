@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 
-export const CONFIG_VERSION = 53 as const
+export const CONFIG_VERSION = 54 as const
 
 /** 终端 Shell 的用户可选项（v53，docs/06 §11、docs/08 §1）。 */
 export const TERMINAL_SHELLS = ['powershell', 'cmd'] as const
@@ -132,6 +132,27 @@ export const AppearanceSchema = z.object({
 })
 export type AppearanceSettings = z.infer<typeof AppearanceSchema>
 
+/**
+ * 右栏「任务」标签页的展示偏好（v54，docs/07 §2.3 / docs/08 §1）。
+ *
+ * 八个工具类型分别过滤运行与归档；`archived` 单独控制归档区。默认全开，保持旧行为。
+ * 暂停项是恢复入口，不受本组过滤。整组只允许用户经设置页修改，AI 不得隐藏自己的活动。
+ */
+export const TaskSidebarPreferencesSchema = z
+  .object({
+    terminal: z.boolean().default(true),
+    subagent: z.boolean().default(true),
+    browser: z.boolean().default(true),
+    mcp: z.boolean().default(true),
+    computer: z.boolean().default(true),
+    office: z.boolean().default(true),
+    file: z.boolean().default(true),
+    other: z.boolean().default(true),
+    archived: z.boolean().default(true),
+  })
+  .default({})
+export type TaskSidebarPreferences = z.infer<typeof TaskSidebarPreferencesSchema>
+
 export const GeneralSchema = z.object({
   language: z.string().min(2),
   launchAtLogin: z.boolean(),
@@ -161,6 +182,8 @@ export const GeneralSchema = z.object({
   chat: z.object({
     /** 对话界面展示思考过程（MessageList 可折叠思考块的门控，docs/07 §2.3）。 */
     showThinking: z.boolean(),
+    /** 右栏任务标签页展示偏好（v54）。 */
+    taskSidebar: TaskSidebarPreferencesSchema,
   }),
 })
 export type GeneralSettings = z.infer<typeof GeneralSchema>
@@ -817,6 +840,8 @@ export const SETTINGS_READONLY_PREFIXES = [
   'general.hotkey',
   // 终端 Shell 是用户显式选择的执行环境（v53）：AI 不得改变自己的 Shell，也不得改用户手动终端偏好。
   'general.terminal.shell',
+  // 任务活动展示是用户观察 Agent 的窗口（v54）：AI 不得自行隐藏自己的工具调用或归档。
+  'general.chat.taskSidebar',
   // 管理员提权（v20，docs/08 §1）：这是 Agent 自己能碰到的权限边界本身 ——
   // AI 把它关掉（或阻止自己重启提权）等于自己降低权限约束面，属自我提权路径。
   // 只保留「用户在设置页手动关」这一条路径（设置页走 `settings:update`）。
@@ -1540,6 +1565,7 @@ const READONLY_PREFIX_REASONS: Record<(typeof SETTINGS_READONLY_PREFIXES)[number
   'general.launchAtLogin': '开机自启不允许通过工具修改',
   'general.hotkey': '全局快捷键不允许通过工具修改',
   'general.terminal.shell': '手动终端 Shell 是用户偏好，不允许通过工具修改',
+  'general.chat.taskSidebar': '任务活动展示由用户控制，Agent 不得隐藏自己的工具调用或归档',
   'general.requireAdmin': '管理员提权是 Agent 自己的权限边界，不允许通过工具关闭（docs/08 §1）',
   'advanced.confirmSensitiveTools': '关闭它等于摘掉敏感工具的确认闸门，不允许通过工具修改',
   'advanced.trace': 'trace 可能记录完整请求与工具输入，不允许通过工具自行开启',

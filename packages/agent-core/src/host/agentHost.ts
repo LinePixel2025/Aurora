@@ -882,8 +882,8 @@ export class KernelAgentHost implements AgentHostContract {
         } else {
           job = reviveJob(paused, requestId, clock)
           // 轮次上限按**本次实际生效的值**重写：老 job 文件里可能存着 v33 时代用户配的 8 / 32，
-          // 留着会让任务面板显示「3 / 8」而循环其实按新的上限在跑 ——
-          // 循环用新值、展示用旧值，数字对不上就是误导。
+          // 留着会让 Job 记录写「3 / 8」而循环其实按新的上限在跑 ——
+          // 循环用新值、诊断数据用旧值，数字对不上就是误导。
           job.maxRounds = maxRoundsLimit
         }
         job.updatedAt = clock().toISOString()
@@ -1199,8 +1199,8 @@ export class KernelAgentHost implements AgentHostContract {
           if (job.stepsDone.length > MAX_JOB_STEPS) {
             job.stepsDone.splice(0, job.stepsDone.length - MAX_JOB_STEPS)
           }
-          // 待办快照（docs/06 §4.1）：JobPanel 那段清单一直在渲染 `job.todos`，
-          // 而这一侧从来没人写过它 —— 面板于是永远显示不出清单。每轮随游标补一份拷贝。
+          // 待办快照（docs/06 §4.1）：桌面完整任务账本已移除，`job.todos` 仍作为
+          // 诊断 / 历史兼容字段随游标补一份拷贝。
           const snapshot = await this.readJobTodos(sessionId)
           // 空清单且上一份也空 → 不进补丁：不让"没有清单"的会话每轮多写一个空数组
           const carry =

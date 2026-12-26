@@ -3,10 +3,10 @@
  *
  * 记账全在 `ctxTabsCore.ts`（纯逻辑、有单测），这里只把它接成响应式，并给出三个调用方
  * 真正需要的动作：开 / 关 / 激活，以及「别越开越多」的复用判定（`ensureKind` /
- * `lastUsedOf` —— 左栏「任务」入口与 `show_preview` 都走它）。
+ * `lastUsedOf` —— `show_preview` 等复用入口都走它）。
  *
  * 刻意**不落 localStorage**（与左栏 / 右栏宽度记忆不同）：浏览器 / 终端标签的恢复会在启动时
- * 偷偷加载页面、拉起 shell，收益不抵惊扰；标签是窗口级的临时工作集，重启回到初始四标签。
+ * 偷偷加载页面、拉起 shell，收益不抵惊扰；标签是窗口级的临时工作集，重启回到初始标签集。
  */
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import {
@@ -88,7 +88,7 @@ export function useCtxTabs(): UseCtxTabs {
     activeId.value = result.activeId
 
     // 把「最近使用」里已经消失的 id 清掉，并把回落后的激活项记回去 ——
-    // 否则 show_preview / 任务入口会指着一个不存在的标签去找。
+    // 否则 show_preview 等复用入口会指着一个不存在的标签去找。
     const kept: Record<string, string> = {}
     for (const [kind, tabId] of Object.entries(lastUsed.value)) {
       if (tabs.value.some((tab) => tab.id === tabId)) kept[kind] = tabId

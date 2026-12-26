@@ -71,6 +71,27 @@ describe('SettingsSchema / defaults 一致性', () => {
     expect(createDefaultSettings().version).toBe(CONFIG_VERSION)
   })
 
+  it('任务标签页展示偏好默认全开，且只能由用户设置（v54）', () => {
+    expect(createDefaultSettings().general.chat.taskSidebar).toEqual({
+      terminal: true,
+      subagent: true,
+      browser: true,
+      mcp: true,
+      computer: true,
+      office: true,
+      file: true,
+      other: true,
+      archived: true,
+    })
+    expect(canWriteSettingPath('general.chat.taskSidebar.terminal')).toBe(false)
+    expect(canWriteSettingPath('general.chat.taskSidebar.archived')).toBe(false)
+    expect(settingsReadonlyReason('general.chat.taskSidebar.terminal')).toContain(
+      '不得隐藏自己的工具调用',
+    )
+    // 相邻的对话展示偏好仍维持既有可写口径，不整组误伤。
+    expect(canWriteSettingPath('general.chat.showThinking')).toBe(true)
+  })
+
   it('Center 地址固定、官方模型默认开启（v47）', () => {
     const center = createDefaultSettings().center
     expect(center.serverUrl).toBe(CENTER_SERVER_URL)

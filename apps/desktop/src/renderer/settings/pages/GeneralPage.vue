@@ -2,7 +2,7 @@
 import AppearancePicker from '../components/AppearancePicker.vue'
 import PreferenceSwitch from '../components/PreferenceSwitch.vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import type { HotkeyStatus } from '@aurora/shared'
+import type { HotkeyStatus, TaskSidebarPreferences } from '@aurora/shared'
 import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
 import PreferenceRow from '../components/PreferenceRow.vue'
@@ -24,6 +24,18 @@ const error = ref<string | null>(null)
 const revision = ref(0)
 type General = NonNullable<typeof general.value>
 type Patch = Parameters<typeof settingsStore.update>[0]
+type TaskKindKey = Exclude<keyof TaskSidebarPreferences, 'archived'>
+
+const TASK_KIND_OPTIONS: readonly { key: TaskKindKey; label: string }[] = [
+  { key: 'terminal', label: '终端命令' },
+  { key: 'subagent', label: '子代理' },
+  { key: 'browser', label: '浏览器与网页' },
+  { key: 'mcp', label: 'MCP / 插件' },
+  { key: 'computer', label: '电脑操作' },
+  { key: 'office', label: 'Office 文档' },
+  { key: 'file', label: '文件读写与搜索' },
+  { key: 'other', label: '其他工具' },
+]
 
 let pending = Promise.resolve()
 function commit(build: () => Patch) {
@@ -45,6 +57,21 @@ function saveEdge(patch: Partial<General['edgeBar']>) {
 
 function saveQuiet(quietHours: { start: string; end: string } | null) {
   commit(() => ({ advanced: { ...settingsStore.settings!.advanced, quietHours } }))
+}
+
+function saveTaskSidebar(patch: Partial<TaskSidebarPreferences>) {
+  commit(() => ({
+    general: {
+      chat: {
+        ...general.value!.chat,
+        taskSidebar: { ...general.value!.chat.taskSidebar, ...patch },
+      },
+    },
+  }))
+}
+
+function toggleTaskKind(key: TaskKindKey, checked: boolean) {
+  saveTaskSidebar({ [key]: checked })
 }
 
 function saveHotkey(event: Event) {
@@ -118,6 +145,40 @@ async function toggleEdgeBar(): Promise<void> {
         <PreferenceSwitch
           :checked="appearance?.awarenessGlow"
           @change="commit(() => ({ appearance: { awarenessGlow: !appearance?.awarenessGlow } }))"
+        />
+      </PreferenceRow>
+    </section>
+
+    <section class="section-card">
+      <h2 class="section-title">任务标签页</h2>
+      <p class="section-desc">选择右栏「任务」标签页中显示的工具任务。</p>
+
+      <div class="task-kind-grid" role="group" aria-label="显示的任务类型">
+        <label
+          v-for="option in TASK_KIND_OPTIONS"
+          :key="option.key"
+          class="task-kind-option"
+          :class="{ checked: general?.chat.taskSidebar[option.key] !== false }"
+        >
+          <input
+            type="checkbox"
+            :data-field="`general.chat.taskSidebar.${option.key}`"
+            :checked="general?.chat.taskSidebar[option.key] !== false"
+            @change="toggleTaskKind(option.key, ($event.target as HTMLInputElement).checked)"
+          />
+          <span>{{ option.label }}</span>
+        </label>
+      </div>
+
+      <PreferenceRow
+        data-field="general.chat.taskSidebar.archived"
+        label="显示已归档任务"
+        inline-hint
+        hint="关闭后任务完成即从标签页隐藏"
+      >
+        <PreferenceSwitch
+          :checked="general?.chat.taskSidebar.archived !== false"
+          @change="saveTaskSidebar({ archived: general?.chat.taskSidebar.archived === false })"
         />
       </PreferenceRow>
     </section>
@@ -303,6 +364,49 @@ async function toggleEdgeBar(): Promise<void> {
 
 <style scoped>
 /* 页面骨架与区组样式由设置窗统一提供（settings.css），页面不再各写一套圆角 / 投影。 */
+
+.task-kind-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 6px;
+  margin: 2px 0 10px;
+}
+
+.task-kind-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--pref-line);
+  border-radius: var(--radius-sm);
+  background: var(--fill-1);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.task-kind-option:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.task-kind-option.checked {
+  border-color: color-mix(in srgb, var(--aurora-blue) 32%, var(--pref-line));
+  background: color-mix(in srgb, var(--aurora-blue) 8%, var(--fill-1));
+  color: var(--text-primary);
+}
+
+.task-kind-option input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--aurora-blue);
+  cursor: pointer;
+}
 
 .save-error {
   position: sticky;

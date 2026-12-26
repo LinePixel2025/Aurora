@@ -152,8 +152,7 @@ export const RUNTIME_CACHE_LIMIT = 8
 /**
  * 暂停原因 → 用户可读文案（docs/06 §4.1 的 Job 契约）。
  *
- * `done` 事件的提示与「任务」面板（`JobPanel.vue` 的「暂停原因」一行）**共用这一份**：
- * 同一句话在两处各写一遍迟早会漂移（面板说「轮次上限」、提示说「预算」）。
+ * `done` 事件的提示统一用这一份：同一句话在不同入口各写一遍迟早会漂移。
  */
 export const PENDING_REASON_TEXT: Record<NonNullable<AgentJob['pendingReason']>, string> = {
   'max-rounds': '已达到轮次上限，已暂停',

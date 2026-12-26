@@ -1766,6 +1766,47 @@ const migrateV52ToV53: Migration = {
   },
 }
 
+/**
+ * v53 → v54：右栏「任务」标签页展示偏好。
+ *
+ * 只补已有 `general.chat`；九个布尔键缺失或非法时回落 true，已有合法值原样保留。
+ * 缺失的外层分组留给 Schema 默认值兜底，不凭空造半截对象。
+ */
+const migrateV53ToV54: Migration = {
+  from: 53,
+  to: 54,
+  describe: '任务标签页：补齐工具类型与归档展示偏好（默认全开）',
+  transform(raw) {
+    const next: Record<string, unknown> = { ...raw }
+    const general = asRecord(raw['general'])
+    const chat = asRecord(general?.['chat'])
+    if (general !== undefined && chat !== undefined) {
+      const current = asRecord(chat['taskSidebar']) ?? {}
+      const keys = [
+        'terminal',
+        'subagent',
+        'browser',
+        'mcp',
+        'computer',
+        'office',
+        'file',
+        'other',
+        'archived',
+      ] as const
+      const taskSidebar: Record<string, boolean> = {}
+      for (const key of keys) {
+        taskSidebar[key] = typeof current[key] === 'boolean' ? current[key] : true
+      }
+      next['general'] = {
+        ...general,
+        chat: { ...chat, taskSidebar },
+      }
+    }
+    next['version'] = 54
+    return next
+  },
+}
+
 export const MIGRATIONS: Migration[] = [
   migrateV0ToV1,
   migrateV1ToV2,
@@ -1820,6 +1861,7 @@ export const MIGRATIONS: Migration[] = [
   migrateV50ToV51,
   migrateV51ToV52,
   migrateV52ToV53,
+  migrateV53ToV54,
 ]
 
 export interface MigrationOutcome {
