@@ -218,7 +218,7 @@ const analysisProgress = computed<
 
 const awarenessHint = computed(() => {
   const status = awarenessStatus.value
-  if (status === null) return '正在读取文件自感知状态'
+  if (status === null) return '正在读取文件分析状态'
   if (!status.enabled || !status.consentAccepted) return '在设置中开启后，才会分析选定目录'
   if (status.waitingForAgent) return '前台 Agent 正在工作，自感知队列已暂停'
   if (!status.knowledgeDirAvailable) return '知识库目录不存在，文件仍不会出网'
@@ -597,7 +597,7 @@ onUnmounted(() => {
                 <FolderSearch :size="15" :stroke-width="1.8" />
               </span>
               <span class="hero-copy">
-                <span class="eyebrow">文件自感知</span>
+                <span class="eyebrow">文件分析</span>
                 <strong>{{ awarenessLabel }}</strong>
               </span>
               <StatusDot :tone="awarenessTone" :size="7" :title="awarenessLabel" />
@@ -781,7 +781,7 @@ onUnmounted(() => {
                 <span class="insight-tone" :class="`t-${item.tone}`" aria-hidden="true" />
               </button>
             </div>
-            <p v-else class="empty">开启文件自感知后，这里会显示最近理解的文件。</p>
+            <p v-else class="empty">开启文件分析后，这里会显示最近理解的文件。</p>
             <button
               v-if="insightTotal > 5"
               type="button"

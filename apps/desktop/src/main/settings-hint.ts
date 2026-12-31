@@ -28,6 +28,7 @@ export const SETTINGS_HINT = [
   '- notifications.customSoundPath（自定义提示音文件的绝对路径；空串 = 默认提示音。仅支持 wav/mp3/ogg/m4a/aac/flac/webm 且 ≤2MB，文件不可用时自动回落默认音）',
   '- notifications.smartEnabled / smartWindow / smartDuringClass / smartSummarize / smartDelayMinutes（智慧提醒：免打扰总开关；时段 start/end "HH:mm" + daily 每天重复 / armedDate YYYY-MM-DD 一次性；上课期间不提醒；结束后由 Agent 总结；期结束后延迟投递分钟数 0–120，0 = 立即）',
   '- notifications.taskDoneEnabled / taskDoneBackgroundOnly（任务完成提醒开关；是否仅在主界面不在前台时提醒）',
+  '- notifications.quietHintDurationMs / quietHintParticles（轻声提醒的停留时长毫秒 15000–600000；柔光粒子开关）',
   '- modes.current（切换当前模式）',
   '- modes.classroom.*（课堂模式设置：watchDir、subjects、schedule.*、preClassReminder、preClassLeadMinutes、preClassOpenFolder、classification.*）',
   // `agent.tools` 一律逐条列举，**不用通配写法**：`terminal` 下现在还有**只读**的

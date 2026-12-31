@@ -266,7 +266,11 @@ export interface AgentHost {
    * 并已按当前生效模型的 `modelParams.<模型 id>.vision`（v23 起按模型绑定）判定过是否下发；内核经注入的 `loadImages` 读成内容。
    */
   send(
-    request: SendMessageRequest & { extraContext?: string; images?: readonly string[] },
+    request: SendMessageRequest & {
+      extraContext?: string
+      images?: readonly string[]
+      requestId?: string
+    },
   ): Promise<{ requestId: string }>
   abort(requestId: string): boolean
   onEvent(listener: (event: AgentEvent) => void): () => void

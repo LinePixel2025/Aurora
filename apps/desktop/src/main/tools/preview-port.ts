@@ -4,7 +4,7 @@
  *
  * 目标校验（与 `file-preview.ts` / `file-list.ts` 同源）：
  * - `http(s)://` 直接放行（其它协议，含 `file:` 与 `javascript:`，在这里就被拒）；
- * - 其余按**本地文件**处理：相对路径以会话工作目录为基准，且必须落在会话**边界根**之内
+ * - 其余按**本地文件**处理：相对路径以会话工作目录为基准，默认限制在会话边界内，Agent 可跨项目读取
  *   （复用 `resolveWithin` 的 realpath 前缀校验，与文件工具同一道闸门）；
  * - 文件必须存在且是普通文件；通过后转成 `file://` URL 交给渲染层。
  *
@@ -26,6 +26,7 @@ export interface PreviewPresentPayload {
 }
 
 export interface PreviewPortDeps {
+  allowOutsideReads?: boolean
   /** 会话**工作目录**（相对路径的解析基准；子代理由装配层剥回父会话） */
   workspaceDirOf: (sessionId: string) => string
   /** 会话**边界根**（本地文件必须落在其内；子代理由装配层剥回父会话） */
@@ -70,8 +71,9 @@ export function createPreviewPort(deps: PreviewPortDeps): PreviewPort {
         return { url: href, display: href, openedIn: 'panel' }
       }
 
+      const unrestricted = deps.allowOutsideReads === true
       const root = deps.boundaryRootOf(options.sessionId)
-      if (root === undefined || root.trim() === '') {
+      if (!unrestricted && (root === undefined || root.trim() === '')) {
         throw new Error('当前会话没有可用的工作目录，无法展示本地文件；请先绑定项目')
       }
       const path = isAbsolute(trimmed)
@@ -79,7 +81,7 @@ export function createPreviewPort(deps: PreviewPortDeps): PreviewPort {
         : resolve(deps.workspaceDirOf(options.sessionId), trimmed)
       const guard: WorkspaceGuardOptions = { workspaceRoot: () => root }
       try {
-        await resolveWithin(path, false, guard, options.sessionId)
+        await resolveWithin(path, unrestricted, guard, options.sessionId)
       } catch (error) {
         if (isPathOutsideError(error)) {
           throw new Error(

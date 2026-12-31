@@ -12,18 +12,21 @@
  * - **实时**：数据源是 `useChat` 的 `subagentRuns`（live 优先、历史快照补齐），
  *   运行中每次事件都会刷新这份 prop，因此面板不需要自己轮询。
  */
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Bot, Clock, Cpu, ShieldCheck, FilePenLine } from '@aurora/shared/browser'
 import type { SubagentRun } from '../../shared/composables/chatRuntime.js'
 import SubagentConversation from '../../shared/components/SubagentConversation.vue'
+import SubagentQueue from './SubagentQueue.vue'
 
 const props = defineProps<{
   runs: SubagentRun[]
+  sessionId: string
   /** 要看的运行；null = 最近一次运行 */
   focus: { callId: string; taskId: string } | null
 }>()
 
 const emit = defineEmits<{ (event: 'title', title: string): void }>()
+const hasQueue = ref(false)
 
 /**
  * 选中哪次运行：先按焦点精确命中（callId 优先，空 callId 的老快照按 taskId），
@@ -78,6 +81,7 @@ watch(selected, (run) => emit('title', run?.agentName?.trim() ?? ''), { immediat
 
 <template>
   <div class="subagent-panel" data-field="chat.subagent-panel">
+    <SubagentQueue :session-id="props.sessionId" read-only @presence="hasQueue = $event" />
     <template v-if="selected">
       <header class="panel-head">
         <Bot :size="14" :stroke-width="1.7" aria-hidden="true" />
@@ -128,7 +132,7 @@ watch(selected, (run) => emit('title', run?.agentName?.trim() ?? ''), { immediat
     </template>
 
     <!-- 空态：没有可看的运行（切到没派过子代理的会话 / 历史被清掉） -->
-    <div v-else class="panel-empty" data-field="chat.subagent-panel-empty">
+    <div v-else-if="!hasQueue" class="panel-empty" data-field="chat.subagent-panel-empty">
       <p class="tiny muted">当前会话还没有子代理运行。</p>
       <p class="tiny muted">对话里出现子代理时，点它的名称徽章就能在这里看它干活。</p>
     </div>

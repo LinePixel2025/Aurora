@@ -9,7 +9,8 @@
  * 任何探测失败都只记 debug 日志并保留该项在 `unknown` 里。
  */
 import os from 'node:os'
-import { execFile } from 'node:child_process'
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createInterface } from 'node:readline'
 import { promises as dns } from 'node:dns'
 import type systeminformation from 'systeminformation'
 import type { ClassIslandBridgeSnapshot, Logger, PerceptionSummary } from '@aurora/shared'
@@ -44,7 +45,7 @@ const FOREGROUND_MARKER = 'AURORA_FG|'
  * 调 `GetForegroundWindow` / `GetWindowTextW` / `GetWindowThreadProcessId`；
  * `active-win`（文档原定首选）是原生模块、杀软误报风险高，v1 直接走 PowerShell。
  */
-export const FOREGROUND_PROBE_SCRIPT = `$ErrorActionPreference = 'SilentlyContinue'
+const FOREGROUND_SETUP = `$ErrorActionPreference = 'SilentlyContinue'
 try { $OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 Add-Type -TypeDefinition @"
@@ -57,7 +58,8 @@ public static class AuroraForeground {
   [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr hWnd, out int processId);
 }
 "@
-$handle = [AuroraForeground]::GetForegroundWindow()
+`
+const FOREGROUND_QUERY = `$handle = [AuroraForeground]::GetForegroundWindow()
 $buffer = New-Object System.Text.StringBuilder 1024
 [void][AuroraForeground]::GetWindowTextW($handle, $buffer, 1024)
 $processId = 0
@@ -67,6 +69,7 @@ $proc = Get-Process -Id $processId -ErrorAction SilentlyContinue
 if ($proc) { $name = $proc.ProcessName }
 Write-Output ('${FOREGROUND_MARKER}' + $name + '|' + $buffer.ToString())`
 
+export const FOREGROUND_PROBE_SCRIPT = FOREGROUND_SETUP + FOREGROUND_QUERY
 export interface PerceptionOptions {
   logger: Logger
   /** 网络探测间隔，默认 30s */
@@ -426,6 +429,51 @@ function timeRange(start: string | undefined, end: string | undefined): string {
 }
 
 /** 执行 PowerShell 脚本并返回 stdout（超时/失败一律抛错，由调用方降级）。 */
+// Reuse the Win32 bindings while activity sampling is enabled.
+export class ForegroundSampler {
+  private child?: ChildProcessWithoutNullStreams
+  private finish?: (value: PerceptionSummary['foreground']) => void
+  private start() {
+    const script =
+      FOREGROUND_SETUP + 'while ($null -ne [Console]::ReadLine()) {\n' + FOREGROUND_QUERY + '\n}'
+    const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      windowsHide: true,
+    })
+    this.child = proc
+    const stop = () => {
+      if (this.child === proc) this.close()
+    }
+    proc.on('error', stop)
+    proc.on('exit', stop)
+    proc.stdin.on('error', stop)
+    proc.stderr.resume()
+    createInterface({ input: proc.stdout }).on('line', (line) => {
+      if (this.child === proc && line.startsWith(FOREGROUND_MARKER))
+        this.finish?.(parseForegroundProbe(line))
+    })
+    return proc
+  }
+  async sample(): Promise<PerceptionSummary['foreground']> {
+    if (process.platform !== 'win32' || this.finish) return undefined
+    const child = this.child ?? this.start()
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => this.close(), 5000)
+      this.finish = (value) => {
+        clearTimeout(timer)
+        this.finish = undefined
+        resolve(value)
+      }
+      child.stdin.write('sample\n')
+    })
+  }
+  close() {
+    const proc = this.child
+    this.child = undefined
+    this.finish?.(undefined)
+    proc?.kill()
+  }
+}
+
 function runPowerShell(script: string): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     execFile(

@@ -249,6 +249,8 @@ interface HelloBody {
     inputAttachments: boolean
     /** 支持远程项目登记与目录浏览；旧客户端缺省 false */
     projectManagement?: boolean
+    /** 支持受限远程续跑（session.resumeJob，阶段 03 T03.6，docs/12 §6.6）；旧客户端缺省 false */
+    resumeJob?: boolean
   }
 }
 
@@ -567,6 +569,8 @@ export function createCenterServer(options: CenterServerOptions): RunningCenterS
         // 能力位随 hello 上报（旧客户端缺省 false）；真实 `status` 到达后整体覆盖
         inputAttachments: hello.capabilities.inputAttachments,
         projectManagement: hello.capabilities.projectManagement,
+        // 受限远程续跑能力位（阶段 03，docs/12 §6.6）：旧客户端缺省 false，真实 status 到达后覆盖
+        ...(hello.capabilities.resumeJob === true ? { resumeJob: true } : {}),
       },
       // 同 agent：占位快照，客户端连上后的第一条 `status` 会整体覆盖（含生效 LLM）
       llm: { activeProviderId: '', model: '', reasoningEffort: 'auto' },
@@ -2472,6 +2476,8 @@ function readHello(raw: Record<string, unknown>): HelloBody | undefined {
       // 旧 hello 没有这个键 = 不支持：服务器据此拒绝带附件的 session.input（E_UNSUPPORTED）
       inputAttachments: capabilitiesRaw['inputAttachments'] === true,
       projectManagement: capabilitiesRaw['projectManagement'] === true,
+      // 旧 hello 没有这个键 = 不支持：服务器据此拒绝 session.resumeJob（E_UNSUPPORTED）
+      resumeJob: capabilitiesRaw['resumeJob'] === true,
     },
   }
 }

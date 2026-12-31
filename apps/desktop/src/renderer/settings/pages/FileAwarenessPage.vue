@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useBackgroundOrganizer } from '../../shared/composables/useBackgroundOrganizer.js'
+import ActivityPanel from '../components/ActivityPanel.vue'
 import PreferenceHelp from '../components/PreferenceHelp.vue'
 import PreferenceSwitch from '../components/PreferenceSwitch.vue'
 /** 文件自感知设置页（v28，docs/06 §26、docs/07 §2.5）。 */
@@ -18,6 +20,7 @@ const records = ref<FileAwarenessRecord[]>([])
 const notes = ref<FileAwarenessNote[]>([])
 const error = ref<string | null>(null)
 const message = ref<string | null>(null)
+const { organizing, organizeHint, organizeBackground } = useBackgroundOrganizer(error, message)
 const recordsOpen = ref(false)
 const resetConfirming = ref(false)
 const resetting = ref(false)
@@ -290,153 +293,36 @@ onUnmounted(() => {
     <AppToast v-if="message" tone="ok">{{ message }}</AppToast>
 
     <section class="section-card">
-      <h2 class="section-title">启用与授权</h2>
-      <p class="section-desc">
-        开启后，图片和可解析文档会发给所选后台模型；老式 doc/ppt/xls 只记录使用与变化。
-      </p>
-      <PreferenceRow
-        data-field="fileAwareness.contentConsentAccepted"
-        label="正文分析授权"
-        hint="只对本页选定目录生效；关闭后停止提取与出网"
-      >
-        <label class="check">
-          <PreferenceSwitch
-            :checked="config?.contentConsentAccepted ?? false"
-            @change="setConsent(($event.target as HTMLInputElement).checked)"
-          />
-          我同意把选定目录内文档正文和图片发送给所选后台模型
-        </label>
-      </PreferenceRow>
-      <PreferenceRow
-        data-field="fileAwareness.enabled"
-        label="文件自感知"
-        hint="修改配置后即时生效；关闭时队列暂停但不会丢"
-      >
-        <label class="check">
-          <PreferenceSwitch
-            :checked="config?.enabled ?? false"
-            @change="setEnabled(($event.target as HTMLInputElement).checked)"
-          />
-          启用后台监听与分析
-        </label>
-      </PreferenceRow>
-    </section>
-
-    <section class="section-card">
-      <h2 class="section-title">扫描位置</h2>
-      <p class="section-desc">最多选择 3 个目录；首次扫描会把已有图片和可解析文档加入队列。</p>
-      <PreferenceRow as="div" data-field="fileAwareness.watchedDirs" label="监控目录">
-        <div class="stack">
-          <div v-for="dir in config?.watchedDirs ?? []" :key="dir" class="row spread">
-            <code class="mono path">{{ dir }}</code>
-            <PreferenceButton size="sm" variant="ghost" @click="removeDirectory(dir)"
-              >移除</PreferenceButton
-            >
-          </div>
+      <div class="row spread">
+        <div>
+          <h2 class="section-title">后台记忆</h2>
+          <p class="section-desc">
+            行为与文件共 {{ status?.noteCount ?? notes.length }} 条 ·
+            {{ status?.expiredNoteCount ?? 0 }} 条已过期 · {{ status?.conflictCount ?? 0 }} 个冲突
+          </p>
+        </div>
+        <div class="row wrap">
           <PreferenceButton
             size="sm"
-            :disabled="(config?.watchedDirs.length ?? 0) >= 3"
-            @click="addDirectory"
+            data-action="organize-background"
+            :title="organizeHint"
+            :disabled="organizing || resetting"
+            @click="organizeBackground"
+            >{{ organizing ? '整理中…' : '一键整理' }}</PreferenceButton
           >
-            添加目录
-          </PreferenceButton>
-        </div>
-      </PreferenceRow>
-      <PreferenceRow
-        as="div"
-        data-field="fileAwareness.knowledgeDir"
-        label="Markdown 知识库"
-        hint="按文件格式与首次感知日期分文件夹，建议放在 Documents/Aurora/文件记忆"
-      >
-        <div class="row spread">
-          <code class="mono path">{{ config?.knowledgeDir || '尚未选择' }}</code>
-          <PreferenceButton size="sm" @click="pickKnowledgeDir">选择目录</PreferenceButton>
-        </div>
-      </PreferenceRow>
-      <PreferenceRow
-        data-field="fileAwareness.includeRecent"
-        label="Windows 最近使用"
-        hint="只记录目录外 Office 文件路径，不自动分析正文"
-      >
-        <PreferenceSwitch
-          :checked="config?.includeRecent ?? false"
-          @change="save({ includeRecent: ($event.target as HTMLInputElement).checked })"
-        />
-      </PreferenceRow>
-      <PreferenceRow
-        data-field="fileAwareness.suggestionsEnabled"
-        label="服务气泡"
-        hint="只在模型给出可行动建议时显示"
-      >
-        <PreferenceSwitch
-          :checked="config?.suggestionsEnabled ?? false"
-          @change="save({ suggestionsEnabled: ($event.target as HTMLInputElement).checked })"
-        />
-      </PreferenceRow>
-    </section>
-
-    <section class="section-card">
-      <h2 class="section-title">
-        后台模型<PreferenceHelp
-          label="后台模型"
-          text="所选模型不可用时暂停分析，不会改用主模型。"
-        />
-      </h2>
-      <PreferenceRow
-        data-field="fileAwareness.backgroundModel.providerId"
-        label="模型服务"
-        inline-hint
-        hint="文件正文只会发送给这里显式选择的服务"
-      >
-        <select
-          class="input"
-          :value="config?.backgroundModel.providerId ?? ''"
-          @change="setBackgroundProvider(($event.target as HTMLSelectElement).value)"
-        >
-          <option v-if="(config?.backgroundModel.providerId ?? '') === ''" value="" disabled>
-            请选择后台模型
-          </option>
-          <option
-            v-if="(config?.backgroundModel.providerId ?? '') !== '' && backgroundProvider === null"
-            :value="config?.backgroundModel.providerId ?? ''"
+          <PreferenceButton size="sm" @click="windowStore.show('activity-review')"
+            >后台对话</PreferenceButton
           >
-            所选服务不存在（{{ config?.backgroundModel.providerId }}）
-          </option>
-          <option v-for="provider in providers" :key="provider.id" :value="provider.id">
-            {{ provider.id }}
-          </option>
-        </select>
-      </PreferenceRow>
-      <PreferenceRow
-        v-if="(config?.backgroundModel.providerId ?? '') !== ''"
-        data-field="fileAwareness.backgroundModel.model"
-        label="分析模型"
-      >
-        <select
-          class="input"
-          :value="config?.backgroundModel.model ?? ''"
-          @change="setBackgroundModel(($event.target as HTMLSelectElement).value)"
-        >
-          <option value="">请选择模型</option>
-          <option v-for="model in backgroundModels" :key="model" :value="model">
-            {{ model }}
-          </option>
-        </select>
-      </PreferenceRow>
-    </section>
-
-    <section class="section-card">
-      <h2 class="section-title">
-        后台预算<PreferenceHelp
-          label="后台预算"
-          text="每日额度和单文件上限控制模型成本；队列跨重启保留。"
-        />
-      </h2>
+          <PreferenceButton size="sm" @click="openMemory">打开记忆库</PreferenceButton>
+        </div>
+      </div>
+      <p class="section-desc">{{ organizeHint }}</p>
       <PreferenceRow
         data-field="fileAwareness.defaultMemoryTtlDays"
-        label="记忆默认有效期"
+        label="后台记忆默认有效期"
         unit="天"
-        hint="0 = 永不过期；跟随默认的记忆在重新分析后自动续期"
+        inline-hint
+        hint="0 表示永不过期，前台 Agent 记忆不受影响"
       >
         <input
           class="input input-num"
@@ -452,66 +338,240 @@ onUnmounted(() => {
           "
         />
       </PreferenceRow>
-      <PreferenceRow data-field="fileAwareness.dailyAnalysisLimit" label="每日分析上限" unit="次">
-        <input
-          class="input"
-          type="number"
-          min="1"
-          max="200"
-          :value="config?.dailyAnalysisLimit ?? 20"
-          @change="save({ dailyAnalysisLimit: Number(($event.target as HTMLInputElement).value) })"
-        />
-      </PreferenceRow>
-      <PreferenceRow data-field="fileAwareness.maxFileMb" label="单文件上限" unit="MB">
-        <input
-          class="input"
-          type="number"
-          min="1"
-          max="500"
-          :value="config?.maxFileMb ?? 100"
-          @change="save({ maxFileMb: Number(($event.target as HTMLInputElement).value) })"
-        />
-      </PreferenceRow>
-      <div class="row wrap">
-        <PreferenceButton size="sm" @click="scanNow">立即扫描</PreferenceButton>
-        <PreferenceButton size="sm" variant="ghost" @click="openKnowledge"
-          >打开知识库文件夹</PreferenceButton
-        >
-        <PreferenceButton size="sm" variant="ghost" @click="clearHistory"
-          >清空历史</PreferenceButton
-        >
-        <PreferenceButton
-          v-if="!resetConfirming"
-          size="sm"
-          variant="danger"
-          data-action="awareness.reset"
-          :disabled="resetting"
-          @click="requestReset"
-        >
-          重置自感知系统
-        </PreferenceButton>
-      </div>
-      <div v-if="resetConfirming" class="reset-confirm">
-        <p>将删除全部笔记、分析历史、用量与后台分析会话；配置和源文件保留，重置后不会自动重建。</p>
-        <div class="row wrap">
-          <PreferenceButton
-            size="sm"
-            variant="danger"
-            data-action="awareness.reset-confirm"
-            :disabled="resetting"
-            @click="resetSystem"
-          >
-            {{ resetting ? '正在重置…' : '确认重置' }}
-          </PreferenceButton>
-          <PreferenceButton size="sm" variant="ghost" :disabled="resetting" @click="cancelReset">
-            取消
-          </PreferenceButton>
-        </div>
-      </div>
     </section>
+    <ActivityPanel
+      :files-enabled="!!config?.enabled && !!config.contentConsentAccepted"
+      :model="config?.backgroundModel.model || ''"
+      :provider="config?.backgroundModel.providerId || ''"
+    />
+    <details class="analysis-options">
+      <summary>
+        后台模型与文件分析
+        <span class="tiny muted"
+          >{{ config?.enabled ? '已开启' : '未开启' }} · 目录、模型与预算</span
+        >
+      </summary>
+      <div class="page">
+        <section class="section-card">
+          <h2 class="section-title">启用与授权</h2>
+          <p class="section-desc">
+            开启后，图片和可解析文档会发给所选后台模型；老式 doc/ppt/xls 只记录使用与变化。
+          </p>
+          <PreferenceRow
+            data-field="fileAwareness.contentConsentAccepted"
+            label="正文分析授权"
+            hint="只对本页选定目录生效；关闭后停止提取与出网"
+          >
+            <label class="check">
+              <PreferenceSwitch
+                :checked="config?.contentConsentAccepted ?? false"
+                @change="setConsent(($event.target as HTMLInputElement).checked)"
+              />
+              我同意把选定目录内文档正文和图片发送给所选后台模型
+            </label>
+          </PreferenceRow>
+          <PreferenceRow
+            data-field="fileAwareness.enabled"
+            label="后台文件分析"
+            hint="修改配置后即时生效；关闭时队列暂停但不会丢"
+          >
+            <label class="check">
+              <PreferenceSwitch
+                :checked="config?.enabled ?? false"
+                @change="setEnabled(($event.target as HTMLInputElement).checked)"
+              />
+              启用后台监听与分析
+            </label>
+          </PreferenceRow>
+        </section>
+
+        <section class="section-card">
+          <h2 class="section-title">扫描位置</h2>
+          <p class="section-desc">最多选择 3 个目录；首次扫描会把已有图片和可解析文档加入队列。</p>
+          <PreferenceRow as="div" data-field="fileAwareness.watchedDirs" label="监控目录">
+            <div class="stack">
+              <div v-for="dir in config?.watchedDirs ?? []" :key="dir" class="row spread">
+                <code class="mono path">{{ dir }}</code>
+                <PreferenceButton size="sm" variant="ghost" @click="removeDirectory(dir)"
+                  >移除</PreferenceButton
+                >
+              </div>
+              <PreferenceButton
+                size="sm"
+                :disabled="(config?.watchedDirs.length ?? 0) >= 3"
+                @click="addDirectory"
+              >
+                添加目录
+              </PreferenceButton>
+            </div>
+          </PreferenceRow>
+          <PreferenceRow
+            as="div"
+            data-field="fileAwareness.knowledgeDir"
+            label="Markdown 知识库"
+            hint="按文件格式与首次感知日期分文件夹，建议放在 Documents/Aurora/文件记忆"
+          >
+            <div class="row spread">
+              <code class="mono path">{{ config?.knowledgeDir || '尚未选择' }}</code>
+              <PreferenceButton size="sm" @click="pickKnowledgeDir">选择目录</PreferenceButton>
+            </div>
+          </PreferenceRow>
+          <PreferenceRow
+            data-field="fileAwareness.includeRecent"
+            label="Windows 最近使用"
+            hint="只记录目录外 Office 文件路径，不自动分析正文"
+          >
+            <PreferenceSwitch
+              :checked="config?.includeRecent ?? false"
+              @change="save({ includeRecent: ($event.target as HTMLInputElement).checked })"
+            />
+          </PreferenceRow>
+          <PreferenceRow
+            data-field="fileAwareness.suggestionsEnabled"
+            label="文件建议"
+            hint="只在模型给出可行动建议时显示"
+          >
+            <PreferenceSwitch
+              :checked="config?.suggestionsEnabled ?? false"
+              @change="save({ suggestionsEnabled: ($event.target as HTMLInputElement).checked })"
+            />
+          </PreferenceRow>
+        </section>
+
+        <section class="section-card">
+          <h2 class="section-title">
+            后台模型<PreferenceHelp
+              label="后台模型"
+              text="所选模型不可用时暂停分析，不会改用主模型。"
+            />
+          </h2>
+          <PreferenceRow
+            data-field="fileAwareness.backgroundModel.providerId"
+            label="模型服务"
+            inline-hint
+            hint="文件正文只会发送给这里显式选择的服务"
+          >
+            <select
+              class="input"
+              :value="config?.backgroundModel.providerId ?? ''"
+              @change="setBackgroundProvider(($event.target as HTMLSelectElement).value)"
+            >
+              <option v-if="(config?.backgroundModel.providerId ?? '') === ''" value="" disabled>
+                请选择后台模型
+              </option>
+              <option
+                v-if="
+                  (config?.backgroundModel.providerId ?? '') !== '' && backgroundProvider === null
+                "
+                :value="config?.backgroundModel.providerId ?? ''"
+              >
+                所选服务不存在（{{ config?.backgroundModel.providerId }}）
+              </option>
+              <option v-for="provider in providers" :key="provider.id" :value="provider.id">
+                {{ provider.id }}
+              </option>
+            </select>
+          </PreferenceRow>
+          <PreferenceRow
+            v-if="(config?.backgroundModel.providerId ?? '') !== ''"
+            data-field="fileAwareness.backgroundModel.model"
+            label="分析模型"
+          >
+            <select
+              class="input"
+              :value="config?.backgroundModel.model ?? ''"
+              @change="setBackgroundModel(($event.target as HTMLSelectElement).value)"
+            >
+              <option value="">请选择模型</option>
+              <option v-for="model in backgroundModels" :key="model" :value="model">
+                {{ model }}
+              </option>
+            </select>
+          </PreferenceRow>
+        </section>
+
+        <section class="section-card">
+          <h2 class="section-title">
+            后台预算<PreferenceHelp
+              label="后台预算"
+              text="每日额度和单文件上限控制模型成本；队列跨重启保留。"
+            />
+          </h2>
+          <PreferenceRow
+            data-field="fileAwareness.dailyAnalysisLimit"
+            label="每日分析上限"
+            unit="次"
+          >
+            <input
+              class="input"
+              type="number"
+              min="1"
+              max="200"
+              :value="config?.dailyAnalysisLimit ?? 20"
+              @change="
+                save({ dailyAnalysisLimit: Number(($event.target as HTMLInputElement).value) })
+              "
+            />
+          </PreferenceRow>
+          <PreferenceRow data-field="fileAwareness.maxFileMb" label="单文件上限" unit="MB">
+            <input
+              class="input"
+              type="number"
+              min="1"
+              max="500"
+              :value="config?.maxFileMb ?? 100"
+              @change="save({ maxFileMb: Number(($event.target as HTMLInputElement).value) })"
+            />
+          </PreferenceRow>
+          <div class="row wrap">
+            <PreferenceButton size="sm" @click="scanNow">立即扫描</PreferenceButton>
+            <PreferenceButton size="sm" variant="ghost" @click="openKnowledge"
+              >打开知识库文件夹</PreferenceButton
+            >
+            <PreferenceButton size="sm" variant="ghost" @click="clearHistory"
+              >清空运行记录</PreferenceButton
+            >
+            <PreferenceButton
+              v-if="!resetConfirming"
+              size="sm"
+              variant="danger"
+              data-action="awareness.reset"
+              :disabled="resetting"
+              @click="requestReset"
+            >
+              重置自感知系统
+            </PreferenceButton>
+          </div>
+          <div v-if="resetConfirming" class="reset-confirm">
+            <p>
+              将删除全部笔记、分析历史、用量与后台分析会话；配置和源文件保留，重置后不会自动重建。
+            </p>
+            <div class="row wrap">
+              <PreferenceButton
+                size="sm"
+                variant="danger"
+                data-action="awareness.reset-confirm"
+                :disabled="resetting"
+                @click="resetSystem"
+              >
+                {{ resetting ? '正在重置…' : '确认重置' }}
+              </PreferenceButton>
+              <PreferenceButton
+                size="sm"
+                variant="ghost"
+                :disabled="resetting"
+                @click="cancelReset"
+              >
+                取消
+              </PreferenceButton>
+            </div>
+          </div>
+        </section>
+      </div>
+    </details>
 
     <section class="section-card">
-      <h2 class="section-title">运行状态</h2>
+      <h2 class="section-title">后台工作</h2>
       <dl class="status-grid">
         <div>
           <dt>监听</dt>
@@ -574,19 +634,6 @@ onUnmounted(() => {
         <FileAwarenessRecordList :records="records.slice(0, 5)" @analyze="analyzeRecord" />
       </div>
     </section>
-
-    <section class="section-card">
-      <div class="row spread">
-        <div>
-          <h2 class="section-title">记忆库</h2>
-          <p class="section-desc">
-            {{ status?.noteCount ?? notes.length }} 篇笔记 ·
-            {{ status?.conflictCount ?? 0 }} 个手工修改冲突
-          </p>
-        </div>
-        <PreferenceButton size="sm" @click="openMemory">打开记忆库</PreferenceButton>
-      </div>
-    </section>
   </section>
 
   <Teleport to="body">
@@ -621,6 +668,22 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.analysis-options > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 14px 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: var(--bg-overlay);
+}
+.analysis-options[open] > summary {
+  margin-bottom: 12px;
+}
+.analysis-options span {
+  margin-left: 8px;
+  font-weight: 400;
+}
+
 .page {
   display: grid;
   gap: var(--space-4);

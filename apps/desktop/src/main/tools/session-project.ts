@@ -51,6 +51,8 @@ export interface SessionProjectDeps {
    * 之前 `agentLoop` 已经读过该会话，缓存必然已就绪；异步路径请用 `projectIdOf` 预热）。
    */
   getProjectId: (sessionId: string | undefined) => string | undefined
+  /** Resolve an enrolled worktree after checking its original project binding. */
+  worktreeRoot?: (sessionId: string, projectId: string, originalRoot: string) => string | undefined
   /**
    * 取会话空间（`SessionStore.spaceOf` 的同步缓存读；undefined 归一为 `'agent'`）。
    * 与 `getProjectId` 同一条装配层不变量（工具执行前会话必然已装载）。
@@ -68,6 +70,7 @@ export interface SessionProjectDeps {
 }
 
 export interface SessionProjectResolver {
+  sourceProjectRootOf(sessionId: string | undefined): string | undefined
   /**
    * 会话**自身绑定**的项目根（归一后的绝对路径）。
    * 未绑定 / 绑定项已删除 / root 空白 → `undefined`，**刻意不回落全局**——
@@ -95,8 +98,12 @@ export function createSessionProjectResolver(deps: SessionProjectDeps): SessionP
   const rootOfBinding = (projectId: string | undefined): string | undefined =>
     resolveProjectRootById(deps.getSettings(), projectId, { cwd: deps.cwd })
 
-  const projectRootOf = (sessionId: string | undefined): string | undefined =>
-    rootOfBinding(deps.getProjectId(sessionId))
+  const projectRootOf = (sessionId: string | undefined): string | undefined => {
+    const projectId = deps.getProjectId(sessionId)
+    const root = rootOfBinding(projectId)
+    if (sessionId === undefined || !projectId || root === undefined) return root
+    return deps.worktreeRoot?.(sessionId, projectId, root) ?? root
+  }
 
   /**
    * Work 空间的工作目录（2026-09-30）：`modes.work.workspaceDir`，**不看** `modes.current`
@@ -131,6 +138,7 @@ export function createSessionProjectResolver(deps: SessionProjectDeps): SessionP
   }
 
   return {
+    sourceProjectRootOf: (sessionId) => rootOfBinding(deps.getProjectId(sessionId)),
     projectRootOf,
 
     boundaryRoot(sessionId) {

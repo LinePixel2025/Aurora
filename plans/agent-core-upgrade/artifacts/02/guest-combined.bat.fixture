@@ -1,0 +1,16 @@
+@echo off
+if not exist C:\aurora.lab exit /b 1
+cd /d C:\OEM
+if not exist guest mkdir guest
+cd guest
+if not exist out\main\index.js tar -xf %~dp0runtime.zip > %~dp0extract.txt 2>&1
+copy /y %~dp0index.js out\main\index.js
+set AURORA_GUEST=test-vm
+set PROBE_DRIVE=%~d0
+set AURORA_SMOKE=1
+set AURORA_SMOKE_PHASE=guest-focus
+set ELECTRON_ENABLE_LOGGING=1
+echo BEGIN > %~dp0focus.txt
+start "" /wait C:\OEM\electron.exe C:\OEM\guest\out\main\index.js > %~dp0trace.txt 2>&1
+echo EXIT %ERRORLEVEL% >> %~dp0focus.txt
+type %~dp0focus.txt

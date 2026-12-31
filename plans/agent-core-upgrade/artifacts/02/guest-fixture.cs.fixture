@@ -1,0 +1,13 @@
+using System;
+using System.Windows.Forms;
+using System.IO;
+class AuroraFixture {
+ [STAThread] static void Main() {
+  var f=new Form{Text="AuroraFixture",TopMost=true};
+  var t=new TextBox{Dock=DockStyle.Fill,Multiline=true};
+  f.Controls.Add(t);
+  t.TextChanged+=(s,e)=>File.WriteAllText(@"C:\OEM\readback.txt",t.Text);
+  f.Shown+=(s,e)=>{f.Activate();t.Focus();File.WriteAllText(@"C:\OEM\readback.txt","");};
+  Application.Run(f);
+ }
+}

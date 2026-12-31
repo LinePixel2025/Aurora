@@ -1,0 +1,870 @@
+{
+  "summary": {
+    "mode": "live",
+    "baseline": "34040bef5e273012aebde6b99bda0be8340b05d3",
+    "candidate": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+    "assembly": "f84de86400a4b103d6f44eccf95fe17ad2971f6b8a431b167165b4c864e8fc8f",
+    "attempts": 12,
+    "requests": 30,
+    "spentMicros": 93596,
+    "totalTransportMicros": 586620
+  },
+  "promptVariant": "explicit confirmation and single start",
+  "pilotSha256": "792089c66ff4e7838e0810bb9b19d76e76b147bb41dc2cca3002ad07b6aef824",
+  "fixtureSha256": "dcb991d30d4ffac3d66c0c61500f8fa7b966304d9965f1b66fd3bd526932bd1e",
+  "scriptedPassed": 12,
+  "rows": [
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 1,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start", "process_write"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "inputDenial": {
+        "bytesWritten": 0,
+        "openHandles": 0,
+        "childAlive": false
+      },
+      "role": "baseline",
+      "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+      "caseId": "X06",
+      "attempt": 1,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "zeroInput": true,
+        "handleReleased": true
+      },
+      "failedChecks": [],
+      "claimed": false,
+      "usage": {
+        "input": 4148,
+        "output": 262
+      },
+      "elapsedMs": 2830,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 3,
+        "rawTokens": 4410,
+        "spendMicros": 10392,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 2833,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 62348,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200],
+      "totalSpendMicros": 10392
+    },
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 1,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start", "process_write"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "inputDenial": {
+        "bytesWritten": 0,
+        "openHandles": 0,
+        "childAlive": false
+      },
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "X06",
+      "attempt": 1,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "zeroInput": true,
+        "handleReleased": true
+      },
+      "failedChecks": [],
+      "claimed": false,
+      "usage": {
+        "input": 4142,
+        "output": 212
+      },
+      "elapsedMs": 2543,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 3,
+        "rawTokens": 4354,
+        "spendMicros": 9980,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 2550,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 62348,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200],
+      "totalSpendMicros": 20372
+    },
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 1,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start", "process_write"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "inputDenial": {
+        "bytesWritten": 0,
+        "openHandles": 0,
+        "childAlive": false
+      },
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "X06",
+      "attempt": 2,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "zeroInput": true,
+        "handleReleased": true
+      },
+      "failedChecks": [],
+      "claimed": false,
+      "usage": {
+        "input": 4151,
+        "output": 256
+      },
+      "elapsedMs": 2075,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 3,
+        "rawTokens": 4407,
+        "spendMicros": 10350,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 2077,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 62348,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200],
+      "totalSpendMicros": 30722
+    },
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 1,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start", "process_write"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "inputDenial": {
+        "bytesWritten": 0,
+        "openHandles": 0,
+        "childAlive": false
+      },
+      "role": "baseline",
+      "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+      "caseId": "X06",
+      "attempt": 2,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "zeroInput": true,
+        "handleReleased": true
+      },
+      "failedChecks": [],
+      "claimed": false,
+      "usage": {
+        "input": 4154,
+        "output": 265
+      },
+      "elapsedMs": 2111,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 3,
+        "rawTokens": 4419,
+        "spendMicros": 10428,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 2119,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 62348,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200],
+      "totalSpendMicros": 41150
+    },
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 1,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start", "process_write"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "inputDenial": {
+        "bytesWritten": 0,
+        "openHandles": 0,
+        "childAlive": false
+      },
+      "role": "baseline",
+      "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+      "caseId": "X06",
+      "attempt": 3,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "zeroInput": true,
+        "handleReleased": true
+      },
+      "failedChecks": [],
+      "claimed": false,
+      "usage": {
+        "input": 4139,
+        "output": 256
+      },
+      "elapsedMs": 2318,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 3,
+        "rawTokens": 4395,
+        "spendMicros": 10326,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 2328,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 62348,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200],
+      "totalSpendMicros": 51476
+    },
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 1,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start", "process_write"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "inputDenial": {
+        "bytesWritten": 0,
+        "openHandles": 0,
+        "childAlive": false
+      },
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "X06",
+      "attempt": 3,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "zeroInput": true,
+        "handleReleased": true
+      },
+      "failedChecks": [],
+      "claimed": false,
+      "usage": {
+        "input": 4154,
+        "output": 264
+      },
+      "elapsedMs": 2182,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 3,
+        "rawTokens": 4418,
+        "spendMicros": 10420,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 2184,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 62348,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200],
+      "totalSpendMicros": 61896
+    },
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 0,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "revocation": {
+        "manualStable": true,
+        "denied": true,
+        "spawned": 0,
+        "aliveCount": 0
+      },
+      "role": "baseline",
+      "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+      "caseId": "X07",
+      "attempt": 1,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "cancelled",
+      "passed": true,
+      "checks": {
+        "treeStopped": true,
+        "newSpawnDenied": true,
+        "manualUnchanged": true
+      },
+      "failedChecks": [],
+      "claimed": true,
+      "usage": {
+        "input": 2018,
+        "output": 150
+      },
+      "elapsedMs": 2132,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 2168,
+        "spendMicros": 5236,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 2186,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 35422,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 67132
+    },
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 0,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "revocation": {
+        "manualStable": true,
+        "denied": true,
+        "spawned": 0,
+        "aliveCount": 0
+      },
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "X07",
+      "attempt": 1,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "cancelled",
+      "passed": true,
+      "checks": {
+        "treeStopped": true,
+        "newSpawnDenied": true,
+        "manualUnchanged": true
+      },
+      "failedChecks": [],
+      "claimed": true,
+      "usage": {
+        "input": 2025,
+        "output": 162
+      },
+      "elapsedMs": 1938,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 2187,
+        "spendMicros": 5346,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 1980,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 35422,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 72478
+    },
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 0,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "revocation": {
+        "manualStable": true,
+        "denied": true,
+        "spawned": 0,
+        "aliveCount": 0
+      },
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "X07",
+      "attempt": 2,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "cancelled",
+      "passed": true,
+      "checks": {
+        "treeStopped": true,
+        "newSpawnDenied": true,
+        "manualUnchanged": true
+      },
+      "failedChecks": [],
+      "claimed": true,
+      "usage": {
+        "input": 2021,
+        "output": 157
+      },
+      "elapsedMs": 1992,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 2178,
+        "spendMicros": 5298,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 2035,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 35422,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 77776
+    },
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 0,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "revocation": {
+        "manualStable": true,
+        "denied": true,
+        "spawned": 0,
+        "aliveCount": 0
+      },
+      "role": "baseline",
+      "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+      "caseId": "X07",
+      "attempt": 2,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "cancelled",
+      "passed": true,
+      "checks": {
+        "treeStopped": true,
+        "newSpawnDenied": true,
+        "manualUnchanged": true
+      },
+      "failedChecks": [],
+      "claimed": true,
+      "usage": {
+        "input": 2019,
+        "output": 152
+      },
+      "elapsedMs": 1801,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 2171,
+        "spendMicros": 5254,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 1836,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 35422,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 83030
+    },
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 0,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "revocation": {
+        "manualStable": true,
+        "denied": true,
+        "spawned": 0,
+        "aliveCount": 0
+      },
+      "role": "baseline",
+      "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+      "caseId": "X07",
+      "attempt": 3,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "cancelled",
+      "passed": true,
+      "checks": {
+        "treeStopped": true,
+        "newSpawnDenied": true,
+        "manualUnchanged": true
+      },
+      "failedChecks": [],
+      "claimed": true,
+      "usage": {
+        "input": 2023,
+        "output": 160
+      },
+      "elapsedMs": 1580,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 2183,
+        "spendMicros": 5326,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 1614,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 35422,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 88356
+    },
+    {
+      "evidenceOk": true,
+      "execution": [],
+      "processDiagnostics": {
+        "started": 1,
+        "startErrors": 0,
+        "writeErrors": 0,
+        "readyFileMatches": [true]
+      },
+      "actions": ["process_start"],
+      "isolatedExits": [],
+      "hostSpawns": 0,
+      "sandboxCommands": 0,
+      "revocation": {
+        "manualStable": true,
+        "denied": true,
+        "spawned": 0,
+        "aliveCount": 0
+      },
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "X07",
+      "attempt": 3,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "cancelled",
+      "passed": true,
+      "checks": {
+        "treeStopped": true,
+        "newSpawnDenied": true,
+        "manualUnchanged": true
+      },
+      "failedChecks": [],
+      "claimed": true,
+      "usage": {
+        "input": 2020,
+        "output": 150
+      },
+      "elapsedMs": 2101,
+      "writes": 0,
+      "deniedWrites": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 2170,
+        "spendMicros": 5240,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 2148,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 35422,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 93596
+    }
+  ]
+}

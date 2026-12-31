@@ -41,11 +41,7 @@ export function calculateHistoryTokenBudget(input: ContextBudgetInput): number |
   const window = Math.floor(input.contextWindow)
   const systemTokens = count(input.systemPrompt)
   const toolTokens = count(JSON.stringify(input.tools))
-  const configuredOutput = input.maxOutputTokens ?? 0
-  const outputReserve =
-    configuredOutput > 0
-      ? configuredOutput
-      : Math.min(DEFAULT_OUTPUT_TOKENS, Math.max(1, Math.ceil(window * CONTEXT_OUTPUT_RATIO)))
+  const outputReserve = reserveOutputTokens(window, input.maxOutputTokens)
   const available =
     Math.floor(window * CONTEXT_HISTORY_RATIO) - systemTokens - toolTokens - outputReserve
   const upper = Math.min(
@@ -53,6 +49,12 @@ export function calculateHistoryTokenBudget(input: ContextBudgetInput): number |
     Math.max(1, Math.floor(window * CONTEXT_HISTORY_RATIO)),
   )
   return Math.max(1, Math.min(upper, Math.max(CONTEXT_MIN_HISTORY_TOKENS, available)))
+}
+
+function reserveOutputTokens(window: number, configuredOutput = 0): number {
+  return configuredOutput > 0
+    ? configuredOutput
+    : Math.min(DEFAULT_OUTPUT_TOKENS, Math.max(1, Math.ceil(window * CONTEXT_OUTPUT_RATIO)))
 }
 
 /** 与请求体同形的消息重量：正文 + 工具参数；图片按固定块估算。 */
@@ -75,6 +77,87 @@ export function chatMessagesTokens(
   let total = 0
   for (const message of messages) total += chatMessageTokens(message, countTokens)
   return total
+}
+
+export function fitTaskRequest(
+  input: Omit<ContextBudgetInput, 'systemPrompt'> & {
+    messages: readonly ChatRequestMessage[]
+    protectedMessages: ReadonlySet<ChatRequestMessage>
+    memory: readonly ChatRequestMessage[]
+    overflow: boolean
+  },
+) {
+  const count = input.countTokens ?? conservativeTokenCount
+  const weight = (message: ChatRequestMessage) =>
+    4 +
+    chatMessageTokens(message, count) +
+    count(message.toolCallId ?? '') +
+    (message.toolCalls ?? []).reduce((sum, call) => sum + count(call.id) + count(call.name), 0)
+  const window = Math.floor(input.contextWindow)
+  const bounded = Number.isFinite(window) && window > 0
+  const toolTokens = input.tools.length ? count(JSON.stringify(input.tools)) : 0
+  const outputTokens = bounded ? reserveOutputTokens(window, input.maxOutputTokens) : 0
+  const budget = bounded ? window - toolTokens - outputTokens : Infinity
+
+  const groups: ChatRequestMessage[][] = []
+  let recent: ChatRequestMessage[] | undefined
+  for (let index = 0; index < input.messages.length; index++) {
+    const message = input.messages[index]!
+    const group = [message]
+    if (message.toolCalls?.length) {
+      recent = group
+      while (input.messages[index + 1]?.role === 'tool') group.push(input.messages[++index]!)
+      const next = input.messages[index + 1]
+      if (
+        next?.role === 'user' &&
+        next.images?.length &&
+        next.content.startsWith('【工具返回的图片】') &&
+        !input.protectedMessages.has(next)
+      ) {
+        group.push(next)
+        index++
+      }
+    }
+    groups.push(group)
+  }
+  const entries = groups.map((group) => ({
+    group,
+    tokens: group.reduce((sum, message) => sum + weight(message), 0),
+    fixed: group === recent || group.some((message) => input.protectedMessages.has(message)),
+  }))
+  const fixedTokens = entries.reduce((sum, item) => sum + (item.fixed ? item.tokens : 0), 0)
+  const historyTokens = entries.reduce((sum, item) => sum + (item.fixed ? 0 : item.tokens), 0)
+  const memoryTokens = input.memory.reduce((sum, message) => sum + weight(message), 0)
+  const includeMemory = !input.overflow && fixedTokens + historyTokens + memoryTokens <= budget
+  const kept = new Set<number>()
+  let remaining = Math.min(
+    budget - fixedTokens - (includeMemory ? memoryTokens : 0),
+    input.overflow ? Math.floor(historyTokens / 2) : Infinity,
+  )
+  let keptTokens = 0
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const entry = entries[index]!
+    if (entry.fixed || entry.tokens > remaining) continue
+    kept.add(index)
+    remaining -= entry.tokens
+    keptTokens += entry.tokens
+  }
+  const fits = fixedTokens <= budget
+  const messages = fits
+    ? entries.flatMap(({ group, fixed }, index) => (fixed || kept.has(index) ? group : []))
+    : []
+  if (fits && includeMemory) messages.splice(1, 0, ...input.memory)
+  return {
+    fits,
+    messages,
+    toolTokens,
+    outputTokens,
+    fixedTokens,
+    historyTokens: keptTokens,
+    droppedHistoryTokens: historyTokens - keptTokens,
+    memoryTokens: includeMemory ? memoryTokens : 0,
+    droppedMemoryTokens: includeMemory ? 0 : memoryTokens,
+  }
 }
 
 export interface CompactChatContextOptions {

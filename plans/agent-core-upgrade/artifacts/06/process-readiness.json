@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-28",
+  "card": "T06.2",
+  "environment": "Windows 11 x64 AppContainer via PersistentProcessService",
+  "tests": {
+    "pureStateMachine": {
+      "passed": 3,
+      "total": 3
+    },
+    "handleTable": {
+      "passed": 11,
+      "total": 11
+    },
+    "realAppContainer": {
+      "passed": 2,
+      "total": 2
+    }
+  },
+  "trajectories": [
+    {
+      "scenario": "immediate-exit",
+      "observed": "exited-before-ready",
+      "exitCode": 23
+    },
+    {
+      "scenario": "marker-written-then-immediate-exit",
+      "observed": "exited-before-ready",
+      "exitCode": 9
+    },
+    {
+      "scenario": "delayed-marker-1200ms-with-listening-child",
+      "observed": "ready",
+      "minReadyAtMsObserved": ">=900"
+    },
+    {
+      "scenario": "never-ready",
+      "observed": "ready-timeout",
+      "remainingActive": 0
+    },
+    {
+      "scenario": "driver-disabled",
+      "observed": "rejected E_PROCESS_UNAVAILABLE (zero spawn)"
+    }
+  ]
+}

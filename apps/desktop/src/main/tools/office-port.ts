@@ -29,6 +29,7 @@ import type { OfficePool } from '../office-pool.js'
 import type { OfficeWorkerResponse, OfficeWorkerRunRequest } from '../office-protocol.js'
 
 export interface NodeOfficePortOptions extends WorkspaceGuardOptions {
+  allowOutsideReads?: boolean
   pool: OfficePool
   snapshots?: Pick<SnapshotPort, 'capture'>
   logger?: Logger
@@ -58,11 +59,14 @@ export function createNodeOfficePort(options: NodeOfficePortOptions): OfficePort
     input?: { allowOutside?: boolean; sessionId?: string },
   ): Promise<string> => resolveOfficePath(path, input, guard)
 
+  const resolveRead = (path: string, input: OutsideOption) =>
+    resolveOfficePath(path, input, options.allowOutsideReads ? {} : guard)
+
   return {
     resolve,
 
     async read(request: OfficeReadRequest): Promise<OfficeReadResult> {
-      const absolutePath = await resolve(request.path, request)
+      const absolutePath = await resolveRead(request.path, request)
       const format = formatOf(absolutePath)
       await assertRegularFile(absolutePath, maxFileBytes)
       const response = await runWorker(options.pool, {
@@ -109,7 +113,7 @@ export function createNodeOfficePort(options: NodeOfficePortOptions): OfficePort
       const templatePath =
         request.templatePath === undefined
           ? undefined
-          : await resolve(request.templatePath, request)
+          : await resolveRead(request.templatePath, request)
       if (templatePath !== undefined) {
         assertFormatMatchesPath(request.format, templatePath)
         await assertRegularFile(templatePath, maxFileBytes)
@@ -236,7 +240,7 @@ export function createNodeOfficePort(options: NodeOfficePortOptions): OfficePort
     },
 
     async render(request: OfficeRenderRequest): Promise<OfficeRenderResult> {
-      const sourcePath = await resolve(request.path, request)
+      const sourcePath = await resolveRead(request.path, request)
       const format = formatOf(sourcePath)
       await assertRegularFile(sourcePath, maxFileBytes)
       const outputDir = await createRenderDir(options.renderRoot, request.sessionId)

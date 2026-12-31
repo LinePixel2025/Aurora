@@ -72,6 +72,8 @@ export function defaultStatus() {
       // 服务器转发前也按这个能力位裁决 —— 缺省不带 = 旧客户端。
       inputAttachments: true,
       projectManagement: true,
+      // 受限远程续跑（阶段 03 T03.6，docs/12 §6.6）：缺省声明支持；旧客户端场景会摘掉它
+      resumeJob: true,
     },
     llm: { activeProviderId: 'p1', model: 'aurora-test-1', reasoningEffort: 'medium' },
     voice: { stt: true, tts: true },
@@ -98,6 +100,7 @@ const CAPABILITIES = {
   fileTransfer: true,
   inputAttachments: true,
   projectManagement: true,
+  resumeJob: true,
 }
 
 /**
@@ -559,6 +562,10 @@ export class StubClient {
     switch (cmd.kind) {
       case 'session.input':
         return { agentRequestId: 'req-1' }
+      // 受限远程续跑（阶段 03 T03.6，docs/12 §6.6）：回执带新的 agentRequestId；
+      // 同一 requestId 重发时由服务器 hub / 桌面共用服务回放缓存回执，桩机只答首次。
+      case 'session.resumeJob':
+        return { agentRequestId: `req-resume-${cmd.requestId}` }
       case 'session.list':
         return [
           ...fixtureSessionList(this.sessionCount).map((item) => ({

@@ -138,6 +138,8 @@ interface PendingEntry {
   clientId: string
   requestId: string
   timer: NodeJS.Timeout
+  /** 回执结算（成功 / 失败 / 超时）后的可选回调（远程续跑用来清进行中标记 / 缓存回执） */
+  onSettled?: (ok: boolean, data?: unknown, error?: string) => void
 }
 
 /** 纯对象判定（数组 / null / 标量一律不算）：入站消息的形状守卫共用（P0-01 / P1-02） */
@@ -263,6 +265,17 @@ export class Hub {
   >()
   /** 插件面板调用限速：网页连接 → 最近 1 秒内的调用时间戳 */
   private readonly pluginCallLog = new Map<string, number[]>()
+  /**
+   * 远程续跑的回执缓存（阶段 03 T03.6，docs/12 §6.6）：键 = `${clientId}\0${requestId}\0${sessionId}\0${jobId}`。
+   * 同一条网页连接、同一 `requestId` 的重发（断线重连 / 重试）命中缓存时直接回放成功回执
+   * （`data` 带 `replayed: true`），**不再次下发命令**，也就不会创建第二次执行；失败回执不缓存。
+   */
+  private readonly resumeReceipts = new Map<
+    string,
+    { data: Record<string, unknown>; expiresAt: number }
+  >()
+  /** 远程续跑进行中的请求（同一键的重发在首次完成前不再下发第二条命令） */
+  private readonly resumeInFlight = new Map<string, true>()
 
   constructor(private readonly deps: HubDeps) {}
 
@@ -463,6 +476,9 @@ export class Hub {
           ...(message.providerId === undefined ? {} : { providerId: message.providerId }),
           model: message.model,
         })
+        break
+      case 'session.resumeJob':
+        this.forwardResumeJob(conn, message)
         break
       case 'file.prepare':
         if (
@@ -703,6 +719,134 @@ export class Hub {
       default:
         break // 协议只增不改：未知类型忽略
     }
+  }
+
+  /**
+   * 受限远程续跑（阶段 03 T03.6，docs/12 §6.6）：操作者 / 设备 / 会话绑定校验 → 能力位
+   * 与空值守卫 → 重发缓存 / 进行中拦截 → 交给 `forwardCommand`（授权 / 在线 / 回执 / 超时）。
+   *
+   * 绑定口径：设备必须是当前网页用户名下（管理员例外，同 `authorize`），会话属主记账
+   * （`sessionOwners`）必须命中当前用户或回落到该设备登记表的属主，且记账的 `clientId`
+   * 必须就是目标设备 —— 防止拿别人的 jobId 跨设备 / 跨会话续跑。客户端侧的任务归属校验
+   * 仍是最后一道（`job.sessionId !== sessionId` 拒绝）。
+   */
+  private forwardResumeJob(
+    conn: WebConn,
+    message: Extract<CenterWebMessage, { type: 'session.resumeJob' }>,
+  ): void {
+    const { clientId, requestId, sessionId, jobId } = message
+    if (
+      typeof requestId !== 'string' ||
+      requestId === '' ||
+      typeof clientId !== 'string' ||
+      clientId === '' ||
+      typeof sessionId !== 'string' ||
+      sessionId === '' ||
+      !sessionId.startsWith(CENTER_SESSION_PREFIX) ||
+      typeof jobId !== 'string' ||
+      jobId === '' ||
+      jobId.length > 128
+    ) {
+      conn.send({ type: 'result', requestId, ok: false, error: 'E_INVALID_ARGUMENT' })
+      return
+    }
+    const denial = this.authorize(conn, clientId)
+    if (denial !== undefined) {
+      conn.send({ type: 'result', requestId, ok: false, error: denial })
+      return
+    }
+    const record = this.deps.clients.get(clientId)
+    const owner = this.sessionOwners.get(sessionId)
+    if (owner !== undefined) {
+      if (owner.clientId !== clientId) {
+        conn.send({ type: 'result', requestId, ok: false, error: 'E_FORBIDDEN' })
+        return
+      }
+      if (conn.user.role !== 'admin' && owner.userId !== conn.user.id) {
+        conn.send({ type: 'result', requestId, ok: false, error: 'E_FORBIDDEN' })
+        return
+      }
+    } else if (
+      record !== undefined &&
+      conn.user.role !== 'admin' &&
+      record.ownerUserId !== conn.user.id
+    ) {
+      // 未记账的历史会话：回落到设备登记属主，非属主不能借命中的 sessionId 续跑
+      conn.send({ type: 'result', requestId, ok: false, error: 'E_FORBIDDEN' })
+      return
+    }
+    const status = this.statusByClient.get(clientId)
+    if (status?.center.allowRemoteSession === false) {
+      conn.send({ type: 'result', requestId, ok: false, error: 'E_REMOTE_DISABLED' })
+      return
+    }
+    if (status?.center.resumeJob !== true) {
+      // 旧客户端未声明能力：不转发，提示网页端（回桌面操作）
+      conn.send({ type: 'result', requestId, ok: false, error: 'E_UNSUPPORTED' })
+      return
+    }
+    // 键不含 webConnId：网页刷新 / WS 重连后同一 requestId 的重发也应回放原回执，
+    // 而不是让客户端再执行一次（授权与属主绑定在上方已经校验；客户端侧另有同键回执缓存兜底）。
+    const key = `${clientId}\u0000${requestId}\u0000${sessionId}\u0000${jobId}`
+    const now = Date.now()
+    for (const [cachedKey, entry] of this.resumeReceipts) {
+      if (entry.expiresAt <= now) this.resumeReceipts.delete(cachedKey)
+    }
+    const cached = this.resumeReceipts.get(key)
+    if (cached !== undefined) {
+      conn.send({
+        type: 'result',
+        requestId,
+        ok: true,
+        data: { ...cached.data, replayed: true },
+      })
+      return
+    }
+    if (this.resumeInFlight.has(key)) {
+      conn.send({ type: 'result', requestId, ok: false, error: 'E_BUSY' })
+      return
+    }
+    this.resumeInFlight.set(key, true)
+    this.forwardCommand(
+      conn,
+      clientId,
+      { kind: 'session.resumeJob', requestId, sessionId, jobId },
+      undefined,
+      (ok, data, error) => {
+        this.resumeInFlight.delete(key)
+        if (ok && typeof data === 'object' && data !== null) {
+          const record = data as Record<string, unknown>
+          if (typeof record['agentRequestId'] === 'string' && record['agentRequestId'] !== '') {
+            this.rememberResumeReceipt(key, record)
+          }
+        }
+        if (error === 'E_CLIENT_TIMEOUT') {
+          // 超时由 forwardCommand 的定时器统一合成；这里只清进行中标记（不缓存失败）
+        }
+      },
+    )
+  }
+
+  /** 缓存成功的续跑回执（有界 + TTL 10 分钟；只存关联字段，不存任务正文） */
+  private rememberResumeReceipt(key: string, data: Record<string, unknown>): void {
+    const now = Date.now()
+    const entry = {
+      data: {
+        agentRequestId: data['agentRequestId'],
+        sessionId: data['sessionId'],
+        jobId: data['jobId'],
+      },
+      expiresAt: now + 10 * 60_000,
+    }
+    for (const [cachedKey, cached] of this.resumeReceipts) {
+      if (cached.expiresAt <= now) this.resumeReceipts.delete(cachedKey)
+    }
+    while (this.resumeReceipts.size >= 200) {
+      const oldest = this.resumeReceipts.keys().next()
+      if (oldest.done === true) break
+      this.resumeReceipts.delete(oldest.value)
+    }
+    this.resumeReceipts.set(key, entry)
   }
 
   private handleSessionCreate(conn: WebConn, clientId: string, requestId: string): void {
@@ -1006,16 +1150,19 @@ export class Hub {
     clientId: string,
     cmd: CenterCommand,
     precheckError?: string,
+    onSettled?: (ok: boolean, data?: unknown, error?: string) => void,
   ): void {
     const requestId = cmd.requestId
     const denial = precheckError ?? this.authorize(conn, clientId)
     if (denial !== undefined) {
       conn.send({ type: 'result', requestId, ok: false, error: denial })
+      onSettled?.(false, undefined, denial)
       return
     }
     const target = this.clientConns.get(clientId)
     if (target === undefined) {
       conn.send({ type: 'result', requestId, ok: false, error: 'E_CLIENT_OFFLINE' })
+      onSettled?.(false, undefined, 'E_CLIENT_OFFLINE')
       return
     }
     // 会话类命令顺带补记会话属主（create 之外的入口防御：直接打到未 create 的会话时，
@@ -1039,8 +1186,9 @@ export class Hub {
       if (current === undefined || current.timer !== timer) return
       this.pending.delete(key)
       conn.send({ type: 'result', requestId, ok: false, error: 'E_CLIENT_TIMEOUT' })
+      current.onSettled?.(false, undefined, 'E_CLIENT_TIMEOUT')
     }, timeoutMs)
-    this.pending.set(key, { webConnId: conn.id, clientId, requestId, timer })
+    this.pending.set(key, { webConnId: conn.id, clientId, requestId, timer, onSettled })
     target.send({ type: 'cmd', cmd })
   }
 
@@ -1113,6 +1261,7 @@ export class Hub {
             }
             target.send(payload)
           }
+          entry.onSettled?.(message.ok, message.data, message.error)
         }
         break
       }

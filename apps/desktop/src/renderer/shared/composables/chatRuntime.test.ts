@@ -13,6 +13,7 @@ import {
   markActivityViewed,
   matchUserMessageEcho,
   mergeHydratedMessages,
+  PENDING_REASON_TEXT,
   seedActivityRunning,
   USER_MESSAGE_ECHO_WINDOW_MS,
   type ChatEventContext,
@@ -376,5 +377,34 @@ describe('usage 累计口径（阶段 2）', () => {
       cachedTokens: 40,
     })
     expect(rt.usage.latest?.estimated).toBe(true)
+  })
+})
+
+describe('暂停原因文案（阶段 03）', () => {
+  it('needs-reconcile 有明确的用户文案，不落入旧的两态默认', () => {
+    expect(PENDING_REASON_TEXT['needs-reconcile']).toContain('核对')
+    expect(PENDING_REASON_TEXT['needs-reconcile']).not.toBe(PENDING_REASON_TEXT['max-rounds'])
+    expect(PENDING_REASON_TEXT['needs-reconcile']).not.toBe(PENDING_REASON_TEXT['aborted'])
+  })
+
+  it('verification 显示验收暂停，不混同于已核验成功', () => {
+    expect(PENDING_REASON_TEXT.verification).toBe('验收未通过，已暂停')
+  })
+
+  it('done 事件带 needs-reconcile 时写入 pendingNotice，且不把任务当正常收敛', () => {
+    const rt = createSessionRuntime('s')
+    applyChatEvent(
+      rt,
+      {
+        type: 'done',
+        sessionId: 's',
+        requestId: 'r',
+        seq: nextSeq(),
+        pending: true,
+        pendingReason: 'needs-reconcile',
+      },
+      context(),
+    )
+    expect(rt.pendingNotice).toBe(PENDING_REASON_TEXT['needs-reconcile'])
   })
 })

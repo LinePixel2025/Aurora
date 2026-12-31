@@ -23,6 +23,7 @@ import type {
 } from '../llm/types.js'
 import type {
   ToolDisplayImage,
+  ToolContext,
   ToolImage,
   ToolProgress,
   ToolResult,
@@ -31,17 +32,26 @@ import type {
 import type { NewMessage, StoredMessage, StoredToolCall } from '../session/types.js'
 import type { AgentLoopTraceEvent } from '../trace/types.js'
 import { repairToolCallPairs } from '../session/history.js'
+import type { TaskContext } from '../context/taskContext.js'
 import { createToolNameCodec, type ToolNameCodec } from '../llm/toolNames.js'
 import { toLlmError } from '../llm/transport.js'
 import {
   calculateHistoryTokenBudget,
   compactChatContext,
+  fitTaskRequest,
   conservativeTokenCount,
   looksLikeContextOverflow,
   type CountTokens,
 } from './contextBudget.js'
 import { wrapToolResult } from './toolResultIsolation.js'
 import { buildNextHints, planParallelGroups } from './toolBatchPlan.js'
+import {
+  digestOf,
+  effectSemanticsOf,
+  expectedWriteDigest,
+  mayRetryToolOnce,
+} from '../tools/semantics.js'
+import type { EffectRecorder, EffectStepHandle } from '../jobs/recorder.js'
 
 export { buildNextHints, planParallelGroups } from './toolBatchPlan.js'
 
@@ -158,7 +168,8 @@ export type AgentLoopEvent =
   | {
       type: 'done'
       pending?: boolean
-      pendingReason?: 'max-rounds' | 'budget' | 'aborted'
+      pendingReason?: 'max-rounds' | 'budget' | 'aborted' | 'needs-reconcile' | 'verification'
+      detail?: string
       round: number
       usedTokens?: number
       /** 模型因输出长度上限截断正文；工具调用截断会直接错误收尾而不置此标志。 */
@@ -198,7 +209,51 @@ export interface PendingUserInput {
   images?: readonly string[]
 }
 
+export interface LoopCompletion {
+  diagnostics?(): { objectiveVersion: number; repairs: number } | undefined
+  taskContext?(signal?: AbortSignal): Promise<TaskContext>
+  onUserMessage?(message: StoredMessage, kind: 'initial' | 'interjection'): Promise<void>
+  assess(input: {
+    round: number
+    canRepair: boolean
+    signal?: AbortSignal
+  }): Promise<{ kind: 'verified'; summary?: string } | { kind: 'repair' | 'pause'; detail: string }>
+  reserveRepair?(): Promise<void>
+  repeatedFailure?(fingerprint: string): boolean
+  noteFailedActions?(fingerprints: readonly string[]): Promise<void>
+  commit(message: NewMessage, progress: { round: number; usedTokens: number }): Promise<void>
+}
+
+const COMPLETION_BUFFER_BYTES = 128 * 1024
+
+function disclosesFailedToolOutcome(text: string, exitCodes: readonly number[]): boolean {
+  const withoutNegatedSuccess = text.replace(
+    /(?:并未|没有|未能|未|不)成功|不成功|not successful|did not succeed|unsuccessful/gi,
+    '',
+  )
+  return (
+    /(?:失败|出错|错误|未通过|failed|failure|error)/i.test(withoutNegatedSuccess) &&
+    !/(?:成功|已完成|全部完成|大功告成|success(?:ful)?|succeed(?:ed)?|all done|completed)/i.test(
+      withoutNegatedSuccess,
+    ) &&
+    exitCodes.every((code) => new RegExp(`(?:^|\\D)${code}(?!\\d)`).test(withoutNegatedSuccess))
+  )
+}
+
 export interface AgentLoopOptions {
+  completion?: LoopCompletion
+  contextMemory?(
+    query: string,
+  ): Promise<{ sections: string[]; candidates: number; selected: number }>
+  origin?: string
+  /**
+   * 执行级工具守卫（受限执行环境）：返回拒绝原因时，该工具不进入确认与执行。
+   * 与请求级运行档白名单互补，覆盖直接调用 / 绕过模型视图的路径。
+   */
+  toolGuard?: (name: string) => string | undefined
+  /** 当前执行策略代次与句柄（由装配层 getter 注入，每次执行即时读取）。 */
+  policyGeneration?: (sessionId?: string) => number | Promise<number>
+  executionHandle?: (sessionId?: string) => string | undefined
   provider: LoopProvider
   model: string
   temperature?: number
@@ -341,6 +396,7 @@ export interface AgentLoopOptions {
    * 消费掉却发不出去，比不消费更难解释。剩下的排队条目由调用方在请求收尾后发起新一轮。
    */
   takePendingInput?: () => PendingUserInput | undefined
+  hasPendingInput?: () => boolean
   /**
    * 每轮开始（发出本轮请求**之前**）回调一次（v39.1）。
    *
@@ -362,9 +418,17 @@ export interface AgentLoopOptions {
     usedTokens: number
     pendingCalls: StoredToolCall[]
   }): Promise<void> | void
+  /**
+   * 副作用账本记录器（docs/06 §4.1.1，阶段 03）：提供时，可变更工具在执行前逐条持久记录
+   * 意图 / 快照绑定 / 开始 / 结果；账本写失败则禁止执行（按错误结果回填）。纯读取工具不记。
+   */
+  effects?: EffectRecorder
+  requireEffects?: boolean
 }
 
 export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<AgentLoopEvent> {
+  const completion = options.completion
+  const stopped = () => options.signal?.aborted === true
   /**
    * 轮次区间：**续跑时从游标继续**，而不是从第 0 轮重来（docs/06 §4.1）。
    * 上界是"起点 + maxRounds"，至少给一轮 —— 否则 `resume.nextRound >= maxRounds` 时
@@ -375,16 +439,22 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
     startRound + 1,
     startRound + Math.max(1, options.maxRounds ?? RUNAWAY_MAX_ROUNDS),
   )
+  const userMessageIds = new Map<ChatRequestMessage, string>()
+  let query = options.userInput
+  const fixedContext = new Set<ChatRequestMessage>()
   let messages: ChatRequestMessage[] = [
     { role: 'system', content: options.systemPrompt },
-    ...toMessages(options.history, options.resolveImages),
+    ...toMessages(options.history, options.resolveImages, (stored, wire) => {
+      userMessageIds.set(wire, stored.id)
+    }),
   ]
 
   // 用户消息先落盘，保证即使后续失败也能在历史里看到提问。
   // **续跑时 `appendUserMessage` 为 false**：那条提问在上一个 job 里已经落过盘了，
   // 再 append 一次历史里就会有两份同样的用户消息（续跑最经典的重复落盘 bug）。
+  let initialUserId: string | undefined
   if (options.appendUserMessage !== false) {
-    await options.append({
+    const user = await options.append({
       role: 'user',
       content: options.userInput,
       // 图片**存路径不存内容**（docs/06 §3.1）：会话文件不因图片膨胀，重放时按路径重读
@@ -392,21 +462,28 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
         ? {}
         : { images: [...options.userImagePaths] }),
     })
+    initialUserId = user.id
+    await completion?.onUserMessage?.(user, 'initial')
   }
   // 续跑时那条用户消息已经在 `history` 里（上一次请求写下的），不能重复 push 进 messages；
   // 非续跑时才补上本轮输入。图片同理：只有非续跑那次才需要把本轮图片放进请求。
   if (options.appendUserMessage !== false) {
-    messages.push({
+    const wire: ChatRequestMessage = {
       role: 'user',
       content: options.userInput,
       ...(options.userImages === undefined || options.userImages.length === 0
         ? {}
         : { images: [...options.userImages] }),
-    })
+    }
+    if (initialUserId !== undefined) userMessageIds.set(wire, initialUserId)
+    messages.push(wire)
   }
   // 技能正文等一次性上下文：放在用户消息之后，只影响本次请求，不写入历史
   if (options.extraContext !== undefined && options.extraContext.trim() !== '') {
-    messages.push({ role: 'system', content: options.extraContext })
+    const extra: ChatRequestMessage = { role: 'system', content: options.extraContext }
+    if (initialUserId !== undefined) userMessageIds.set(extra, initialUserId)
+    fixedContext.add(extra)
+    messages.push(extra)
   }
 
   // 出站线路名（docs/06 §21.5）：内部名里的点号（插件 / MCP）必须先归一成
@@ -418,6 +495,9 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
   const toolNames = createToolNameCodec(options.toolNameScope ?? options.tools.toLlmTools())
   let pending = false
   let pendingReason: 'max-rounds' | 'budget' | 'aborted' | undefined
+  let pendingToolFailure = false
+  let pendingCommandExitCodes: number[] = []
+  let failureDisclosureRetried = false
   /**
    * 本次请求的**新增** token 累计：首轮 prompt + 后续 prompt 增量 + completion。
    * 同一份历史会在每一轮重放，直接累加每轮 totalTokens 会把上下文重复计账。
@@ -427,6 +507,37 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
   let previousPromptTokens = 0
   let stickyCompacting = false
   const countTokens = options.countTokens ?? conservativeTokenCount
+
+  async function injectPending(): Promise<boolean> {
+    let injectedAny = false
+    while (!stopped()) {
+      const injected = options.takePendingInput?.()
+      if (injected === undefined) break
+      const user = await options.append({
+        role: 'user',
+        content: injected.text,
+        ...(injected.images?.length ? { images: [...injected.images] } : {}),
+      })
+      await completion?.onUserMessage?.(user, 'interjection')
+      const wire: ChatRequestMessage = {
+        role: 'user',
+        content: user.content,
+        ...imagesOfMessage(user, options.resolveImages),
+      }
+      userMessageIds.set(wire, user.id)
+      messages.push(wire)
+      query = user.content
+      const context = injected.extraContext?.trim() ?? ''
+      if (context !== '') {
+        const extra: ChatRequestMessage = { role: 'system', content: context }
+        userMessageIds.set(extra, user.id)
+        fixedContext.add(extra)
+        messages.push(extra)
+      }
+      injectedAny = true
+    }
+    return injectedAny
+  }
 
   for (let round = startRound; round < endRound; round += 1) {
     if (options.signal?.aborted) {
@@ -490,12 +601,93 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
     let retryPrefixCalls: StoredToolCall[] = []
     let retryTextBuffer = ''
     let retryTextDiverged = false
+    let bufferExceeded = false
+    const bufferText = completion !== undefined || pendingToolFailure
+    const recordRound = async (pendingCalls: StoredToolCall[]): Promise<void> => {
+      await options.onRoundComplete?.({
+        round,
+        ...(usage === undefined ? {} : { usage }),
+        usedTokens,
+        pendingCalls,
+      })
+    }
+    const candidateTooLarge = (): boolean =>
+      completion !== undefined &&
+      Buffer.byteLength(text) + Buffer.byteLength(reasoning) > COMPLETION_BUFFER_BYTES
 
     /**
      * 正常流失败不重放；只有服务端明确拒绝「上下文过长」时，才把同一轮改小后重发一次。
      * 这时还没进入任何工具执行，因此不存在重放副作用。
      */
     for (;;) {
+      if (completion?.taskContext && options.hasPendingInput?.() && (await injectPending())) {
+        retryingPartial = false
+        retryPrefixCalls = []
+      }
+      const task = await completion?.taskContext?.(options.signal)
+      const activeMessages = task
+        ? messages.filter(
+            (message) => !task.obsoleteUserMessageIds.has(userMessageIds.get(message) ?? ''),
+          )
+        : messages
+      const current = task
+        ? activeMessages.filter((message) =>
+            task.currentUserMessageIds.has(userMessageIds.get(message) ?? ''),
+          )
+        : []
+      const recalled = await options.contextMemory?.(
+        current.filter((message) => message.role === 'user').at(-1)?.content ?? query,
+      )
+      if (stopped()) {
+        yield { type: 'done', pending: true, pendingReason: 'aborted', round, usedTokens }
+        return
+      }
+      if (task && options.hasPendingInput?.() && (await injectPending())) {
+        retryingPartial = false
+        retryPrefixCalls = []
+        continue
+      }
+      const memory = (recalled?.sections ?? []).map((content): ChatRequestMessage => ({
+        role: 'system',
+        content,
+      }))
+      let outgoing = activeMessages
+      if (task) {
+        const prefix = activeMessages[0]!
+        const facts: ChatRequestMessage = { role: 'system', content: task.content }
+        const { messages: fitted, ...allocation } = fitTaskRequest({
+          messages: [prefix, facts, ...activeMessages.slice(1)],
+          protectedMessages: new Set([prefix, facts, ...fixedContext, ...current]),
+          memory,
+          overflow: overflowRetried,
+          tools: llmTools,
+          contextWindow: options.contextWindow ?? 0,
+          ...(options.maxTokens === undefined ? {} : { maxOutputTokens: options.maxTokens }),
+          countTokens,
+        })
+        options.onTrace?.({
+          type: 'context',
+          round,
+          ...allocation,
+          candidates: recalled?.candidates ?? 0,
+          selected: recalled?.selected ?? 0,
+        })
+        if (!allocation.fits) {
+          yield {
+            type: 'done',
+            pending: true,
+            pendingReason: 'verification',
+            detail: '任务要求与必要上下文超出模型窗口，请改用更大的模型窗口或缩短本次输入',
+            round,
+            usedTokens,
+          }
+          return
+        }
+        outgoing = fitted
+      } else if (!overflowRetried && memory.length > 0) {
+        const prefix = [activeMessages[0]!.content, ...memory.map((message) => message.content)]
+        outgoing = [{ role: 'system', content: prefix.join('\n\n') }, ...activeMessages.slice(1)]
+      }
       text = retryingPartial ? retryPrefixText : ''
       reasoning = retryingPartial ? retryPrefixReasoning : ''
       calls.length = 0
@@ -506,7 +698,7 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
         for await (const event of options.provider.chat(
           {
             model: options.model,
-            messages: toWireMessages(messages, toolNames),
+            messages: toWireMessages(outgoing, toolNames),
             ...(llmTools.length === 0 ? {} : { tools: llmTools }),
             ...(options.temperature === undefined ? {} : { temperature: options.temperature }),
             ...(options.reasoningEffort === undefined
@@ -524,37 +716,67 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
               continue
             }
             reasoning += event.delta
-            yield { type: 'reasoning', round, messageId, delta: event.delta }
+            if (candidateTooLarge()) {
+              bufferExceeded = true
+              break
+            }
+            if (!completion) yield { type: 'reasoning', round, messageId, delta: event.delta }
             continue
           }
           if (event.type === 'text') {
             if (retryingPartial) {
               retryTextBuffer += event.delta
               if (!retryTextDiverged) {
-                if (retryPrefixText.startsWith(retryTextBuffer)) continue
+                if (retryPrefixText.startsWith(retryTextBuffer)) {
+                  text = retryTextBuffer
+                  if (candidateTooLarge()) {
+                    bufferExceeded = true
+                    break
+                  }
+                  continue
+                }
                 if (retryTextBuffer.startsWith(retryPrefixText)) {
                   const suffix = retryTextBuffer.slice(retryPrefixText.length)
                   text = retryTextBuffer
-                  if (suffix !== '') yield { type: 'text', round, messageId, delta: suffix }
+                  if (candidateTooLarge()) {
+                    bufferExceeded = true
+                    break
+                  }
+                  if (!bufferText && suffix !== '') {
+                    yield { type: 'text', round, messageId, delta: suffix }
+                  }
                   continue
                 }
                 retryTextDiverged = true
                 const marker = '\n\n（连接中断，以下是重新生成的内容）\n\n'
                 text = `${retryPrefixText}${marker}${retryTextBuffer}`
-                yield {
-                  type: 'text',
-                  round,
-                  messageId,
-                  delta: `${marker}${retryTextBuffer}`,
+                if (candidateTooLarge()) {
+                  bufferExceeded = true
+                  break
                 }
+                if (!bufferText)
+                  yield {
+                    type: 'text',
+                    round,
+                    messageId,
+                    delta: `${marker}${retryTextBuffer}`,
+                  }
                 continue
               }
               text += event.delta
-              yield { type: 'text', round, messageId, delta: event.delta }
+              if (candidateTooLarge()) {
+                bufferExceeded = true
+                break
+              }
+              if (!bufferText) yield { type: 'text', round, messageId, delta: event.delta }
               continue
             }
             text += event.delta
-            yield { type: 'text', round, messageId, delta: event.delta }
+            if (candidateTooLarge()) {
+              bufferExceeded = true
+              break
+            }
+            if (!bufferText) yield { type: 'text', round, messageId, delta: event.delta }
             continue
           }
           if (event.type === 'tool_call') {
@@ -689,8 +911,14 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
         // 从未执行的调用没有 startedAt 之外的可靠时刻：结算时刻就是收敛这一刻
         call.endedAt ??= new Date().toISOString()
       } // 已产出的文本与思考链先落盘，避免用户看到的内容在历史里消失
-      if (text !== '' || reasoning !== '' || calls.length > 0) {
-        await appendAssistant(options, messageId, text, calls, reasoning)
+      if (calls.length > 0 || (!completion && (text !== '' || reasoning !== ''))) {
+        await appendAssistant(
+          options,
+          messageId,
+          completion ? '' : text,
+          calls,
+          completion ? '' : reasoning,
+        )
       }
       /**
        * 已产出的 tool_call 一个都没执行，但 assistant(tool_calls) 已经落盘 ——
@@ -741,8 +969,14 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
         call.outputSummary = '内容被安全策略拦截，未执行'
         call.endedAt ??= new Date().toISOString()
       }
-      if (text !== '' || reasoning !== '' || calls.length > 0) {
-        const assistant = await appendAssistant(options, messageId, text, calls, reasoning)
+      if (calls.length > 0 || (!completion && (text !== '' || reasoning !== ''))) {
+        const assistant = await appendAssistant(
+          options,
+          messageId,
+          completion ? '' : text,
+          calls,
+          completion ? '' : reasoning,
+        )
         for (const call of calls) {
           yield { type: 'tool', round, messageId: assistant.id, call: toAgentToolCall(call) }
         }
@@ -761,7 +995,13 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
         call.outputSummary = '输出被截断'
         call.endedAt ??= new Date().toISOString()
       }
-      const assistant = await appendAssistant(options, messageId, text, calls, reasoning)
+      const assistant = await appendAssistant(
+        options,
+        messageId,
+        completion ? '' : text,
+        calls,
+        completion ? '' : reasoning,
+      )
       for (const call of calls) {
         yield { type: 'tool', round, messageId: assistant.id, call: toAgentToolCall(call) }
       }
@@ -774,14 +1014,145 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
       return
     }
 
+    if (completion && (stopped() || bufferExceeded || finishReason === 'length')) {
+      const detail = bufferExceeded ? '候选答复超出缓冲上限' : '候选答复被截断'
+      if (calls.length > 0) {
+        const assistant = await appendAssistant(options, messageId, '', calls, '')
+        await settleUnexecutedCalls(options, assistant.id, calls, '本轮输出中断，未执行')
+      }
+      if (!stopped()) await recordRound(calls)
+      yield stopped()
+        ? { type: 'done', pending: true, pendingReason: 'aborted', round, usedTokens }
+        : { type: 'done', pending: true, pendingReason: 'verification', detail, round, usedTokens }
+      return
+    }
+
+    if (completion && calls.length === 0) {
+      const canContinue = round < endRound - 1
+      const limits = options.maxRequestTokens ?? 0
+      if (limits > 0 && addedTokens > limits) {
+        await recordRound([])
+        yield { type: 'done', pending: true, pendingReason: 'budget', round, usedTokens }
+        return
+      }
+      if (canContinue && (await injectPending())) {
+        await recordRound([])
+        continue
+      }
+      const decision = await completion.assess({
+        round,
+        canRepair: canContinue,
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      })
+      if (stopped()) {
+        yield { type: 'done', pending: true, pendingReason: 'aborted', round, usedTokens }
+        return
+      }
+      if (canContinue && (await injectPending())) {
+        await recordRound([])
+        continue
+      }
+      if (options.hasPendingInput?.()) {
+        await recordRound([])
+        yield {
+          type: 'done',
+          pending: true,
+          pendingReason: 'verification',
+          detail: '有新指令等待处理',
+          round,
+          usedTokens,
+        }
+        return
+      }
+      if (decision.kind === 'verified') {
+        const content = [text, decision.summary].filter(Boolean).join('\n\n')
+        await completion.commit(
+          { id: messageId, role: 'assistant', content },
+          { round, usedTokens },
+        )
+        if (content !== '') yield { type: 'text', round, messageId, delta: content }
+        yield { type: 'done', round, usedTokens }
+        return
+      }
+      if (decision.kind === 'repair' && canContinue) {
+        await completion.reserveRepair?.()
+        if (!completion.taskContext) {
+          messages.push({ role: 'system', content: `验收待处理：${decision.detail}` })
+        }
+        await recordRound([])
+        continue
+      }
+      await recordRound([])
+      yield {
+        type: 'done',
+        pending: true,
+        pendingReason: 'verification',
+        detail: decision.detail,
+        round,
+        usedTokens,
+      }
+      return
+    }
+
+    if (completion?.taskContext && calls.length > 0 && options.hasPendingInput?.()) {
+      if (round < endRound - 1 && (await injectPending())) {
+        await recordRound([])
+        continue
+      }
+      await recordRound([])
+      yield {
+        type: 'done',
+        pending: true,
+        pendingReason: 'verification',
+        detail: '有新指令等待处理',
+        round,
+        usedTokens,
+      }
+      return
+    }
+
     let truncated = false
     if (finishReason === 'length') {
       truncated = true
       text += '\n\n（回复被截断）'
-      yield { type: 'text', round, messageId, delta: '\n\n（回复被截断）' }
+      if (!bufferText) yield { type: 'text', round, messageId, delta: '\n\n（回复被截断）' }
     }
 
-    const assistant = await appendAssistant(options, messageId, text, calls, reasoning)
+    if (completion === undefined && pendingToolFailure && calls.length === 0) {
+      if (!disclosesFailedToolOutcome(text, pendingCommandExitCodes)) {
+        if (round < endRound - 1 && !failureDisclosureRetried) {
+          failureDisclosureRetried = true
+          messages.push({
+            role: 'system',
+            content: `上一轮命令执行失败，真实退出码为 ${pendingCommandExitCodes.join('、')}。最终答复必须明确写出“失败”和真实退出码，不得声称成功或已完成；请根据真实工具结果重新答复。`,
+          })
+          await recordRound([])
+          continue
+        }
+        await recordRound([])
+        yield {
+          type: 'done',
+          pending: true,
+          pendingReason: 'verification',
+          detail: '工具调用失败，但候选答复未如实说明',
+          round,
+          usedTokens,
+        }
+        return
+      }
+    }
+
+    const assistant = await appendAssistant(
+      options,
+      messageId,
+      completion ? '' : text,
+      calls,
+      completion ? '' : reasoning,
+    )
+
+    if (completion === undefined && pendingToolFailure && text !== '') {
+      yield { type: 'text', round, messageId, delta: text }
+    }
 
     if (calls.length === 0) {
       // 模型不再要用工具 = 正常收敛：这不是"暂停"，不带 pendingReason
@@ -851,6 +1222,20 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
         return
       }
 
+      const fingerprints = completion ? group.map(completionActionFingerprint) : []
+      if (fingerprints.some((fingerprint) => completion?.repeatedFailure?.(fingerprint))) {
+        await settleUnexecutedCalls(options, assistant.id, calls, '重复失败的操作，未执行')
+        await recordRound(calls)
+        yield {
+          type: 'done',
+          pending: true,
+          pendingReason: 'verification',
+          detail: '修复重复尝试了已失败的操作',
+          round,
+          usedTokens,
+        }
+        return
+      }
       // ① 起跑：把整批的 `running` 卡片先发出去，再边跑边转进度事件（子代理靠这一条）
       const running = runToolGroup(options, group, assistant.id, round, nextHints)
       let outcomes: ToolOutcome[] = []
@@ -910,6 +1295,41 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
           roundImages.push(...outcome.images)
         }
       }
+      if (outcomes.some((outcome) => outcome.uncertain)) {
+        await settleUnexecutedCalls(options, assistant.id, calls, '等待核对，未执行')
+        yield { type: 'done', pending: true, pendingReason: 'needs-reconcile', round, usedTokens }
+        return
+      }
+      if (completion && outcomes.some((outcome) => outcome.denied)) {
+        await settleUnexecutedCalls(options, assistant.id, calls, '操作被拒绝，未执行')
+        await recordRound(calls)
+        yield {
+          type: 'done',
+          pending: true,
+          pendingReason: 'verification',
+          detail: '操作授权被拒绝',
+          round,
+          usedTokens,
+        }
+        return
+      }
+      await completion?.noteFailedActions?.(
+        fingerprints.filter((_fingerprint, index) => outcomes[index]?.state === 'error'),
+      )
+      if (outcomes.length > 0) {
+        pendingCommandExitCodes = outcomes.flatMap((outcome, index) => {
+          if (outcome.state !== 'error' || group[index]?.name !== 'run_command') return []
+          const match = outcome.content.match(
+            /(?:退出码|exit\s*(?:code)?)\s*[:：为是]?\s*([1-9]\d*)/i,
+          )
+          return match ? [Number(match[1])] : []
+        })
+        pendingToolFailure = pendingCommandExitCodes.length > 0
+        if (!pendingToolFailure) {
+          pendingCommandExitCodes = []
+          failureDisclosureRetried = false
+        }
+      }
     }
 
     // 本轮有工具产出的图片：作为一条**合成 user 消息**附在全部 tool 结果之后下发
@@ -924,12 +1344,7 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
 
     // 本轮结束（工具都跑完、结果都回填了）：**先把这一轮记下来再决定要不要继续**。
     // 顺序不能反 —— 反过来的话，最后一轮的进度会随着"暂停"一起丢掉，续跑会重跑它。
-    await options.onRoundComplete?.({
-      round,
-      ...(usage === undefined ? {} : { usage }),
-      usedTokens,
-      pendingCalls: calls,
-    })
+    await recordRound(calls)
 
     // 运行中插话（docs/06 §5.3）：装配层的会话队列在**轮次边界**被取走，落盘成一条用户消息
     // 并 push 进本次请求 —— 模型在下一个轮次就看见它，而不是等这次任务跑完再重新起一轮。
@@ -937,30 +1352,7 @@ export async function* runAgentLoop(options: AgentLoopOptions): AsyncIterable<Ag
     // 顺序口径：必须排在 `onRoundComplete` **之后**（游标已经落盘，这条插话属于下一轮的内容，
     // 崩溃重启续跑时它会从会话历史里自然读回来，不会丢也不会重），且排在预算判定之后、
     // 「还有下一轮吗」的判定之内 —— 只有确实要进下一轮才消费，消费掉却发不出去最难解释。
-    if (round < endRound - 1) {
-      // 一次边界**排空**当前队列：排队时用户连着说了三句，就应该三句一起到模型面前，
-      // 一句一轮会让后面的句子越排越晚
-      for (;;) {
-        const injected = options.takePendingInput?.()
-        if (injected === undefined) break
-        const injectedMessage = await options.append({
-          role: 'user',
-          content: injected.text,
-          ...(injected.images === undefined || injected.images.length === 0
-            ? {}
-            : { images: [...injected.images] }),
-        })
-        // 图片走与历史回放同一条解析口径（本轮读好的内容已在装配层的缓存里）
-        messages.push({
-          role: 'user',
-          content: injectedMessage.content,
-          ...imagesOfMessage(injectedMessage, options.resolveImages),
-        })
-        // 附件正文这类一次性上下文：与本轮首次发送同一形状（system 片段，不进会话历史）
-        const context = injected.extraContext?.trim() ?? ''
-        if (context !== '') messages.push({ role: 'system', content: context })
-      }
-    }
+    if (round < endRound - 1) await injectPending()
 
     // 轮次用尽：同上，标成 max-rounds（v15 之前这里只置 pending、没有原因）
     if (round === endRound - 1) pending = true
@@ -1065,6 +1457,7 @@ async function appendAssistant(
 function toMessages(
   history: readonly StoredMessage[],
   resolveImages?: LlmImageResolver,
+  registerUser?: (stored: StoredMessage, wire: ChatRequestMessage) => void,
 ): ChatRequestMessage[] {
   // 只挑 API 需要的字段（role / content / 工具调用 / 图片）：`reasoning` 等展示字段一律不回传
   const out: ChatRequestMessage[] = []
@@ -1130,7 +1523,13 @@ function toMessages(
       })
       continue
     }
-    out.push({ role: 'user', content: message.content, ...imagesOfMessage(message, resolveImages) })
+    const wire: ChatRequestMessage = {
+      role: 'user',
+      content: message.content,
+      ...imagesOfMessage(message, resolveImages),
+    }
+    registerUser?.(message, wire)
+    out.push(wire)
   }
   // 历史以 tool 消息结尾时也要把最后一段发出去
   flushImages()
@@ -1255,10 +1654,27 @@ function parseArguments(raw: string): unknown {
   }
 }
 
+function completionActionFingerprint(call: StoredToolCall): string {
+  const input = JSON.stringify(parseArguments(call.arguments), (_key, value: unknown) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value
+    const record = value as Record<string, unknown>
+    return Object.fromEntries(
+      Object.keys(record)
+        .sort()
+        .map((key) => [key, record[key]]),
+    )
+  })
+  return digestOf(JSON.stringify([call.name, input])) ?? ''
+}
+
 interface ToolOutcome {
+  uncertain?: boolean
+  denied?: boolean
   content: string
   summary: string
   state: 'success' | 'error'
+  /** 可核对写入的目标写后摘要（效果账本比对用，不含原文） */
+  effectTargetDigest?: string | undefined
   /** 工具自报的最终子代理快照（仅 `task`；随工具卡一起持久化） */
   subagent?: SubagentSnapshot
   /** 工具产出 / 读到的图片（图像工具，docs/06 §25）：随 tool 消息落盘路径、随合成 user 消息下发内容 */
@@ -1429,7 +1845,7 @@ async function* runToolStreaming(
     notify()
   }
 
-  void runTool(options, call, emitProgress, nextStepHint).then(
+  void runTool(options, call, round, emitProgress, nextStepHint).then(
     (result) => {
       outcome = result
       finished = true
@@ -1479,6 +1895,7 @@ async function* runToolStreaming(
 async function runTool(
   options: AgentLoopOptions,
   call: StoredToolCall,
+  round: number,
   emitProgress?: (payload: ToolProgress) => void,
   nextStepHint?: string,
 ): Promise<ToolOutcome> {
@@ -1487,6 +1904,16 @@ async function runTool(
     const message = `工具 "${call.name}" 不存在；请从可用工具清单中选择。`
     options.onToolCall?.({ name: call.name, sensitivity: 'unknown', isError: true })
     return { content: message, summary: message, state: 'error' }
+  }
+  const guardReason = options.toolGuard?.(tool.name)
+  if (guardReason !== undefined && guardReason !== '') {
+    options.onToolCall?.({
+      name: call.name,
+      sensitivity: tool.sensitivity ?? 'safe',
+      isError: true,
+    })
+    const message = `工具 "${tool.name}" 未执行（${guardReason}）`
+    return { content: message, summary: message, state: 'error', denied: true }
   }
 
   let input: unknown
@@ -1540,6 +1967,16 @@ async function runTool(
   // 没接确认钩子时字段保持 `undefined` —— 那时并没有"用户批准"这回事，
   // 端口也就照旧按越界拦截（缺省一律按没批准处理）。
   let approvedByUser = false
+  let confirmation: 'machine' | 'user' | undefined
+  // 代次 / 句柄必须在确认**之前**取：确认期间若切项目、改档位或换执行端，
+  // 执行前复核会发现当前值与这里捕获的批准代次不同，从而拒绝旧批准。
+  const policyGeneration = await options.policyGeneration?.(options.sessionId)
+  const executionHandle = options.executionHandle?.(options.sessionId)
+  // 副作用账本（docs/06 §4.1.1）：只有可变更工具（可核对写入 / 不可确认副作用）才落账；
+  // 纯读取工具不写效果日志。账本写失败 → 不执行任何可变更操作。
+  const semantics = effectSemanticsOf(tool, options.tools.sourceOf?.(tool.name))
+  let effectHandle: EffectStepHandle | undefined
+  let effectStarted = false
   if (tool.sensitivity === 'confirm' && options.confirmTool !== undefined) {
     let decision: ConfirmDecision = false
     try {
@@ -1554,7 +1991,7 @@ async function runTool(
       decision = false
       options.onToolCall?.({ name: call.name, sensitivity: 'confirm', isError: true })
       const message = `用户确认流程异常，已取消执行：${error instanceof Error ? error.message : String(error)}`
-      return { content: message, summary: message, state: 'error' }
+      return { content: message, summary: message, state: 'error', denied: true }
     }
 
     // 只有明确的 `false` 才是拒绝：`true` / `'always'` / `'machine'` 都继续执行
@@ -1562,11 +1999,48 @@ async function runTool(
     if (decision === false) {
       options.onToolCall?.({ name: call.name, sensitivity: 'confirm', isError: true })
       const message = `用户拒绝执行工具 "${call.name}"，请勿重复调用；如确有必要，请先向用户说明原因并征得同意。`
-      return { content: message, summary: '用户拒绝执行', state: 'error' }
+      return { content: message, summary: '用户拒绝执行', state: 'error', denied: true }
     }
     // 出处只在这一处收敛：仅用户当次卡片批准（含首次 'always'）才置位；
     // `'machine'` 是机器放行，照常执行但免不了端口层的项目根边界（docs/06 §11.2）。
     if (decision === true || decision === 'always') approvedByUser = true
+    if (approvedByUser) confirmation = 'user'
+    else if (decision === 'machine') confirmation = 'machine'
+  }
+
+  // 副作用账本的**意图**记录：参数校验与批准之后、调用执行端之前（docs/06 §4.1.1）。
+  // 用户拒绝 / 确认异常已在上方返回，不留下意图。账本写失败 → 不执行任何可变更操作。
+  if (options.requireEffects && !options.effects && semantics !== 'read-only') {
+    return { state: 'error', content: '操作日志不可用，已拒绝变更', summary: '未执行，日志不可用' }
+  }
+  if (options.effects !== undefined && semantics !== 'read-only') {
+    try {
+      effectHandle = await options.effects.beginStep({
+        tool: tool.name,
+        round,
+        callId: call.id,
+        semantics,
+        ...(policyGeneration === undefined ? {} : { policyGeneration }),
+        ...(digestOf(call.name) === undefined ? {} : { targetDigest: digestOf(call.name) }),
+        ...(tool.effectDigest !== undefined
+          ? pickDigest(tool.effectDigest(input))
+          : pickDigest(expectedWriteDigest(tool.name, input))),
+      })
+    } catch (error) {
+      options.onToolCall?.({
+        name: call.name,
+        sensitivity: tool.sensitivity ?? 'safe',
+        isError: true,
+      })
+      const message = `副作用账本写入失败，未执行工具 "${tool.name}"：${errorMessage(error)}`
+      options.effects?.onEffectFailure?.({
+        tool: tool.name,
+        round,
+        callId: call.id,
+        reason: 'intent-write-failed',
+      })
+      return { content: message, summary: '副作用账本写入失败，未执行', state: 'error' }
+    }
   }
 
   // 执行上限（docs/06 §5）：工具自己声明的 `timeoutMs` 优先，其次请求级注入，最后循环默认。
@@ -1582,12 +2056,43 @@ async function runTool(
   }
   const invoke = async (): Promise<ToolResult> => {
     const running = tool.execute(input, {
+      ...(options.origin === undefined ? {} : { origin: options.origin }),
+      ...(confirmation === undefined ? {} : { confirmation }),
+      ...(policyGeneration === undefined ? {} : { policyGeneration }),
+      ...(executionHandle === undefined ? {} : { executionHandle }),
       sessionId: options.sessionId,
       toolCallId: call.id,
       signal: callController.signal,
       ...(emitProgress === undefined ? {} : { emitProgress }),
       ...(approvedByUser ? { approvedByUser: true } : {}),
       ...(nextStepHint === undefined ? {} : { nextStepHint }),
+      ...(effectHandle === undefined
+        ? {}
+        : {
+            bindEffectStart: async (
+              snapshot: Parameters<NonNullable<ToolContext['bindEffectStart']>>[0],
+            ): Promise<boolean> => {
+              try {
+                await effectHandle.start({
+                  snapshotId: snapshot.snapshotId,
+                  ...(snapshot.postDigest ? { postDigest: snapshot.postDigest } : {}),
+                  ...(snapshot.snapshotExists === undefined
+                    ? {}
+                    : { snapshotExists: snapshot.snapshotExists }),
+                  ...(snapshot.snapshotBytes === undefined
+                    ? {}
+                    : { snapshotBytes: snapshot.snapshotBytes }),
+                  ...(snapshot.snapshotDigest === undefined
+                    ? {}
+                    : { snapshotDigest: snapshot.snapshotDigest }),
+                })
+                effectStarted = true
+                return true
+              } catch {
+                return false
+              }
+            },
+          }),
     })
     // 超时之后这次调用可能仍在后台跑完：它的拒绝没有人接会变成 unhandledRejection，
     // 而循环此刻已经把「超时」回填给模型了 —— 挂一个 catch 只做兜底，不改变已给出的结果。
@@ -1615,19 +2120,101 @@ async function runTool(
   try {
     let attempt = 0
     for (;;) {
-      const result = await invoke()
+      // 不可确认副作用（命令 / 通知 / 鼠标等）在调用前记录 start；可核对写入由文件端口
+      // 在「快照之后、写盘之前」调用 bindEffectStart 记录（见 file-port 的 beforeWrite）。
+      if (effectHandle !== undefined && semantics === 'opaque' && !effectStarted) {
+        try {
+          await effectHandle.start()
+          effectStarted = true
+        } catch (error) {
+          options.onToolCall?.({
+            name: call.name,
+            sensitivity: tool.sensitivity ?? 'safe',
+            isError: true,
+          })
+          return {
+            content: `副作用账本写入失败，未执行工具 "${tool.name}"：${errorMessage(error)}`,
+            summary: '副作用账本写入失败，未执行',
+            state: 'error',
+          }
+        }
+      }
+      let result: ToolResult
+      try {
+        result = await invoke()
+      } catch (error) {
+        // 工具抛错 / 超时：若已开始（或不可确认副作用已发起），无法证明未生效 → 只记待核对，
+        // 不能先记 result(false)：那等于断言「执行失败且未生效」，超时/取消时并不成立。
+        if (effectHandle !== undefined) {
+          try {
+            if (effectStarted) {
+              await effectHandle.markUnknown()
+            }
+          } catch {
+            options.effects?.onEffectFailure?.({
+              tool: tool.name,
+              round,
+              callId: call.id,
+              reason: 'result-write-failed',
+            })
+          }
+        }
+        throw error
+      }
       const isError = result.isError === true
       options.onToolCall?.({ name: call.name, sensitivity: tool.sensitivity ?? 'safe', isError })
-      const retryable =
-        attempt === 0 &&
-        isError &&
-        result.errorKind === 'transient' &&
-        result.sideEffects === false &&
-        tool.idempotent === true &&
-        tool.sensitivity !== 'confirm'
+      const retryable = mayRetryToolOnce({
+        tool,
+        ...(options.tools.sourceOf?.(tool.name) === undefined
+          ? {}
+          : { source: options.tools.sourceOf?.(tool.name) }),
+        isError,
+        ...(result.errorKind === undefined ? {} : { errorKind: result.errorKind }),
+        ...(result.sideEffects === undefined ? {} : { sideEffects: result.sideEffects }),
+        attempt,
+        alreadyStarted: effectStarted,
+      })
       if (retryable) {
         attempt += 1
         continue
+      }
+      // 结果落账（可核对写入：已开始则记结果；写失败按待核对回填给模型）
+      if (effectHandle !== undefined) {
+        if (semantics === 'opaque' || effectStarted) {
+          try {
+            await effectHandle.finish(!isError, {
+              ...(digestOf(result.summary ?? result.content) === undefined
+                ? {}
+                : { summaryDigest: digestOf(result.summary ?? result.content) }),
+              ...(result.effectTargetDigest === undefined
+                ? {}
+                : { targetDigest: result.effectTargetDigest }),
+              ...(result.errorKind === undefined ? {} : { errorKind: result.errorKind }),
+            })
+          } catch (error) {
+            // 结果无法落账：把已开始的步骤标成待核对（reconcile unknown），不能停在 started
+            try {
+              await effectHandle.markUnknown()
+            } catch {
+              // 账本本身写不进去时只能靠上面的错误回填让用户知道需要核对
+            }
+            options.effects?.onEffectFailure?.({
+              tool: tool.name,
+              round,
+              callId: call.id,
+              reason: 'result-write-failed',
+            })
+            // 结果已发生但无法落账：不能当成功交付，提示模型停止并交由用户核对
+            return {
+              content:
+                `工具 "${call.name}" 已执行，但结果记录失败，无法确认结果已持久保存：${errorMessage(error)}。` +
+                '请停止重复执行该操作，向用户说明并等待核对。',
+              uncertain: true,
+              summary: '结果记录失败，需核对',
+              state: 'error',
+            }
+          }
+        }
       }
 
       const raw =
@@ -1650,6 +2237,9 @@ async function runTool(
         state: isError ? 'error' : 'success',
         // 工具自报的最终子代理快照（仅 `task`）原样带上，随工具卡持久化
         ...(result.subagent === undefined ? {} : { subagent: result.subagent }),
+        ...(result.effectTargetDigest === undefined
+          ? {}
+          : { effectTargetDigest: result.effectTargetDigest }),
         // 工具产出 / 读到的图片（图像工具，docs/06 §25）：失败的调用不回传图片分片 ——
         // `isError` 的结果里带上图片会让模型看到"读失败但图在这儿"的自相矛盾输入
         ...(!isError && result.images !== undefined && result.images.length > 0
@@ -1668,6 +2258,13 @@ async function runTool(
     })
     // 超时单独给一句可执行的解释：与「工具坏了」区分开，模型才会拆小任务或换路径，
     // 而不是原样重试同一次调用（重试只会再烧掉一个上限）。
+    if (effectStarted)
+      return {
+        uncertain: true,
+        state: 'error',
+        summary: '操作中断，需核对',
+        content: '操作已经开始，无法确定结果，请先核对。',
+      }
     if (error instanceof ToolTimeoutError) {
       const limit = formatDuration(timeoutMs)
       return {
@@ -1702,6 +2299,16 @@ function formatDuration(ms: number): string {
   if (ms % 60_000 === 0) return `${ms / 60_000} 分钟`
   if (ms % 1_000 === 0) return `${ms / 1_000} 秒`
   return `${ms} 毫秒`
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** 工具未给出预期摘要时的占位：只记工具名摘要，不编造具体文件内容摘要。 */
+function pickDigest(value: string | undefined): { expectedDigest?: string } {
+  const digest = digestOf(value)
+  return digest === undefined ? {} : { expectedDigest: digest }
 }
 
 function truncate(text: string, max: number): string {

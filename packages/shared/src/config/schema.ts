@@ -6,7 +6,7 @@
  */
 import { z } from 'zod'
 
-export const CONFIG_VERSION = 54 as const
+export const CONFIG_VERSION = 55 as const
 
 /** 终端 Shell 的用户可选项（v53，docs/06 §11、docs/08 §1）。 */
 export const TERMINAL_SHELLS = ['powershell', 'cmd'] as const
@@ -30,6 +30,8 @@ export const WINDOW_NAMES = [
   'chat',
   'settings',
   'memory',
+  'activity-review',
+  'agent-memory',
   'onboarding',
   'automation',
   'plugin-config',
@@ -1448,6 +1450,10 @@ export const NotificationsSchema = z.object({
   size: z.enum(BANNER_CARD_SIZE_IDS).default('standard'),
   /** 自动关闭时长（毫秒，2–30 秒；请求级 `durationMs` 优先于此值）。 */
   durationMs: z.number().int().min(2000).max(30_000).default(6000),
+  /** 轻声提醒停留时长（v55，15–600 秒；悬停暂停计时，移开重计）。 */
+  quietHintDurationMs: z.number().int().min(15_000).max(600_000).default(120_000),
+  /** 轻声提醒的柔光粒子光尘（v55）。 */
+  quietHintParticles: z.boolean().default(true),
   /** 智慧提醒总开关（v40）：关闭时一切照旧，其余 `smart*` 字段不参与判定。 */
   smartEnabled: z.boolean().default(false),
   /**

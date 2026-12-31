@@ -5,6 +5,9 @@ export * from './llm/types.js'
 export * from './llm/sse.js'
 // 后台 LLM 请求的统一标记：标题 / 摘要 / 起草等请求必须与主对话计数隔离。
 export * from './llm/backgroundPrompt.js'
+// 模型请求预算（阶段 02 T02.4）：发请求前集中预留次数 / Token / 金额，流结束按原始 usage 结算。
+export * from './llm/requestBudget.js'
+export * from './llm/modelProfile.js'
 // 出站工具名编解码（docs/06 §21.5）：插件 / MCP 的点号名不能原样发给严格网关。
 export * from './llm/toolNames.js'
 export * from './llm/openai-compat.js'
@@ -37,6 +40,12 @@ export * from './config/agentWorkspace.js'
 export * from './project/agentsFile.js'
 export * from './project/instructions.js'
 export * from './project/nodeFs.js'
+export * from './project/repoMap.js'
+export { createFileCompletionStore, type CompletionPorts } from './jobs/completion.js'
+export * from './jobs/childTasks.js'
+export * from './jobs/childTaskQueue.js'
+export type { TaskObjective } from './jobs/objectives.js'
+export type { VerificationEvidence, VerificationObservation } from './jobs/verification.js'
 
 // 写前快照（docs/06 §11.8，v14）：端口与 DTO；真实落盘实现由主进程注入（磁盘布局在 agent-core，见 §11.8）
 export * from './snapshots/types.js'
@@ -45,16 +54,25 @@ export * from './snapshots/snapshot-port.js'
 // Job（任务）持久化（docs/06 §4.1，v15）：类型 + 纯映射 + 文件存储
 export * from './jobs/types.js'
 export * from './jobs/store.js'
+// 副作用账本与追加日志（docs/06 §4.1.1，阶段 03）：纯状态机 + 单写者日志端口
+export * from './jobs/effects.js'
+export * from './jobs/effect-log.js'
+export * from './jobs/recorder.js'
 
 // 能力层（docs/06 §6 / §7）
 export * from './skills/parse.js'
 export * from './skills/registry.js'
 export * from './skills/bridge.js'
 export * from './tools/registry.js'
+// 工具语义分类（docs/06 §4.1.1，阶段 03）：独立于 sensitivity 的可重试性判定
+export * from './tools/semantics.js'
 // 工具组登记表（docs/06 §5.4，阶段 3）：模式 / 运行档按组裁剪工具面的唯一口径。
 export * from './tools/toolGroups.js'
 // 电脑操控工具（docs/06 §11）：内核侧纯逻辑，真实系统调用在主进程注入。
 export * from './tools/terminal.js'
+export * from './tools/process.js'
+export * from './tools/process-output.js'
+export * from './tools/process-tools.js'
 export * from './tools/files.js'
 // glob 模式编译器（docs/06 §11.5）：`grep` / `glob` / `run_command` 免确认列表共用同一份纯函数。
 export * from './tools/globPattern.js'
@@ -103,3 +121,5 @@ export * from './mcp/hub.js'
 
 // 装配层（主进程用）
 export * from './host/agentHost.js'
+
+export * from './tools/executionPolicy.js'

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 流光提醒的**光带层**（docs/07 §2.2.3、R1）。
+ * 光谱极光带（流光提醒专用；docs/07 §2.2.3。轻声提醒另用右上角专属 `quiet-hint/QuietHintAurora.vue`）。
  *
  * 只在屏幕**顶端**画一条 Apple Intelligence 风格的光谱流光带（品红 → 紫罗兰 → 强调色 →
  * 青 → 琥珀），每层经 `color-mix(..., transparent)` 压到 ≤36% 不透明度 + 大半径高斯模糊，

@@ -1,0 +1,37 @@
+if (smokePhase === 'guest-focus' && process.env.AURORA_GUEST === 'test-vm' && require('node:fs').existsSync('C:/aurora.lab')) {
+  const output = process.env.PROBE_DRIVE + '/focus.txt'
+  const log = data => require('node:fs').appendFileSync(output, JSON.stringify(data)+'\n')
+  const wait = ms=>new Promise(r=>setTimeout(r,ms))
+  const js = code=>target.webContents.executeJavaScript(code)
+  const until = async test=>{for(let i=0;i<80;i++){if(await test()) return; await wait(150)}throw Error('timeout')}
+  let code=2
+  try{
+    await windows.whenLoaded('chat')
+    windows.bringToFront('chat')
+    const cfg=settings.get()
+    const model=cfg.llm.providers.smoke
+    settings.update({computerUse:{...cfg.computerUse,enabled:true,allowedApps:['AuroraFixture.exe']},llm:{...cfg.llm,providers:{...cfg.llm.providers,smoke:{...model,modelParams:{...model.modelParams,[STUB_MODEL]:{...model.modelParams[STUB_MODEL],vision:true}}}}}})
+    await until(()=>js('!!document.querySelector("[data-field=\\\"chat.quick-item\\\"]")'))
+    const active=()=>js("!!document.querySelector('[data-field=\"chat.quick-item\"].active')")
+    await js("document.querySelector('[data-field=\"chat.quick-item\"]').click()")
+    await until(active)
+    const started=await js("window.aurora.computerUse.start({sessionId:'quick'})")
+    log({started:started.ok,active:started.value?.active})
+    if(!started.value?.active)throw Error('start')
+    await js("document.querySelector('[data-action=\"chat.new-session\"]').click()")
+    await until(async()=>!(await active()) && await js("!!document.querySelector('.nav-row.active[data-session-id]')"))
+    computerUseService.ensureCallAllowed('quick')
+    await until(()=>computerUseService.status().overlay.visible)
+    target.minimize()
+    await until(()=>target.isMinimized()&&!target.isFocused())
+    log({switched:!(await active()),minimized:target.isMinimized(),overlay:computerUseService.status().overlay.visible})
+    const stopped=await js("window.aurora.computerUse.stop({sessionId:'quick',reason:'user'})")
+    const denied=await computerUsePort.keyboard({sessionId:'quick',action:'type',text:'X'}).then(()=>false,e=>e.code==='E_CU_NOT_ACTIVE')
+    await until(async()=>target.isFocused()&&target.isVisible()&&!target.isMinimized()&&await active())
+    await wait(500)
+    const state={stopped:stopped.ok,denied,focused:target.isFocused(),restored:!target.isMinimized(),quick:await active(),overlay:computerUseService.status().overlay.visible,active:computerUseService.status().active}
+    log(state)
+    if(state.stopped&&denied&&state.focused&&state.restored&&state.quick&&!state.overlay&&!state.active)code=0
+  }catch(e){log({error:e.name,location:e.stack?.split('\n').slice(0,3)})}finally{await stub.close();electron.app.exit(code)}
+  return
+}

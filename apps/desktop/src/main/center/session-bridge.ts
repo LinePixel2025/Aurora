@@ -18,6 +18,12 @@ import type {
   Logger,
   SensitiveToolRequest,
 } from '@aurora/shared'
+import {
+  registerCenterResumeHandler,
+  resumeRegisteredJob,
+  unregisterCenterResumeHandler,
+  type CenterResumeHandler,
+} from '../job-resume.js'
 
 /** 网页端随 `session.input` 上行的附件（服务器已补齐 `name`）。 */
 export interface CenterInputAttachment {
@@ -65,7 +71,13 @@ export interface SessionSendView {
 
 export interface SessionCommandResult {
   ok: boolean
-  data?: { agentRequestId: string }
+  /** input：`{ agentRequestId }`；resumeJob：另带 `sessionId / jobId / replayed?`（阶段 03 §6.6） */
+  data?: {
+    agentRequestId: string
+    sessionId?: string
+    jobId?: string
+    replayed?: true
+  }
   error?: string
 }
 
@@ -77,6 +89,8 @@ export class SessionBridge {
   /** 连接器在线时的发送回调；离线时事件直接丢弃（服务器本来就收不到） */
   private emit: ((message: unknown) => void) | undefined
   private detach: (() => void) | undefined
+  /** 登记给 connector 的远端续跑入口（dispose 时按身份注销，不误清后建的新桥） */
+  private readonly resumeHandler: CenterResumeHandler = (message) => this.handleResumeJob(message)
 
   constructor(options: SessionBridgeOptions) {
     this.agent = options.agent
@@ -84,6 +98,7 @@ export class SessionBridge {
     this.fetchAttachment = options.fetchAttachment
     this.prepareAttachments = options.prepareAttachments
     this.detach = options.agent.onEvent((event) => this.forward(event))
+    registerCenterResumeHandler(this.resumeHandler)
   }
 
   bindEmit(emit: ((message: unknown) => void) | undefined): void {
@@ -93,6 +108,7 @@ export class SessionBridge {
   dispose(): void {
     this.detach?.()
     this.emit = undefined
+    unregisterCenterResumeHandler(this.resumeHandler)
   }
 
   isCenterSession(sessionId: string): boolean {
@@ -180,6 +196,46 @@ export class SessionBridge {
     }
     const aborted = this.agent.abort(message.agentRequestId)
     return { ok: aborted, ...(aborted ? {} : { error: 'E_NOT_RUNNING' }) }
+  }
+
+  /**
+   * 受限远程续跑（阶段 03 T03.6，docs/12 §6.6）：只接受 `center-` 前缀会话，交给桌面
+   * `job-resume.ts` 的共用服务（与 `chat:resumeJob` 同一原子占用表，不另造一次普通输入）。
+   *
+   * 回执 `data` 是 `{ agentRequestId, sessionId, jobId, replayed? }`（`replayed: true` =
+   * 同一 `requestId` 的重发命中回执缓存，未创建第二次执行）；失败码原样透传
+   *（`E_JOB_STATE` 待核对 / 状态不符、`E_BUSY` 并发 / 会话在跑、`E_NOT_FOUND` / `E_INVALID_ARGUMENT` 归属不符）。
+   */
+  async handleResumeJob(message: {
+    requestId: string
+    sessionId: string
+    jobId: string
+  }): Promise<SessionCommandResult> {
+    if (!this.isCenterSession(message.sessionId)) {
+      return { ok: false, error: 'E_BAD_SESSION' }
+    }
+    if (
+      typeof message.jobId !== 'string' ||
+      message.jobId.trim() === '' ||
+      message.jobId.length > 128
+    ) {
+      return { ok: false, error: 'E_INVALID_ARGUMENT' }
+    }
+    const result = await resumeRegisteredJob({
+      requestId: typeof message.requestId === 'string' ? message.requestId : '',
+      sessionId: message.sessionId,
+      jobId: message.jobId,
+    })
+    if (!result.ok) return { ok: false, error: result.code }
+    return {
+      ok: true,
+      data: {
+        agentRequestId: result.value.requestId,
+        sessionId: result.value.sessionId,
+        jobId: result.value.jobId,
+        ...(result.value.replayed === true ? { replayed: true } : {}),
+      },
+    }
   }
 
   /** 只转发 `center-` 前缀会话的事件；本地会话（quick / 普通会话）绝不出网 */

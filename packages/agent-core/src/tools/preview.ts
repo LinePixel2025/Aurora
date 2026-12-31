@@ -49,7 +49,7 @@ export function createShowPreviewTool(options: ShowPreviewToolOptions): ToolDefi
     description:
       '在用户桌面的右侧预览面板里展示一个成果：网页地址（http/https）或本地文件（生成的 HTML 报告、页面、图片、PDF、文本等）。' +
       '适合"做完一个可视化产物给用户看"的场景 —— 用户在对话旁边直接看到结果，不需要把整份内容贴进回复。' +
-      '本地文件必须位于当前会话的工作目录（项目文件夹）之内；相对路径按该目录解析。',
+      '支持项目外的本地文件，相对路径按会话工作目录解析。',
     parameters: {
       type: 'object',
       properties: {

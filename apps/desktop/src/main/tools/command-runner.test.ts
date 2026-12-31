@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createCommandRunner, terminateProcessTree } from './command-runner.js'
+import { createCommandPolicyRuntime } from './command-execution-policy.js'
+import { createDefaultSettings } from '@aurora/shared'
 
 const WORK_DIR = process.cwd()
 const runner = createCommandRunner({ defaultCwd: WORK_DIR })
@@ -413,4 +415,117 @@ describe.skipIf(process.platform !== 'win32')('createCommandRunner 的 cwd 边�
     },
     TIMEOUT,
   )
+})
+
+/**
+ * T01.3 启动前复核：策略拒绝 / 旧批准失效时，副作用文件不出现（进程真的没启动）。
+ * 允许对照使用同一条命令与同一个夹具目录，证明拒绝不是命令自身失败。
+ */
+describe.skipIf(process.platform !== 'win32')('createCommandRunner 的启动前策略复核', () => {
+  const root = mkdtempSync(join(tmpdir(), 'aurora-cmd-policy-'))
+  const otherRoot = mkdtempSync(join(tmpdir(), 'aurora-cmd-policy-other-'))
+  const marker = join(root, 'marker.txt')
+  const settings = createDefaultSettings()
+  let projectRoot = root
+  const runtime = createCommandPolicyRuntime({
+    getSettings: () => settings,
+    sessionPermission: async () => undefined,
+    sessionProjectId: () => 'p1',
+    sessionProjectRoot: () => projectRoot,
+    restricted: () => false,
+    executionHandle: 'handle-1',
+  })
+  const runner = createCommandRunner({
+    defaultCwd: root,
+    workspaceRoot: () => projectRoot,
+    executionHandle: () => runtime.handle(),
+    authorize: (request) =>
+      runtime.evaluate({
+        sessionId: request.sessionId,
+        origin: request.origin,
+        confirmation: request.confirmation,
+        ...(request.signal === undefined ? {} : { signal: request.signal }),
+        ...(request.policyGeneration === undefined
+          ? {}
+          : { policyGeneration: request.policyGeneration }),
+        ...(request.executionHandle === undefined
+          ? {}
+          : { executionHandle: request.executionHandle }),
+      }),
+  })
+  const command = `Set-Content -LiteralPath '${marker}' -Value ran`
+  const baseRequest = {
+    command,
+    cwd: root,
+    sessionId: 's1',
+    origin: 'chat',
+    confirmation: 'machine' as const,
+  }
+
+  it('无批准、撤销、来源拒绝与句柄变化：零启动，标记文件不出现', async () => {
+    const generation = await runtime.generation('s1')
+    rmSync(marker, { force: true })
+    const denied = [
+      await runner({ ...baseRequest, confirmation: undefined, policyGeneration: generation }), // 缺确认
+      await runner({ ...baseRequest, origin: 'unknown', policyGeneration: generation }),
+      await runner({ ...baseRequest, sessionId: '', policyGeneration: generation }),
+      await runner({ ...baseRequest, policyGeneration: generation, executionHandle: 'old' }),
+      await runner({
+        ...baseRequest,
+        policyGeneration: generation,
+        executionHandle: runtime.handle(),
+        signal: AbortSignal.abort(),
+      }),
+    ]
+    for (const result of denied) {
+      expect(result.exitCode).not.toBe(0)
+      expect(result.stderr).toContain('命令未执行')
+    }
+    expect(existsSync(marker)).toBe(false)
+  })
+
+  it('批准后切换项目 / 改档位：旧代次失效，零启动；重新批准后恰好执行一次', async () => {
+    rmSync(marker, { force: true })
+    const generation = await runtime.generation('s1')
+    const context = {
+      ...baseRequest,
+      policyGeneration: generation,
+      executionHandle: runtime.handle(),
+    }
+    settings.agent.permissionMode = 'readonly'
+    const readonly = await runner(context)
+    expect(readonly.stderr).toContain('命令未执行')
+    expect(existsSync(marker)).toBe(false)
+
+    settings.agent.permissionMode = 'auto'
+    const stale = await runner(context)
+    expect(stale.stderr).toContain('policy-changed')
+    expect(existsSync(marker)).toBe(false)
+
+    const freshGeneration = await runtime.generation('s1')
+    const allowed = await runner({
+      ...context,
+      policyGeneration: freshGeneration,
+      executionHandle: runtime.handle(),
+    })
+    expect(allowed.exitCode).toBe(0)
+    expect(existsSync(marker)).toBe(true)
+  })
+
+  it('批准后切换项目（根绑定变化）：旧代次失效，零启动', async () => {
+    rmSync(marker, { force: true })
+    projectRoot = root
+    const generation = await runtime.generation('s1')
+    const context = {
+      ...baseRequest,
+      policyGeneration: generation,
+      executionHandle: runtime.handle(),
+    }
+    // 模拟会话切换项目绑定：项目根换成另一个真实目录。
+    projectRoot = otherRoot
+    const switched = await runner(context)
+    expect(switched.stderr).toContain('policy-changed')
+    expect(existsSync(marker)).toBe(false)
+    projectRoot = root
+  })
 })

@@ -625,8 +625,17 @@ onBeforeUnmount(() => {
             @resolved="onAskResolved"
           />
 
-          <!-- 任务清单卡 -->
-          <JobCard v-else-if="item.kind === 'job' && item.job" :job="item.job" />
+          <!-- 任务清单卡（暂停任务在对端声明能力时可远程续跑；否则只给回桌面的提示） -->
+          <JobCard
+            v-else-if="item.kind === 'job' && item.job"
+            :job="item.job"
+            :client-id="session.clientId"
+            :session-id="session.sessionId"
+            :session="session"
+            :status="entry.status"
+            :online="entry.client.online"
+            :session-running="session.pending"
+          />
 
           <!-- 子代理卡（没有配套工具行时的回落渲染） -->
           <SubagentCard

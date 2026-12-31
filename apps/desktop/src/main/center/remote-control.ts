@@ -124,6 +124,9 @@ export function buildClientStatus(
       // 服务器转发前也按它与 hello 的能力位校验（旧客户端缺省 = 不支持）。
       inputAttachments: true,
       projectManagement: true,
+      // 受限远程续跑（阶段 03 T03.6，docs/12 §6.6）：独立于 allowRemoteSession 的能力声明
+      //（实际执行仍受 allowRemoteSession 与桌面共用续跑服务的状态 / 未决操作校验约束）
+      resumeJob: true,
     },
     llm: {
       activeProviderId: settings.llm.active,

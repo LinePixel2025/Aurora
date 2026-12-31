@@ -1,0 +1,163 @@
+{
+  "stage": "04",
+  "mode": "offline-scripted",
+  "conclusion": "pending-live",
+  "runner": "vitest",
+  "cases": [
+    {
+      "id": "ordinary-chat",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "你好 沿用原流程，不增加规划或验证请求",
+      "providerRequests": 1,
+      "terminal": "done",
+      "completion": false
+    },
+    {
+      "id": "readonly-advice",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "只分析不要改 沿用原流程，不增加规划或验证请求",
+      "providerRequests": 1,
+      "terminal": "done",
+      "completion": false
+    },
+    {
+      "id": "plan-pending",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "计划待批期间继续原流程，未增加规划或验证请求",
+      "providerRequests": 1,
+      "terminal": "done",
+      "completion": false
+    },
+    {
+      "id": "plan-approval-rollback",
+      "source": "apps/desktop/src/main/plan/service.test.ts",
+      "test": "restorePending：只回滚同一条 approved 记录",
+      "providerRequests": 0,
+      "terminal": "rolled-back",
+      "completion": false
+    },
+    {
+      "id": "fake-success-then-verified",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "失败结语不发布，修复实际文件后才落任务和发出唯一成功",
+      "providerRequests": 3,
+      "toolExecutions": 1,
+      "repairs": 1,
+      "terminal": "done",
+      "publishedCandidates": 0,
+      "doneNotifications": 1
+    },
+    {
+      "id": "empty-test-evidence",
+      "source": "packages/agent-core/src/jobs/verification.test.ts",
+      "test": "拒绝不匹配的测试证据",
+      "providerRequests": 0,
+      "terminal": "rejected",
+      "completion": false
+    },
+    {
+      "id": "edit-after-test",
+      "source": "packages/agent-core/src/jobs/verification.test.ts",
+      "test": "逐项识别旧内容，另一项通过证据保留",
+      "providerRequests": 0,
+      "terminal": "stale-evidence",
+      "completion": false
+    },
+    {
+      "id": "no-progress-restart",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "重启后同一缺口无进展，只评估一轮，修复余额不重置",
+      "providerRequests": [2, 1],
+      "repairs": 1,
+      "terminal": "paused-verification",
+      "publishedCandidates": 0,
+      "doneNotifications": 0
+    },
+    {
+      "id": "repair-limit",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "同一缺口最多修复两次，额度用尽后不再请求模型",
+      "providerRequests": 3,
+      "repairs": 2,
+      "terminal": "paused-verification",
+      "doneNotifications": 0
+    },
+    {
+      "id": "interjection-revises-objective",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "插话修订目标后只验证新版本，旧证据不能放行",
+      "providerRequests": 2,
+      "objectiveVersion": 2,
+      "terminal": "done"
+    },
+    {
+      "id": "interjection-supersedes-pending-repair",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "验证期间的新目标会取代待执行修复，并按新目标重新尝试工具",
+      "providerRequests": 4,
+      "toolExecutions": 2,
+      "repairs": 0,
+      "objectiveVersion": 2,
+      "terminal": "done"
+    },
+    {
+      "id": "independent-request",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "独立新请求不修订当前目标，等前一任务结束后单独建档",
+      "providerRequests": 3,
+      "jobs": 2,
+      "objectiveVersion": 1,
+      "terminal": ["done", "done"]
+    },
+    {
+      "id": "explicit-stop",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "用户停止验证时只发一次取消，不消耗修复机会",
+      "providerRequests": 1,
+      "repairs": 0,
+      "terminal": "aborted",
+      "publishedCandidates": 0,
+      "doneNotifications": 0
+    },
+    {
+      "id": "repeated-failed-action",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "重复失败的工具动作在修复轮执行前被拦截，工具消息仍配对",
+      "providerRequests": 3,
+      "toolExecutions": 1,
+      "terminal": "paused-verification"
+    },
+    {
+      "id": "permission-denied",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "用户拒绝确认后直接暂停，不换参数重试或消耗修复额度",
+      "providerRequests": 1,
+      "toolExecutions": 0,
+      "repairs": 0,
+      "terminal": "paused-verification",
+      "doneNotifications": 0
+    },
+    {
+      "id": "round-cursor-persisted",
+      "source": "packages/agent-core/src/host/agentHost.test.ts",
+      "test": "验收暂停前保存本轮游标，重启续跑不回到旧轮",
+      "providerRequests": 2,
+      "cursorNextRound": 2,
+      "terminal": "paused-verification"
+    },
+    {
+      "id": "stream-retry-buffer-dedup",
+      "source": "packages/agent-core/src/loop/agentLoop.test.ts",
+      "test": "流重试按最终候选内容计算上限，不重复计算相同前缀",
+      "providerAttempts": 2,
+      "candidateBytes": 71680,
+      "bufferLimit": 131072,
+      "terminal": "done"
+    }
+  ],
+  "live": {
+    "status": "pending",
+    "reason": "No test credentials, non-zero hard budget authorization, or qualified Windows test desktop.",
+    "cases": ["M", "C", "F"]
+  }
+}

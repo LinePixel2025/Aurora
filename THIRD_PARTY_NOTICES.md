@@ -9,6 +9,9 @@
 | `@modelcontextprotocol/sdk` | 1.32.3 | MIT；`Copyright (c) 2024 Anthropic, PBC` | MCP 协议客户端适配 | 主进程 external，不进 workspace 内核 bundle | 已接入（T2.1） |
 | `js-tiktoken` | 1.0.21 | MIT；`Copyright (c) 2022 OpenAI, Shantanu Jain`（上游 LICENSE；npm 包未附文件） | 本地 token 预算计量端口 | 主进程侧，不进 `agent-core` bundle | 已接入（T2.3） |
 | `ajv` | 8.20.0 | MIT；`Copyright (c) 2015-2021 Evgeny Poberezkin` | 工具入参 JSON Schema 校验端口 | 主进程侧，不进 `agent-core` bundle | 已接入（T2.4） |
+| `typescript` | 5.9.3 | Apache-2.0，随 npm 包分发 `LICENSE.txt` 与 `ThirdPartyNoticeText.txt` | 项目地图语法树和隔离类型检查 | 独立工作进程和私有工具链 | 已接入（阶段 07） |
+| `@vue/compiler-sfc` | 3.5.45 | MIT，随 npm 包分发 `LICENSE` | Vue 单文件组件脚本定位 | 独立工作进程，不进 `agent-core` bundle | 已接入（阶段 07） |
+| `ignore` | 7.0.14 | MIT，随 npm 包分发 `LICENSE-MIT` | 项目忽略规则判定 | 独立工作进程，不进 `agent-core` bundle | 已接入（阶段 07） |
 
 ## 阶段 2 新增依赖的传递树（按 lockfile）
 

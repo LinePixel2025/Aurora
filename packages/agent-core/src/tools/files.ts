@@ -114,6 +114,13 @@ export interface SnapshotWriteOptions {
 /** `writeText` 的端口参数：越界放行标记 + 写前快照 */
 export interface WriteTextOptions extends OutsideGuardOptions {
   snapshot?: SnapshotWriteOptions
+  /**
+   * 快照已捕获、实际写盘**之前**的持久确认钩子（docs/06 §4.1.1）：
+   * 供效果账本绑定快照并记录「开始」。返回 false 或抛错时端口必须放弃写入。
+   */
+  beforeWrite?: (
+    snapshot: SnapshotWriteOutcome | undefined,
+  ) => Promise<boolean | void> | boolean | void
 }
 
 /**
@@ -121,6 +128,7 @@ export interface WriteTextOptions extends OutsideGuardOptions {
  * 或如实告知为什么**没**留底（`skipped`）—— 快照跳过**不许静默**。
  */
 export interface SnapshotWriteOutcome {
+  postDigest?: string
   id: string
   skipped?: 'too-large' | 'disabled' | 'unreadable'
 }
@@ -574,7 +582,10 @@ function createWriteFileTool(
           type: 'string',
           description: '要写入的文件路径（可为相对路径，结果里回带解析后的绝对路径）',
         },
-        content: { type: 'string', description: '要写入的文本内容' },
+        content: {
+          type: 'string',
+          description: '按用户要求原样写入的文本。精确拼接时仅使用指定分隔符，不自动补空格。',
+        },
         mode: {
           type: 'string',
           enum: ['overwrite', 'append'],
@@ -614,6 +625,18 @@ function createWriteFileTool(
       try {
         const result = await files.writeText(path, content, mode, {
           ...outsideGuard(ctx),
+          ...(ctx.bindEffectStart === undefined
+            ? {}
+            : {
+                beforeWrite: async (snapshot: SnapshotWriteOutcome | undefined) =>
+                  ctx.bindEffectStart?.({
+                    snapshotId: snapshot?.id ?? '',
+                    ...(snapshot?.postDigest ? { postDigest: snapshot.postDigest } : {}),
+                    ...(snapshot?.skipped === undefined
+                      ? {}
+                      : { snapshotSkipped: snapshot.skipped }),
+                  }),
+              }),
           // 写前快照（docs/06 §11.8）：由端口在真正落盘**之前**落底。
           // 只有拿到 sessionId 才带 —— 单测直接调工具时没有会话，不该因此报错。
           ...(ctx.sessionId === undefined || ctx.sessionId === ''

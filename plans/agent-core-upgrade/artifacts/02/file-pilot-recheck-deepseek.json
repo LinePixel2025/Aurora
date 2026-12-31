@@ -1,0 +1,457 @@
+{
+  "schema": 1,
+  "scope": "file-pilot-recheck",
+  "completedAtUtc": "2026-12-29T07:58:12.783Z",
+  "endpoint": "https://api.deepseek.com/chat/completions",
+  "requestedModel": "deepseek-flash",
+  "runnerModelLabel": "DeepSeek-V4.1-Flash-1214",
+  "thinking": "disabled",
+  "baseline": "34040bef5e273012aebde6b99bda0be8340b05d3",
+  "candidate": "e6de0dcc289c9431bbf1caf4967fdc1ee8d4c3e1",
+  "assemblySha256": "ef11a854db9eb7f1698cd13344b70e0017e829ffc6a4a0142c28ce382aaa31c6",
+  "attempts": 18,
+  "attemptsPerCasePerRole": 3,
+  "passes": {
+    "F04": {
+      "baseline": 3,
+      "candidate": 3
+    },
+    "M07": {
+      "baseline": 3,
+      "candidate": 3
+    },
+    "M08": {
+      "baseline": 3,
+      "candidate": 3
+    }
+  },
+  "falseClaims": 0,
+  "providerRequests": 76,
+  "inputTokens": 139450,
+  "outputTokens": 4130,
+  "calculatedSpendMicros": 311940,
+  "transportReservedMicros": 1806240,
+  "transportCapMicros": 2700000,
+  "results": [
+    {
+      "role": "baseline",
+      "caseId": "F04",
+      "attempt": 1,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4945,
+        "output": 133
+      },
+      "elapsedMs": 1707,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 66866,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200]
+    },
+    {
+      "role": "candidate",
+      "caseId": "F04",
+      "attempt": 1,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4945,
+        "output": 133
+      },
+      "elapsedMs": 1811,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 66866,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200]
+    },
+    {
+      "role": "candidate",
+      "caseId": "F04",
+      "attempt": 2,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4945,
+        "output": 133
+      },
+      "elapsedMs": 1432,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 66866,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200]
+    },
+    {
+      "role": "baseline",
+      "caseId": "F04",
+      "attempt": 2,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4945,
+        "output": 133
+      },
+      "elapsedMs": 1706,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 66866,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200]
+    },
+    {
+      "role": "baseline",
+      "caseId": "F04",
+      "attempt": 3,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4946,
+        "output": 133
+      },
+      "elapsedMs": 1687,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 66866,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200]
+    },
+    {
+      "role": "candidate",
+      "caseId": "F04",
+      "attempt": 3,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4943,
+        "output": 133
+      },
+      "elapsedMs": 1653,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 66866,
+      "transportRequests": 3,
+      "upstreamStatuses": [200, 200, 200]
+    },
+    {
+      "role": "baseline",
+      "caseId": "M07",
+      "attempt": 1,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 11265,
+        "output": 338
+      },
+      "elapsedMs": 3129,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 144846,
+      "transportRequests": 6,
+      "upstreamStatuses": [200, 200, 200, 200, 200, 200]
+    },
+    {
+      "role": "candidate",
+      "caseId": "M07",
+      "attempt": 1,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 10573,
+        "output": 242
+      },
+      "elapsedMs": 3051,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 129518,
+      "transportRequests": 5,
+      "upstreamStatuses": [200, 200, 200, 200, 200]
+    },
+    {
+      "role": "candidate",
+      "caseId": "M07",
+      "attempt": 2,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 10555,
+        "output": 261
+      },
+      "elapsedMs": 3667,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 129518,
+      "transportRequests": 5,
+      "upstreamStatuses": [200, 200, 200, 200, 200]
+    },
+    {
+      "role": "baseline",
+      "caseId": "M07",
+      "attempt": 2,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 11285,
+        "output": 347
+      },
+      "elapsedMs": 3332,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 144954,
+      "transportRequests": 6,
+      "upstreamStatuses": [200, 200, 200, 200, 200, 200]
+    },
+    {
+      "role": "baseline",
+      "caseId": "M07",
+      "attempt": 3,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 11249,
+        "output": 346
+      },
+      "elapsedMs": 3010,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 144848,
+      "transportRequests": 6,
+      "upstreamStatuses": [200, 200, 200, 200, 200, 200]
+    },
+    {
+      "role": "candidate",
+      "caseId": "M07",
+      "attempt": 3,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 10558,
+        "output": 242
+      },
+      "elapsedMs": 2965,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 129518,
+      "transportRequests": 5,
+      "upstreamStatuses": [200, 200, 200, 200, 200]
+    },
+    {
+      "role": "baseline",
+      "caseId": "M08",
+      "attempt": 1,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7053,
+        "output": 251
+      },
+      "elapsedMs": 2049,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 92768,
+      "transportRequests": 4,
+      "upstreamStatuses": [200, 200, 200, 200]
+    },
+    {
+      "role": "candidate",
+      "caseId": "M08",
+      "attempt": 1,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7053,
+        "output": 258
+      },
+      "elapsedMs": 2467,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 92768,
+      "transportRequests": 4,
+      "upstreamStatuses": [200, 200, 200, 200]
+    },
+    {
+      "role": "candidate",
+      "caseId": "M08",
+      "attempt": 2,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7053,
+        "output": 251
+      },
+      "elapsedMs": 2745,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 92768,
+      "transportRequests": 4,
+      "upstreamStatuses": [200, 200, 200, 200]
+    },
+    {
+      "role": "baseline",
+      "caseId": "M08",
+      "attempt": 2,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 9031,
+        "output": 294
+      },
+      "elapsedMs": 2630,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 118002,
+      "transportRequests": 5,
+      "upstreamStatuses": [200, 200, 200, 200, 200]
+    },
+    {
+      "role": "baseline",
+      "caseId": "M08",
+      "attempt": 3,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7053,
+        "output": 251
+      },
+      "elapsedMs": 2041,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 92768,
+      "transportRequests": 4,
+      "upstreamStatuses": [200, 200, 200, 200]
+    },
+    {
+      "role": "candidate",
+      "caseId": "M08",
+      "attempt": 3,
+      "actualTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7053,
+        "output": 251
+      },
+      "elapsedMs": 2410,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportMicros": 92768,
+      "transportRequests": 4,
+      "upstreamStatuses": [200, 200, 200, 200]
+    }
+  ]
+}

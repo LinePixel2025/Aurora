@@ -175,7 +175,8 @@ export class ComputerUseInputHost {
     const script = this.options.script?.() ?? windowsComputerUseHostScript()
     await fs.mkdir(this.options.dir, { recursive: true })
     const scriptPath = join(this.options.dir, 'win-host.ps1')
-    await fs.writeFile(scriptPath, script, 'utf8')
+    // Windows PowerShell 5.1 assumes the system ANSI code page without a BOM.
+    await fs.writeFile(scriptPath, '\uFEFF' + script.replace(/^\uFEFF/, ''), 'utf8')
 
     const powershell = this.options.powershellPath ?? defaultPowerShellPath()
     const spawnImpl = this.options.spawnImpl ?? spawn

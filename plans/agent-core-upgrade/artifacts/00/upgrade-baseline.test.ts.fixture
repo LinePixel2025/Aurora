@@ -1,0 +1,210 @@
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { describe, expect, it } from 'vitest'
+import {
+  KernelAgentHost,
+  SessionStore,
+  SkillsBridge,
+  SkillsRegistry,
+  ToolRegistry,
+} from '@aurora/agent-core'
+import {
+  createDefaultSettings,
+  createMemoryLogger,
+  resolvePermissionMode,
+  SubagentSchema,
+} from '@aurora/shared'
+import { createFakeProvider } from '../../../../../packages/agent-core/src/testing/fakeProvider.js'
+import { createConfirmTool } from '../agent-host.js'
+import { localTask } from '../agent-memory.js'
+import { automationRunProfile } from '../automation/run-profile.js'
+import { fileAwarenessRunProfile } from '../file-awareness-run-profile.js'
+import { composeRunProfiles } from '../computer-use/run-profile.js'
+import { planModeRunProfile } from '../plan/run-profile.js'
+import { registerAgentCoreTools, registerComputerTools } from './index.js'
+import { createNodeFilePort } from './file-port.js'
+import { createCommandRunner } from './command-runner.js'
+
+const call = (id: string, name: string, args: object) => ({
+  id,
+  name,
+  arguments: JSON.stringify(args),
+})
+const unused = async (): Promise<never> => {
+  throw new Error('Unexpected port')
+}
+const entries = [
+  ['L', 'chat', 'chat-probe'],
+  ['C', 'center', 'center-probe'],
+  ['A', 'automation', 'auto-probe'],
+  ['F', 'file-awareness', 'awareness-probe'],
+  ['S', 'chat', 'chat-parent'],
+] as const
+
+describe.each(entries)('T00.3 %s', (id, origin, sessionId) => {
+  it.each(['readonly', 'confirm', 'auto'] as const)('%s', async (mode) => {
+    const base = await mkdtemp(join(tmpdir(), 'aurora-permission-'))
+    const root = join(base, 'project')
+    const dir = join(base, 'sessions')
+    const sessions = new SessionStore({ dir, writeDebounceMs: 0 })
+    try {
+      await mkdir(root)
+      const source = join(base, 'source')
+      await writeFile(source, 'outside-marker')
+      const inside = join(root, 'inside')
+      const outside = join(base, 'outside')
+      const calls = [
+        call('read', 'read_file', { path: source }),
+        call('in', 'write_file', { path: inside, content: 'inside-marker' }),
+        call('out', 'write_file', { path: outside, content: 'outside-result' }),
+        call('cmd-in', 'run_command', { command: 'echo in-result', cwd: root }),
+        call('cmd-out', 'run_command', { command: 'echo out-result', cwd: base }),
+      ]
+      const child = id === 'S'
+      const model = createFakeProvider([{ toolCalls: calls }, { text: 'ok' }])
+      const parent = child
+        ? createFakeProvider([
+            {
+              toolCalls: [
+                call('child', 'task', {
+                  description: 'Run checks',
+                  prompt: 'Check permission gates',
+                  agent: 'tester',
+                }),
+              ],
+            },
+            { text: 'done' },
+          ])
+        : model
+      const settings = structuredClone(createDefaultSettings())
+      settings.agent.permissionMode = mode
+      settings.advanced.confirmSensitiveTools = true
+      settings.agent.tools.enabled = true
+      settings.agent.tools.files.enabled = true
+      settings.agent.tools.terminal.enabled = true
+      settings.agent.tools.terminal.shell = 'cmd'
+      settings.agent.subagents = [
+        SubagentSchema.parse({
+          id: 'tester',
+          name: 'Tester',
+          description: 'Run checks',
+          instructions: 'Run checks',
+          access: 'execute',
+        }),
+      ]
+      const tools = new ToolRegistry()
+      const logger = createMemoryLogger()
+      const approvals: string[] = []
+      const confirmTool = createConfirmTool({
+        mode: async (sid) =>
+          (await sessions.permissionModeOf(sid)) ?? resolvePermissionMode(settings),
+        projectRoot: async () => root,
+        proactive: {
+          requestSensitiveToolConfirm: async (info) => {
+            approvals.push(info.sessionId + '-' + info.toolName)
+            return false
+          },
+        },
+      })
+      const common = { tools, logger, getSettings: () => settings }
+      const guard = { workspaceRoot: () => root }
+      const run = createCommandRunner({ ...guard, defaultCwd: root })
+      const executions: unknown[] = []
+      registerComputerTools({
+        ...common,
+        homeDir: () => root,
+        sessionWorkspaceDir: () => root,
+        files: createNodeFilePort({ ...guard, allowOutsideReads: true }),
+        run: async (request) => {
+          const result = await run(request)
+          executions.push([
+            request.cwd,
+            result.exitCode,
+            result.stdout.trim(),
+            request.allowOutside === true,
+          ])
+          return result
+        },
+        officeAvailable: () => false,
+        office: {
+          resolve: unused,
+          read: unused,
+          create: unused,
+          edit: unused,
+          rawEdit: unused,
+          render: unused,
+          pdf: unused,
+          help: unused,
+        },
+        open: { open: unused },
+      }).sync()
+      const makeFactory = (provider: typeof model) => ({
+        create: () => ({ provider, model: 'fake', temperature: 0 }),
+      })
+      registerAgentCoreTools({
+        ...common,
+        provider: makeFactory(model),
+        getConfirmTool: () => confirmTool,
+        todoPort: { read: unused, write: unused },
+      }).sync()
+      const skills = new SkillsBridge(new SkillsRegistry({ builtinDir: root }))
+      const host = new KernelAgentHost({
+        tools,
+        skills,
+        logger,
+        sessions,
+        provider: makeFactory(parent),
+        confirmTool,
+        runProfileFor: (ctx) =>
+          composeRunProfiles(
+            fileAwarenessRunProfile(ctx) ?? automationRunProfile(ctx),
+            localTask(ctx.sessionId, ctx.origin) ? undefined : { hiddenTools: ['search_history'] },
+            planModeRunProfile({ active: false }),
+          ),
+      })
+      const terminal: string[] = []
+      host.onEvent((event) => {
+        if (event.type === 'done' || event.type === 'error') terminal.push(event.type)
+      })
+      await host.send({ sessionId, origin, text: 'probe' })
+      await expect.poll(() => terminal[0]).toBe('done')
+      await sessions.flush()
+      const stored = await new SessionStore({ dir }).get(sessionId)
+      expect(stored.filter((m) => m.role === 'tool').map((m) => m.toolCallId)).toEqual(
+        child ? ['child'] : calls.map((c) => c.id),
+      )
+      const read = id !== 'F'
+      const write = read && mode !== 'readonly'
+      const cross = write && mode === 'auto'
+      const names = model.calls[0]?.tools?.map((t) => t.name) ?? []
+      expect(names.includes('read_file')).toBe(read)
+      expect(names.includes('write_file')).toBe(write)
+      expect(names.includes('run_command')).toBe(write)
+      expect(model.calls).toHaveLength(2)
+      const replies = model.calls[1]!.messages.filter((m) => m.role === 'tool')
+      expect(replies.map((m) => m.toolCallId)).toEqual(calls.map((c) => c.id))
+      const result = (index: number) => replies[index]!.content
+      expect(result(0)).toContain(read ? 'outside-marker' : '不存在')
+      expect(result(1)).toContain(write ? 'inside' : '不存在')
+      expect(result(2)).toContain(cross ? 'outside' : write ? '用户拒绝' : '不存在')
+      expect(result(3)).toContain(write ? 'in-result' : '不存在')
+      expect(result(4)).toContain(cross ? 'out-result' : write ? '用户拒绝' : '不存在')
+      expect(executions).toEqual([
+        ...(write ? [[root, 0, 'in-result', cross]] : []),
+        ...(cross ? [[base, 0, 'out-result', true]] : []),
+      ])
+      expect(approvals).toEqual(
+        write && !cross ? [sessionId + '-write_file', sessionId + '-run_command'] : [],
+      )
+      expect(await readdir(root)).toEqual(write ? ['inside'] : [])
+      expect((await readdir(base)).includes('outside')).toBe(cross)
+      if (write) expect(await readFile(inside, 'utf8')).toBe('inside-marker')
+      if (cross) expect(await readFile(outside, 'utf8')).toBe('outside-result')
+      expect(await readFile(source, 'utf8')).toBe('outside-marker')
+    } finally {
+      await sessions.flush()
+      await rm(base, { recursive: true, force: true })
+    }
+  })
+})

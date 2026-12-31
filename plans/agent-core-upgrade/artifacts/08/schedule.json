@@ -1,0 +1,13 @@
+{
+  "source": "synthetic",
+  "seed": 20261229,
+  "schedules": 100,
+  "tasksPerSchedule": 7,
+  "dispatches": 700,
+  "peakConcurrent": 3,
+  "peakMutating": 1,
+  "duplicateDispatches": 0,
+  "missingDispatches": 0,
+  "remainingSlotsAfterEachSchedule": 0,
+  "test": "packages/agent-core/src/jobs/childTaskQueue.test.ts"
+}

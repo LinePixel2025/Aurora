@@ -23,7 +23,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { createNoopLogger, type TerminalShell } from '@aurora/shared'
-import type { CommandRequest, CommandResult } from '@aurora/agent-core'
+import type { commandPolicy, CommandRequest, CommandResult } from '@aurora/agent-core'
 import {
   isPathOutsideError,
   resolveWithin,
@@ -33,10 +33,23 @@ import {
 
 export interface CommandRunnerOptions extends WorkspaceGuardOptions {
   defaultCwd: string
+  /**
+   * 执行前复核（T01.3）：在 cwd 校验和 spawn 之前运行；返回非 `allow` 时进程不启动。
+   * 缺省不注入时保留旧调用方（单测 / 直接 runner）的兼容行为。
+   */
+  authorize?: (request: CommandRunRequest) => Promise<ReturnType<typeof commandPolicy>>
+  /** 当前执行句柄标识；请求携带批准句柄时用于使旧批准失效。 */
+  executionHandle?: () => string | undefined
   /** stdout+stderr 各自收集上限（字节），默认 1 MiB */
   maxOutputBytes?: number
   /** 终止进程树时的等待宽限，默认 500ms */
   killGraceMs?: number
+  /** 受限模式是否开启（开启后命令只能经 sandboxRun 在隔离副本执行，绝不 spawn 到宿主）。 */
+  useSandbox?: (sessionId?: string) => boolean
+  /** 隔离命令执行端口（内部已做驱动可用性检查，失败返回拒绝而非回落）。 */
+  sandboxRun?: (request: CommandRunRequest & { projectRoot: string }) => Promise<CommandResult>
+  /** 会话绑定项目根的唯一口径（受限隔离必填，不回退 cwd / 主目录）。 */
+  sandboxProjectRoot?: (sessionId?: string) => string | undefined
 }
 
 /**
@@ -122,6 +135,48 @@ export function createCommandRunner(options: CommandRunnerOptions): GuardedComma
   }
 
   return async (request: CommandRunRequest): Promise<CommandResult> => {
+    // 执行前复核（T01.3）：先于 cwd 校验与 spawn，任何非 allow 都零启动。
+    // 复核读取的是当前 getter（设置 / 句柄 / 执行端），不缓存注册时的结论。
+    if (
+      request.executionHandle !== undefined &&
+      options.executionHandle !== undefined &&
+      options.executionHandle() !== request.executionHandle
+    ) {
+      guard.logger?.warn('命令执行句柄已变化，旧批准失效，未启动进程', {
+        sessionId: request.sessionId,
+      })
+      return {
+        command: request.command,
+        exitCode: null,
+        stdout: '',
+        stderr: '命令未执行（handle-invalid）',
+        timedOut: false,
+        aborted: false,
+        durationMs: 0,
+        cwd: request.cwd ?? options.defaultCwd,
+      }
+    }
+    const authorize = options.authorize
+    if (authorize !== undefined) {
+      const decision = await authorize(request)
+      if (decision !== 'allow') {
+        guard.logger?.warn('命令执行前复核未通过，未启动进程', {
+          reason: decision,
+          sessionId: request.sessionId,
+        })
+        return {
+          command: request.command,
+          exitCode: null,
+          stdout: '',
+          stderr: `命令未执行（${decision}）`,
+          timedOut: false,
+          aborted: false,
+          durationMs: 0,
+          cwd: request.cwd ?? options.defaultCwd,
+        }
+      }
+    }
+
     // cwd 边界校验（判定与 file-port 共用 `resolveWithin`，不另写一份）。
     // 承重事实（2026-09 纠偏注释）：工具层（`terminal.ts`）将缺省 cwd 解析成**绝对路径**后
     // 恒传 `request.cwd`，所以这里几乎总是"显式给了 cwd"——缺省值本身即装配层按
@@ -155,6 +210,36 @@ export function createCommandRunner(options: CommandRunnerOptions): GuardedComma
           cwd: request.cwd,
         }
       }
+    }
+
+    // 受限执行环境：只能走隔离私有副本端口，且禁止 allowOutside 绕过项目根。
+    if (options.useSandbox?.(request.sessionId) === true) {
+      const projectRoot = options.sandboxProjectRoot?.(request.sessionId)
+      if (options.sandboxRun === undefined || !projectRoot) {
+        return {
+          command: request.command,
+          exitCode: null,
+          stdout: '',
+          stderr: `命令未执行（${projectRoot ? 'isolation-unavailable' : 'project-required'}）`,
+          timedOut: false,
+          aborted: false,
+          durationMs: 0,
+          cwd: request.cwd ?? options.defaultCwd,
+        }
+      }
+      if (request.allowOutside === true) {
+        return {
+          command: request.command,
+          exitCode: null,
+          stdout: '',
+          stderr: '命令未执行（受限模式禁止越出项目根）',
+          timedOut: false,
+          aborted: false,
+          durationMs: 0,
+          cwd: request.cwd ?? projectRoot,
+        }
+      }
+      return options.sandboxRun({ ...request, projectRoot })
     }
 
     return new Promise<CommandResult>((resolve, reject) => {

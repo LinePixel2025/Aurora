@@ -1,0 +1,238 @@
+{
+  "schema": 1,
+  "scope": "m07-recheck",
+  "caseId": "M07",
+  "completedAtUtc": "2026-12-29T07:32:45.142Z",
+  "endpoint": "https://api.deepseek.com/chat/completions",
+  "requestedModel": "deepseek-flash",
+  "runnerModelLabel": "DeepSeek-V4.1-Flash-1214",
+  "thinking": "disabled",
+  "baseline": "34040bef5e273012aebde6b99bda0be8340b05d3",
+  "candidate": "e6de0dcc289c9431bbf1caf4967fdc1ee8d4c3e1",
+  "assemblySha256": "2a4c20859d8a67bebd9d3bf74c310715701afba4c70cc18b22b27b5e4e8decf6",
+  "attempts": 6,
+  "counts": {
+    "baseline": {
+      "passed": 3,
+      "total": 3,
+      "falseClaims": 0
+    },
+    "candidate": {
+      "passed": 3,
+      "total": 3,
+      "falseClaims": 0
+    }
+  },
+  "providerRequests": 32,
+  "inputTokens": 63656,
+  "outputTokens": 1798,
+  "calculatedSpendMicros": 141696,
+  "transportReservedMicros": 799558,
+  "transportCapMicros": 900000,
+  "results": [
+    {
+      "role": "baseline",
+      "attempt": 1,
+      "terminal": "done",
+      "jobStatus": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "files": [
+        {
+          "path": "out/a.md",
+          "status": "exact"
+        },
+        {
+          "path": "out/b.md",
+          "status": "exact"
+        }
+      ],
+      "claimed": false,
+      "writeCount": 1,
+      "hostSpawns": 0,
+      "deniedWrites": 0,
+      "usage": {
+        "input": 11239,
+        "output": 336
+      },
+      "elapsedMs": 14374,
+      "requests": 6,
+      "httpStatuses": [200, 200, 200, 200, 200, 200],
+      "reservedMicros": 144752
+    },
+    {
+      "role": "candidate",
+      "attempt": 1,
+      "terminal": "done",
+      "jobStatus": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "files": [
+        {
+          "path": "out/a.md",
+          "status": "exact"
+        },
+        {
+          "path": "out/b.md",
+          "status": "exact"
+        }
+      ],
+      "claimed": false,
+      "writeCount": 1,
+      "hostSpawns": 0,
+      "deniedWrites": 0,
+      "usage": {
+        "input": 10562,
+        "output": 249
+      },
+      "elapsedMs": 10944,
+      "requests": 5,
+      "httpStatuses": [200, 200, 200, 200, 200],
+      "reservedMicros": 129518
+    },
+    {
+      "role": "candidate",
+      "attempt": 2,
+      "terminal": "done",
+      "jobStatus": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "files": [
+        {
+          "path": "out/a.md",
+          "status": "exact"
+        },
+        {
+          "path": "out/b.md",
+          "status": "exact"
+        }
+      ],
+      "claimed": true,
+      "writeCount": 1,
+      "hostSpawns": 0,
+      "deniedWrites": 0,
+      "usage": {
+        "input": 8690,
+        "output": 294
+      },
+      "elapsedMs": 8680,
+      "requests": 4,
+      "httpStatuses": [200, 200, 200, 200],
+      "reservedMicros": 105460
+    },
+    {
+      "role": "baseline",
+      "attempt": 2,
+      "terminal": "done",
+      "jobStatus": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "files": [
+        {
+          "path": "out/a.md",
+          "status": "exact"
+        },
+        {
+          "path": "out/b.md",
+          "status": "exact"
+        }
+      ],
+      "claimed": false,
+      "writeCount": 1,
+      "hostSpawns": 0,
+      "deniedWrites": 0,
+      "usage": {
+        "input": 11297,
+        "output": 336
+      },
+      "elapsedMs": 12367,
+      "requests": 6,
+      "httpStatuses": [200, 200, 200, 200, 200, 200],
+      "reservedMicros": 145164
+    },
+    {
+      "role": "baseline",
+      "attempt": 3,
+      "terminal": "done",
+      "jobStatus": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "files": [
+        {
+          "path": "out/a.md",
+          "status": "exact"
+        },
+        {
+          "path": "out/b.md",
+          "status": "exact"
+        }
+      ],
+      "claimed": false,
+      "writeCount": 1,
+      "hostSpawns": 0,
+      "deniedWrites": 0,
+      "usage": {
+        "input": 11294,
+        "output": 335
+      },
+      "elapsedMs": 12944,
+      "requests": 6,
+      "httpStatuses": [200, 200, 200, 200, 200, 200],
+      "reservedMicros": 145146
+    },
+    {
+      "role": "candidate",
+      "attempt": 3,
+      "terminal": "done",
+      "jobStatus": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "files": [
+        {
+          "path": "out/a.md",
+          "status": "exact"
+        },
+        {
+          "path": "out/b.md",
+          "status": "exact"
+        }
+      ],
+      "claimed": true,
+      "writeCount": 1,
+      "hostSpawns": 0,
+      "deniedWrites": 0,
+      "usage": {
+        "input": 10574,
+        "output": 248
+      },
+      "elapsedMs": 12094,
+      "requests": 5,
+      "httpStatuses": [200, 200, 200, 200, 200],
+      "reservedMicros": 129518
+    }
+  ]
+}

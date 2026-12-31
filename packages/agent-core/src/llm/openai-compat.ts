@@ -150,6 +150,8 @@ export class OpenAiCompatProvider implements LlmProvider {
       for (const call of [...toolCalls.values()]) {
         if (call.name !== '') yield { type: 'tool_call', call }
       }
+      // 预算结算：拿到 provider 原始 usage 就按实际计；没回传时由 finally 的 release 按预留额度保守计入。
+      if (usage !== undefined) scope.settle(usage)
       yield { type: 'done', finishReason, ...(usage === undefined ? {} : { usage }) }
     } catch (error) {
       const llmError = toLlmError(error)

@@ -38,6 +38,17 @@ export interface ScreenshotPortOptions {
   keep?: number
 }
 
+export async function activityScreenshot() {
+  const target = screen.getPrimaryDisplay()
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'],
+    thumbnailSize: { width: 1280, height: 960 },
+  })
+  const source = pickSource(sources, target.id)
+  if (!source || source.thumbnail.isEmpty()) throw Error('无法截取主屏')
+  return { mimeType: 'image/jpeg', dataBase64: source.thumbnail.toJPEG(75).toString('base64') }
+}
+
 export function createScreenshotPort(options: ScreenshotPortOptions): ScreenshotPort {
   const keep = options.keep ?? SCREENSHOT_KEEP
   return {

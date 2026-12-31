@@ -37,6 +37,7 @@ export interface AwarenessAnalysis {
 }
 
 export interface AwarenessNoteRecord {
+  keywords?: string[]
   id: string
   title: string
   sourcePath: string

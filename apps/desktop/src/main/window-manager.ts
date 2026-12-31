@@ -42,6 +42,7 @@ import {
 } from './edge-bar-geometry.js'
 import { awarenessGlowBounds, type AwarenessGlowRect } from './awareness-glow.js'
 import { BANNER_CARD, bannerCardBounds, clampBannerCardHeight } from './banner-geometry.js'
+import { quietHintBounds, type QuietHintRect } from './quiet-hint-geometry.js'
 import {
   UPDATE_NOTICE_WINDOW,
   updateNoticeBounds,
@@ -124,7 +125,19 @@ export interface UpdateNoticeDiagnostics {
 }
 
 /** 内部窗口名：不属于 `WINDOW_NAMES`，没有窗口状态机，只由业务直接驱动。 */
-type InternalWindowName = 'awareness-glow' | 'banner' | 'computer-use' | 'update'
+type InternalWindowName = 'awareness-glow' | 'banner' | 'computer-use' | 'quiet-hint' | 'update'
+
+/** 轻声建议浮层的原生状态（截图 / 诊断用）。 */
+export interface QuietHintDiagnostics {
+  exists: boolean
+  visible: boolean
+  focusable?: boolean
+  alwaysOnTop?: boolean
+  focused?: boolean
+  contentProtected: boolean
+  mousePassthrough: boolean
+  bounds?: QuietHintRect
+}
 
 interface WindowSpec {
   width: number
@@ -224,6 +237,34 @@ const SPECS: Record<WindowName, WindowSpec> = {
     maximizable: true,
     place: 'center',
   },
+  'activity-review': {
+    width: 940,
+    height: 660,
+    minWidth: 760,
+    minHeight: 520,
+    resizable: true,
+    transparent: false,
+    alwaysOnTop: false,
+    skipTaskbar: false,
+    focusable: true,
+    minimizable: true,
+    maximizable: true,
+    place: 'center',
+  },
+  'agent-memory': {
+    width: 940,
+    height: 660,
+    minWidth: 760,
+    minHeight: 520,
+    resizable: true,
+    transparent: false,
+    alwaysOnTop: false,
+    skipTaskbar: false,
+    focusable: true,
+    minimizable: true,
+    maximizable: true,
+    place: 'center',
+  },
   automation: {
     width: 780,
     height: 720,
@@ -298,6 +339,8 @@ const NATIVE_GLASS_WINDOWS = new Set<WindowName>([
   'chat',
   'settings',
   'memory',
+  'activity-review',
+  'agent-memory',
   'automation',
   'plugin-config',
   'edge-bar',
@@ -388,6 +431,12 @@ export class WindowManager {
    */
   private updateNoticeWindow: BrowserWindow | undefined
   private updateNoticeLoad: Promise<void> | undefined
+  /** 轻声建议独立右上角浮层（内部窗口，不进 WINDOW_NAMES，不写几何）。 */
+  private quietHintWindow: BrowserWindow | undefined
+  private quietHintLoad: Promise<void> | undefined
+  private quietHintMousePassthrough = true
+  private quietHintRevision = 0
+  private quietHintText: string | undefined
   /**
    * Computer Use 浮层（v39，docs/06 §28）：每块显示器一扇透明置顶窗 + 一扇 HUD。
    * 都不在 `WINDOW_NAMES` 里、不写几何、不占任务栏；**不做内容保护**（远程桌面会看不到），
@@ -428,6 +477,8 @@ export class WindowManager {
       'chat',
       'settings',
       'memory',
+      'activity-review',
+      'agent-memory',
       'automation',
       'plugin-config',
       'onboarding',
@@ -710,6 +761,210 @@ export class WindowManager {
     if (!sameBounds(win.getBounds(), bounds)) win.setBounds(bounds)
     this.reassertBannerTopmost('glow', win)
     if (!win.isVisible()) win.showInactive()
+  }
+
+  // ───────────────────────── 轻声建议浮层（docs/07「智慧感知与手动记忆」） ─────────────────────────
+
+  /** 显示并推送轻声建议：右上角工作区、showInactive 不抢焦点、默认整窗鼠标穿透。 */
+  presentQuietHint(text: string): void {
+    const win = this.ensureQuietHint()
+    if (win.isDestroyed()) return
+    const bounds = this.getQuietHintTargetBounds()
+    if (!sameBounds(win.getBounds(), bounds)) win.setBounds(bounds)
+    this.setQuietHintInteractive(false)
+    this.reassertQuietHintTopmost(win)
+    if (!win.isVisible()) win.showInactive()
+
+    this.quietHintText = text
+    const revision = ++this.quietHintRevision
+    const deliver = (): void => {
+      if (
+        !win.isDestroyed() &&
+        this.quietHintRevision === revision &&
+        this.quietHintText === text
+      ) {
+        win.webContents.send(IPC.awareness.hint, text)
+      }
+    }
+    if (this.quietHintLoad !== undefined) void this.quietHintLoad.then(deliver, deliver)
+    else deliver()
+  }
+
+  /** 通知渲染层播放离场动画（主进程隐藏原生窗由 QuietHintSession 的离场定时器负责）。 */
+  clearQuietHint(): void {
+    this.quietHintText = undefined
+    this.quietHintRevision += 1
+    const win = this.quietHintWindow
+    if (win === undefined || win.isDestroyed()) return
+    this.setQuietHintInteractive(false)
+    if (win.webContents.isLoadingMainFrame()) {
+      if (win.isVisible()) win.hide()
+      return
+    }
+    win.webContents.send(IPC.awareness.hint, null)
+  }
+
+  /** 立即隐藏浮层（幂等），隐藏前恢复整窗鼠标穿透。 */
+  hideQuietHint(): void {
+    this.quietHintText = undefined
+    this.quietHintRevision += 1
+    const win = this.quietHintWindow
+    if (win === undefined || win.isDestroyed()) return
+    this.setQuietHintInteractive(false)
+    if (win.isVisible()) win.hide()
+  }
+
+  /**
+   * 仅允许指针位于建议卡片矩形内时接管点击（active = true），其余区域保持
+   * setIgnoreMouseEvents(true, { forward: true })，透明极光与粒子绝不挡桌面点击。
+   */
+  setQuietHintInteractive(active: boolean): boolean {
+    const win = this.quietHintWindow
+    if (win === undefined || win.isDestroyed()) {
+      this.quietHintMousePassthrough = true
+      return false
+    }
+    const passthrough = !(active && win.isVisible())
+    try {
+      win.setIgnoreMouseEvents(passthrough, { forward: true })
+      this.quietHintMousePassthrough = passthrough
+      return !passthrough
+    } catch (error) {
+      this.quietHintMousePassthrough = true
+      this.options.logger.warn('轻声建议浮层切换鼠标穿透失败', { error: String(error) })
+      return false
+    }
+  }
+
+  getQuietHintTargetBounds(): QuietHintRect {
+    return quietHintBounds(this.quietHintDisplay().workArea)
+  }
+
+  getQuietHintDiagnostics(): QuietHintDiagnostics {
+    const win = this.quietHintWindow
+    if (win === undefined || win.isDestroyed()) {
+      return { exists: false, visible: false, contentProtected: false, mousePassthrough: true }
+    }
+    return {
+      exists: true,
+      visible: win.isVisible(),
+      focusable: win.isFocusable(),
+      alwaysOnTop: win.isAlwaysOnTop(),
+      focused: win.isFocused(),
+      contentProtected: false,
+      mousePassthrough: this.quietHintMousePassthrough,
+      bounds: win.getBounds(),
+    }
+  }
+
+  ensureQuietHintForCapture(): BrowserWindow {
+    return this.ensureQuietHint()
+  }
+
+  async whenQuietHintLoaded(): Promise<void> {
+    await this.quietHintLoad
+  }
+
+  async reloadQuietHintForCapture(query: Record<string, string>): Promise<void> {
+    const win = this.ensureQuietHintForCapture()
+    const task = this.load(win, 'quiet-hint', query)
+    this.quietHintLoad = task
+    await task
+  }
+
+  showQuietHintForCapture(): void {
+    const win = this.ensureQuietHintForCapture()
+    if (win.isDestroyed()) return
+    const bounds = this.getQuietHintTargetBounds()
+    if (!sameBounds(win.getBounds(), bounds)) win.setBounds(bounds)
+    this.setQuietHintInteractive(false)
+    this.reassertQuietHintTopmost(win)
+    if (!win.isVisible()) win.showInactive()
+  }
+
+  private quietHintDisplay(): Display {
+    try {
+      return screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    } catch {
+      return screen.getPrimaryDisplay()
+    }
+  }
+
+  private reassertQuietHintTopmost(win: BrowserWindow): void {
+    if (win.isDestroyed()) return
+    try {
+      win.setAlwaysOnTop(true, 'screen-saver')
+    } catch (error) {
+      this.options.logger.warn('恢复轻声建议浮层置顶失败', { error: String(error) })
+    }
+  }
+
+  private ensureQuietHint(): BrowserWindow {
+    const existing = this.quietHintWindow
+    if (existing !== undefined && !existing.isDestroyed()) return existing
+
+    const bounds = this.getQuietHintTargetBounds()
+    const win = new BrowserWindow({
+      ...bounds,
+      show: false,
+      frame: false,
+      resizable: false,
+      transparent: true,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      focusable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      hasShadow: false,
+      thickFrame: false,
+      backgroundColor: '#00000000',
+      title: 'Aurora 轻声建议',
+      webPreferences: {
+        preload: this.options.preloadPath,
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        devTools: this.options.isDev,
+        backgroundThrottling: this.options.backgroundThrottling ?? true,
+      },
+    })
+    win.setMenuBarVisibility(false)
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    win.webContents.on('will-navigate', (event) => event.preventDefault())
+    try {
+      win.setIgnoreMouseEvents(true, { forward: true })
+      this.quietHintMousePassthrough = true
+    } catch {
+      this.quietHintMousePassthrough = true
+    }
+    this.reassertQuietHintTopmost(win)
+
+    win.on('always-on-top-changed', (_event, isAlwaysOnTop) => {
+      if (isAlwaysOnTop) return
+      setImmediate(() => {
+        const current = this.quietHintWindow
+        if (current !== undefined && !current.isDestroyed()) this.reassertQuietHintTopmost(current)
+      })
+    })
+    win.on('closed', () => {
+      if (this.quietHintWindow === win) {
+        this.quietHintWindow = undefined
+        this.quietHintLoad = undefined
+        this.quietHintMousePassthrough = true
+        this.quietHintText = undefined
+        this.quietHintRevision += 1
+      }
+    })
+    win.webContents.on('render-process-gone', (_event, details) => {
+      this.options.logger.error('轻声建议浮层渲染进程异常退出', { reason: details.reason })
+      if (!win.isDestroyed()) win.destroy()
+    })
+
+    this.quietHintWindow = win
+    this.quietHintLoad = this.load(win, 'quiet-hint')
+    this.options.logger.debug('轻声建议浮层已创建', { bounds })
+    return win
   }
 
   // ───────────────────────── 更新说明窗口（docs/07 §2.2.4） ─────────────────────────
@@ -2291,9 +2546,18 @@ export class WindowManager {
     if (glow !== undefined && !glow.isDestroyed()) glow.destroy()
     this.awarenessGlowWindow = undefined
     this.awarenessGlowLoad = undefined
-    for (const win of [this.bannerGlowWindow, this.bannerCardWindow, this.updateNoticeWindow]) {
+    for (const win of [
+      this.bannerGlowWindow,
+      this.bannerCardWindow,
+      this.updateNoticeWindow,
+      this.quietHintWindow,
+    ]) {
       if (win !== undefined && !win.isDestroyed()) win.destroy()
     }
+    this.quietHintWindow = undefined
+    this.quietHintLoad = undefined
+    this.quietHintText = undefined
+    this.quietHintMousePassthrough = true
     this.bannerGlowWindow = undefined
     this.bannerGlowLoad = undefined
     this.bannerGlowMousePassthrough = false
@@ -2843,6 +3107,8 @@ function titleFor(name: WindowName): string {
     chat: 'Aurora 对话',
     settings: 'Aurora 设置',
     memory: 'Aurora 记忆库',
+    'activity-review': 'Aurora 后台对话',
+    'agent-memory': 'Aurora Agent 记忆',
     automation: 'Aurora 自动化',
     'plugin-config': 'Aurora 插件配置',
     onboarding: 'Aurora 首次引导',

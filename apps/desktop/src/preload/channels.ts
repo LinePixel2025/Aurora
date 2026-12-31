@@ -38,6 +38,10 @@ const CHANNELS = {
     exportRedacted: 'settings:exportRedacted',
     changed: 'settings:changed',
   },
+  trace: {
+    list: 'trace:list',
+    exportPage: 'trace:exportPage',
+  },
   mode: {
     list: 'mode:list',
     set: 'mode:set',
@@ -94,6 +98,11 @@ const CHANNELS = {
     data: 'terminal:data',
     exit: 'terminal:exit',
   },
+  process: {
+    list: 'process:list',
+    stop: 'process:stop',
+    changed: 'process:changed',
+  },
   window: {
     show: 'window:show',
     hide: 'window:hide',
@@ -128,6 +137,7 @@ const CHANNELS = {
     draft: 'subagents:draft',
   },
   chat: {
+    childTasks: 'chat:childTasks',
     send: 'chat:send',
     abort: 'chat:abort',
     history: 'chat:history',
@@ -154,6 +164,7 @@ const CHANNELS = {
     // 轮终改动汇总推送（2026-11-07，docs/06 §4.2）：主进程 → chat 渲染层，只在内存
     turnChanges: 'chat:turnChanges',
     jobs: 'chat:jobs',
+    reconcileJob: 'chat:reconcileJob',
     resumeJob: 'chat:resumeJob',
     cancelJob: 'chat:cancelJob',
     // 附件缩略图（v22 多模态输入，docs/07 §2.3）：与 shared 契约同构，编译期双向断言兜住
@@ -269,6 +280,21 @@ const CHANNELS = {
   },
   // 文件自感知（v28，docs/06 §26）：与 shared 契约同构，编译期双向断言兜住
   awareness: {
+    sessions: 'awareness:sessions',
+    configureActivity: 'awareness:configureActivity',
+    organizeBackground: 'awareness:organizeBackground',
+    agentMemory: 'awareness:agentMemory',
+    activity: 'awareness:activity',
+    setActivity: 'awareness:setActivity',
+    clearActivity: 'awareness:clearActivity',
+    hint: 'awareness:hint',
+    hintInteractive: 'awareness:hintInteractive',
+    dismissHint: 'awareness:dismissHint',
+    previewHint: 'awareness:previewHint',
+    prepareDraft: 'awareness:prepareDraft',
+    draft: 'awareness:draft',
+    memory: 'awareness:memory',
+    saveMemory: 'awareness:saveMemory',
     status: 'awareness:status',
     records: 'awareness:records',
     notes: 'awareness:notes',

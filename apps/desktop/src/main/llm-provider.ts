@@ -12,6 +12,7 @@ import {
   OpenAiCompatProvider,
   OpenAiResponsesProvider,
   type LlmProvider,
+  type RequestBudget,
   type RetryInfo,
 } from '@aurora/agent-core'
 import type { LlmProviderType } from '@aurora/shared'
@@ -29,6 +30,8 @@ export interface LlmProviderBuildOptions {
   maxRetries?: number
   /** 重试 / 降级重试回调（主进程在此记 warn） */
   onRetry?: (info: RetryInfo) => void
+  /** 模型请求预算（评测 / 受控运行注入；正常应用不传） */
+  requestBudget?: RequestBudget
 }
 
 /**
@@ -53,6 +56,7 @@ export function createLlmProvider(
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
     ...(options.maxRetries === undefined ? {} : { maxRetries: options.maxRetries }),
     ...(options.onRetry === undefined ? {} : { onRetry: options.onRetry }),
+    ...(options.requestBudget === undefined ? {} : { requestBudget: options.requestBudget }),
   }
   if (type === 'openai-responses') return new OpenAiResponsesProvider(shared)
   return new OpenAiCompatProvider(shared)

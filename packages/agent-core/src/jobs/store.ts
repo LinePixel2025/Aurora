@@ -69,6 +69,8 @@ export interface JobStore {
   /** 按 id 定位并浅合并补丁（**不要**线性扫全部会话找别的字段；返回更新后的 job） */
   update(id: string, patch: JobPatch): Promise<AgentJob | undefined>
   flush(): Promise<void>
+  /** Return only after a write for this job succeeds. */
+  sync?(id: string): Promise<boolean>
 }
 
 /**
@@ -76,6 +78,7 @@ export interface JobStore {
  * （暂停恢复后要清掉上一次的错误），而「没出现在补丁里的键」一律不动。
  */
 export interface JobPatch {
+  requestId?: string
   status?: AgentJobStatus
   round?: number
   maxRounds?: number
@@ -234,6 +237,16 @@ class FileJobStore implements JobStore {
       await this.writeNow(sessionId)
     }
     await Promise.all([...this.states.values()].map((state) => settle(state.writing)))
+  }
+
+  async sync(id: string): Promise<boolean> {
+    const job = await this.get(id)
+    if (!job) return false
+    const sessionId = job.sessionId
+    const state = this.stateOf(sessionId)
+    await settle(state.writing)
+    await this.writeNow(sessionId)
+    return !state.dirty
   }
 
   /** 取消待写的防抖定时器（进程退出 / 单测收尾用；不落盘，落盘走 `flush`） */
@@ -538,6 +551,7 @@ export function jobFilePath(dir: string, sessionId: string): string {
 function applyPatch(job: AgentJob, patch: JobPatch, now: string): AgentJob {
   const next: AgentJob = {
     ...job,
+    ...(patch.requestId === undefined ? {} : { requestId: patch.requestId }),
     ...('status' in patch ? { status: patch.status ?? job.status } : {}),
     ...('round' in patch && patch.round !== undefined ? { round: patch.round } : {}),
     ...('maxRounds' in patch && patch.maxRounds !== undefined
@@ -628,7 +642,13 @@ const STATUSES: readonly AgentJobStatus[] = [
   'error',
   'aborted',
 ]
-const PENDING_REASONS: readonly JobPendingReason[] = ['max-rounds', 'budget', 'aborted']
+const PENDING_REASONS: readonly JobPendingReason[] = [
+  'max-rounds',
+  'budget',
+  'aborted',
+  'needs-reconcile',
+  'verification',
+]
 /**
  * 允许从磁盘读回的 origin 白名单。
  *
@@ -693,6 +713,7 @@ function toAgentJob(value: unknown, sessionId: string): AgentJob | undefined {
   }
   const requestId = value['requestId']
   if (typeof requestId === 'string') job.requestId = requestId
+  if (value['controlled'] === true) job.controlled = true
   const pendingReason = value['pendingReason']
   if (isPendingReason(pendingReason)) job.pendingReason = pendingReason
   const error = value['error']

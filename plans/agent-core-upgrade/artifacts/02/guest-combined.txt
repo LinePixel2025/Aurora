@@ -1,0 +1,7 @@
+BEGIN 
+{"id":"W06","shown":1,"same":true,"pending":0,"receipts":[{"port":49673,"ok":true},{"port":49674,"ok":false,"reason":"短时间内重复的提醒已合并（未重复显示）"}]}
+{"id":"W07","blocked":true,"visible":true,"intact":true,"writes":[],"actions":[],"dispatches":[]}
+{"started":true,"active":true}
+{"switched":true,"minimized":true,"overlay":true}
+{"dispatches":[],"stopped":true,"denied":true,"focused":true,"restored":true,"quick":true,"overlay":false,"active":false}
+EXIT 0 

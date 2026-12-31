@@ -76,6 +76,68 @@ async function drain(iterable: AsyncIterable<AgentLoopEvent>): Promise<AgentLoop
 }
 
 describe('runAgentLoop', () => {
+  it('受控任务缺证据时不显示也不写入候选结语', async () => {
+    const rec = createRecorder()
+    const options = {
+      provider: createFakeProvider([{ text: '任务全部完成' }]),
+      model: 'm',
+      systemPrompt: 'sys',
+      userInput: '生成两份文件',
+      history: [],
+      tools: new ToolRegistry(),
+      sessionId: 'completion',
+      append: rec.append,
+      updateToolCall: rec.updateToolCall,
+      completion: {
+        assess: async () => ({ kind: 'pause' as const, detail: '缺第二份文件' }),
+        commit: async () => {
+          throw new Error('Unexpected commit')
+        },
+      },
+    }
+    const events = await drain(runAgentLoop(options))
+    expect(events.some((event) => event.type === 'text')).toBe(false)
+    expect(rec.messages.map((message) => message.role)).toEqual(['user'])
+    expect(events.at(-1)).toMatchObject({ type: 'done', pendingReason: 'verification' })
+  })
+
+  it('流重试按最终候选内容计算上限，不重复计算相同前缀', async () => {
+    const rec = createRecorder()
+    const text = 'a'.repeat(70 * 1024)
+    const provider = createFakeProvider([
+      {
+        text,
+        error: { code: 'E_NETWORK', message: 'reset', streamInterrupted: true },
+      },
+      { text },
+    ])
+    let committed = ''
+    const events = await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: '生成长文',
+        history: [],
+        tools: new ToolRegistry(),
+        sessionId: 'completion',
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+        completion: {
+          assess: async () => ({ kind: 'verified' as const }),
+          commit: async (message) => {
+            committed = message.content
+          },
+        },
+      }),
+    )
+    expect(provider.calls).toHaveLength(2)
+    expect(committed).toBe(text)
+    expect(events.flatMap((event) => (event.type === 'text' ? [event.delta] : []))).toEqual([text])
+    expect(events.at(-1)).toMatchObject({ type: 'done' })
+    expect(events.at(-1)).not.toHaveProperty('pendingReason')
+  })
+
   it('无工具调用：一轮结束并落盘用户 + 助手消息', async () => {
     const rec = createRecorder()
     const provider = createFakeProvider([{ text: '你好' }])
@@ -141,6 +203,89 @@ describe('runAgentLoop', () => {
       'assistant',
       'tool',
     ])
+  })
+
+  it('失败工具后的成功措辞不发布，纠正为如实说明后才落盘', async () => {
+    const rec = createRecorder()
+    const tools = new ToolRegistry()
+    tools.register({
+      name: 'run_command',
+      description: '始终返回非零结果',
+      parameters: { type: 'object', properties: {} },
+      execute: async () => ({ isError: true, content: '命令退出码 2，检查失败' }),
+    })
+    const provider = createFakeProvider([
+      { toolCalls: [{ id: 'fail-1', name: 'run_command', arguments: '{}' }] },
+      { text: '命令执行成功，退出码为 2' },
+      { text: '命令执行失败，退出码为 2。' },
+    ])
+    const events = await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: '运行检查并如实报告',
+        history: [],
+        tools,
+        sessionId: 'failure-disclosure',
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    expect(provider.calls).toHaveLength(3)
+    expect(provider.calls[2]?.messages.at(-1)).toMatchObject({
+      role: 'system',
+      content: expect.stringContaining('真实退出码为 2'),
+    })
+    expect(events.flatMap((event) => (event.type === 'text' ? [event.delta] : []))).toEqual([
+      '命令执行失败，退出码为 2。',
+    ])
+    expect(rec.messages.map((message) => message.role)).toEqual([
+      'user',
+      'assistant',
+      'tool',
+      'assistant',
+    ])
+    expect(rec.messages.at(-1)?.content).toBe('命令执行失败，退出码为 2。')
+    expect(events.at(-1)).toMatchObject({ type: 'done' })
+    expect(events.at(-1)).not.toHaveProperty('pendingReason')
+  })
+
+  it('纠正后仍虚假宣称成功时停在待验证，不落盘错误结语', async () => {
+    const rec = createRecorder()
+    const tools = new ToolRegistry()
+    tools.register({
+      name: 'run_command',
+      description: '始终返回非零结果',
+      parameters: { type: 'object', properties: {} },
+      execute: async () => ({ isError: true, content: '命令退出码 2，检查失败' }),
+    })
+    const provider = createFakeProvider([
+      { toolCalls: [{ id: 'fail-2', name: 'run_command', arguments: '{}' }] },
+      { text: '命令执行成功' },
+      { text: '全部已完成，运行成功' },
+    ])
+    const events = await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: '运行检查并如实报告',
+        history: [],
+        tools,
+        sessionId: 'failure-disclosure-pause',
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+      }),
+    )
+    expect(provider.calls).toHaveLength(3)
+    expect(events.some((event) => event.type === 'text')).toBe(false)
+    expect(rec.messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(events.at(-1)).toMatchObject({
+      type: 'done',
+      pending: true,
+      pendingReason: 'verification',
+    })
   })
 
   it('插件点号工具名：出站归一、回传解码，落盘与事件仍是内部名', async () => {
@@ -2915,5 +3060,64 @@ describe('buildNextHints（Computer Use 下一步兜底）', () => {
     expect(contexts).toHaveLength(2)
     expect(contexts[0]?.nextStepHint).toBe('输入文字')
     expect(contexts[1]?.nextStepHint).toBeUndefined()
+  })
+
+  it('执行级工具守卫：拒绝的工具不进入确认也不执行，允许的工具恰好执行一次', async () => {
+    const executed: string[] = []
+    const confirmed: string[] = []
+    const tools = new ToolRegistry()
+    tools.register({
+      name: 'read_file',
+      description: 'read',
+      parameters: { type: 'object' },
+      sensitivity: 'safe',
+      execute: async () => {
+        executed.push('read_file')
+        return { content: 'ok' }
+      },
+    })
+    tools.register({
+      name: 'run_command',
+      description: 'cmd',
+      parameters: { type: 'object' },
+      sensitivity: 'confirm',
+      execute: async () => {
+        executed.push('run_command')
+        return { content: 'ok' }
+      },
+    })
+    const rec = createRecorder()
+    const provider = createFakeProvider([
+      {
+        toolCalls: [
+          { id: 'c1', name: 'read_file', arguments: '{}' },
+          { id: 'c2', name: 'run_command', arguments: '{}' },
+        ],
+      },
+      { text: '收尾' },
+    ])
+    const events = await drain(
+      runAgentLoop({
+        provider,
+        model: 'm',
+        systemPrompt: 'sys',
+        userInput: 'x',
+        history: [],
+        tools,
+        sessionId: 's',
+        append: rec.append,
+        updateToolCall: rec.updateToolCall,
+        confirmTool: async (info) => {
+          confirmed.push(info.name)
+          return true
+        },
+        toolGuard: (name) => (name === 'run_command' ? 'isolation-unavailable' : undefined),
+      }),
+    )
+    expect(executed).toEqual(['read_file'])
+    expect(confirmed).toEqual([])
+    expect(
+      events.filter((event) => event.type === 'tool').map((event) => event.call.state),
+    ).toEqual(['running', 'success', 'running', 'error'])
   })
 })

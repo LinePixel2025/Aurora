@@ -1,0 +1,32 @@
+from pathlib import Path
+import json,zipfile,os
+desktop=Path('apps/desktop').resolve()
+out=Path(__file__).parent/'runtime.zip'
+flat={}
+seen=set()
+def collect(root, dest):
+    if root in seen:return
+    seen.add(root)
+    pkg=json.loads((root/'package.json').read_text(encoding='utf8'))
+    for name in [*pkg.get('dependencies',{}),*pkg.get('optionalDependencies',{})]:
+        if name.startswith('@aurora/'):continue
+        path=next((p/'node_modules'/name for p in (root,*root.parents) if (p/'node_modules'/name/'package.json').is_file()),None)
+        if not path:continue
+        path=path.resolve()
+        base=Path('node_modules')/name
+        if name in flat and flat[name]!=path:base=dest/base
+        else:flat[name]=path
+        if path in seen and flat.get(name)==path:continue
+        if 'node_modules' not in path.parts:raise Exception(path)
+        for parent,dirs,files in os.walk(path):
+            dirs[:]=[d for d in dirs if d not in ('node_modules','.git')]
+            for f in files:
+                file=Path(parent)/f
+                if f.startswith('.env') or f in ('.npmrc','.yarnrc'):continue
+                z.write(file,str(base/file.relative_to(path)))
+        collect(path,base)
+with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=1) as z:
+    collect(desktop,Path('.'))
+    for f in (desktop/'out').rglob('*'):
+        if f.is_file():z.write(f,str(f.relative_to(desktop)))
+print(len(seen),out.stat().st_size)

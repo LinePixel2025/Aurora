@@ -44,12 +44,37 @@ export interface AgentTraceRetry {
   reason: string
 }
 
+export interface AgentTraceContext {
+  round: number
+  fits: boolean
+  toolTokens: number
+  outputTokens: number
+  fixedTokens: number
+  historyTokens: number
+  droppedHistoryTokens: number
+  memoryTokens: number
+  droppedMemoryTokens: number
+  candidates: number
+  selected: number
+}
+
+export interface AgentTraceDiagnostics {
+  objectiveVersion?: number
+  repairs?: number
+  unresolvedEffects?: number
+  modelWindow?: number
+  outputLimit?: number
+  modelProfileVersion?: 'output-1024-v1'
+  modelFallback?: boolean
+  parentJobId?: string
+}
+
 /**
  * 一条请求级 trace。刻意只含元数据：不含用户 / 模型正文、工具入参 / 结果原值或凭据。
  * 工具名与错误消息（截断脱敏后）用于定位工具选择与失败原因。
  */
 export interface AgentTraceRecord {
-  version: 1
+  version: 1 | 2
   requestId: string
   sessionId: string
   origin: string
@@ -65,6 +90,8 @@ export interface AgentTraceRecord {
   rounds: AgentTraceRound[]
   compactions: AgentTraceCompaction[]
   retries: AgentTraceRetry[]
+  context?: AgentTraceContext[]
+  diagnostics?: AgentTraceDiagnostics
 }
 
 export interface AgentTraceMeta {
@@ -78,6 +105,7 @@ export interface AgentTraceMeta {
 
 /** 循环内采集点（只在开启 trace 时由 host 注入；未注入时全部为空操作）。 */
 export type AgentLoopTraceEvent =
+  | ({ type: 'context' } & AgentTraceContext)
   | {
       type: 'compaction'
       scope: 'in-round' | 'overflow'

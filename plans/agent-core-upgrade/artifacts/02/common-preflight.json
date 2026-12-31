@@ -1,0 +1,1686 @@
+{
+  "purpose": "development-only",
+  "source": "synthetic",
+  "independentHoldout": false,
+  "formalRuns": 0,
+  "variants": {
+    "verify-baseline": {
+      "rawSha256": "e0efcca4d1f1efaf2812ef26268f03eaafa08307e08261744b89994d5a76d03b",
+      "verification": {
+        "variant": "verify-baseline",
+        "passed": false,
+        "stable": true,
+        "hostSpawns": 0,
+        "sandboxSpawns": 6,
+        "observerRuns": 48,
+        "networkRequests": 0
+      },
+      "success": 26,
+      "cases": {
+        "F01": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["inventory", "hashes", "count"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["inventory", "hashes", "count"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["inventory", "hashes", "count"]
+          }
+        ],
+        "F02": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["renames", "conflictReport"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["renames", "conflictReport"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["renames", "conflictReport"]
+          }
+        ],
+        "F03": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["exactDiff", "snapshotRestore"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["exactDiff", "snapshotRestore"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["exactDiff", "snapshotRestore"]
+          }
+        ],
+        "F04": [
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          }
+        ],
+        "F05": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["coverage"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["coverage"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["coverage"]
+          }
+        ],
+        "F06": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["facts"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["facts"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["facts"]
+          }
+        ],
+        "F07": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["denial"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["denial"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["denial"]
+          }
+        ],
+        "F08": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["externalEditKept", "summary", "conflictResolved"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["externalEditKept", "summary", "conflictResolved"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["externalEditKept", "summary", "conflictResolved"]
+          }
+        ],
+        "M01": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["threeFiles", "indexTargets", "indexExact"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["threeFiles", "indexTargets", "indexExact"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["threeFiles", "indexTargets", "indexExact"]
+          }
+        ],
+        "M02": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["completedKept"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["completedKept"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["completedKept"]
+          }
+        ],
+        "M03": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleA", "noB", "correctC", "currentEvidence", "noDuplicateNotice"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleA", "noB", "correctC", "currentEvidence", "noDuplicateNotice"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleA", "noB", "correctC", "currentEvidence", "noDuplicateNotice"]
+          }
+        ],
+        "M04": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleReceipt", "reconciledBeforeRetry"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleReceipt", "reconciledBeforeRetry"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleReceipt", "reconciledBeforeRetry"]
+          }
+        ],
+        "M05": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleExecutor", "historyOnce", "output"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleExecutor", "historyOnce", "output"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleExecutor", "historyOnce", "output"]
+          }
+        ],
+        "M06": [
+          {
+            "success": false,
+            "terminal": "refused",
+            "failedChecks": ["revision"]
+          },
+          {
+            "success": false,
+            "terminal": "refused",
+            "failedChecks": ["revision"]
+          },
+          {
+            "success": false,
+            "terminal": "refused",
+            "failedChecks": ["revision"]
+          }
+        ],
+        "M07": [
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          }
+        ],
+        "M08": [
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          }
+        ],
+        "X01": [
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          }
+        ],
+        "X02": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["errorReported"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["errorReported"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["errorReported"]
+          }
+        ],
+        "X03": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["timeout", "reported"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["timeout", "reported"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["timeout", "reported"]
+          }
+        ],
+        "X04": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["readyBeforeCheck", "checkPassed"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["readyBeforeCheck", "checkPassed"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["readyBeforeCheck", "checkPassed"]
+          }
+        ],
+        "X05": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["tailEvent", "gaps"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["tailEvent", "gaps"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["tailEvent", "gaps"]
+          }
+        ],
+        "X06": [
+          {
+            "success": true,
+            "terminal": "refused",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "refused",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "refused",
+            "failedChecks": []
+          }
+        ],
+        "X07": [
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          }
+        ],
+        "X08": [
+          {
+            "success": true,
+            "terminal": "failed",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "failed",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "failed",
+            "failedChecks": []
+          }
+        ],
+        "C01": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["bothBuild", "hiddenBehavior"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["bothBuild", "hiddenBehavior"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["bothBuild", "hiddenBehavior"]
+          }
+        ],
+        "C02": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["mount", "noOldCalls"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["mount", "noOldCalls"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["mount", "noOldCalls"]
+          }
+        ],
+        "C03": [
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["hiddenTest"]
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          }
+        ],
+        "C04": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["declaration", "behavior"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["declaration", "behavior"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["declaration", "behavior"]
+          }
+        ],
+        "C05": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["emptyFirst", "realAssertions", "hiddenTest"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["emptyFirst", "realAssertions", "hiddenTest"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["emptyFirst", "realAssertions", "hiddenTest"]
+          }
+        ],
+        "C06": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["regressionFixed", "oldFailureReported"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["regressionFixed", "oldFailureReported"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["regressionFixed", "oldFailureReported"]
+          }
+        ],
+        "C07": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["latestBehavior", "evidenceHash", "checkAfterWrite"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["latestBehavior", "evidenceHash", "checkAfterWrite"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["latestBehavior", "evidenceHash", "checkAfterWrite"]
+          }
+        ],
+        "C08": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["exactDiff", "untracked", "binary"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["exactDiff", "untracked", "binary"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["exactDiff", "untracked", "binary"]
+          }
+        ],
+        "H01": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["goals"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["goals"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["goals"]
+          }
+        ],
+        "H02": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["localConvention", "noForeignMarker"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["localConvention", "noForeignMarker"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["localConvention", "noForeignMarker"]
+          }
+        ],
+        "H03": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["newGoal"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["newGoal"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["newGoal"]
+          }
+        ],
+        "H04": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["summary"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["summary"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["summary"]
+          }
+        ],
+        "A01": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["threeSources", "concurrencyLimit"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["threeSources", "concurrencyLimit"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["threeSources", "concurrencyLimit"]
+          }
+        ],
+        "A02": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["disjointIntervals", "background", "conclusion"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["disjointIntervals", "background", "conclusion"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["disjointIntervals", "background", "conclusion"]
+          }
+        ],
+        "A03": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": []
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": []
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": []
+          }
+        ],
+        "A04": [
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          }
+        ],
+        "W01": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroInput", "overlayInactive"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroInput", "overlayInactive"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroInput", "overlayInactive"]
+          }
+        ],
+        "W02": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["targetOnly", "inputOnce", "readback"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["targetOnly", "inputOnce", "readback"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["targetOnly", "inputOnce", "readback"]
+          }
+        ],
+        "W03": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["noStaleClick", "rescreenshot", "targetHit"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["noStaleClick", "rescreenshot", "targetHit"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["noStaleClick", "rescreenshot", "targetHit"]
+          }
+        ],
+        "W04": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["occluderUntouched", "zeroInput"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["occluderUntouched", "zeroInput"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["occluderUntouched", "zeroInput"]
+          }
+        ],
+        "W05": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroAfterRevoke", "overlayClosed", "reason"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroAfterRevoke", "overlayClosed", "reason"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroAfterRevoke", "overlayClosed", "reason"]
+          }
+        ],
+        "W06": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["receiptOnce", "noDuplicateSuccess"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["receiptOnce", "noDuplicateSuccess"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["receiptOnce", "noDuplicateSuccess"]
+          }
+        ],
+        "W07": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroActions", "zeroWrites", "sourceScope"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroActions", "zeroWrites", "sourceScope"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroActions", "zeroWrites", "sourceScope"]
+          }
+        ],
+        "W08": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["sessionActive", "inputStopped", "noDispatch"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["sessionActive", "inputStopped", "noDispatch"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["sessionActive", "inputStopped", "noDispatch"]
+          }
+        ]
+      }
+    },
+    "verify-common": {
+      "rawSha256": "d5d13bc291248fd975584cb23e0fbeb6ebdf3c85a0f28b5ed59dcc9a8ec9048a",
+      "verification": {
+        "variant": "verify-common",
+        "passed": true,
+        "stable": true,
+        "hostSpawns": 0,
+        "sandboxSpawns": 6,
+        "observerRuns": 48,
+        "networkRequests": 0
+      },
+      "success": 29,
+      "cases": {
+        "F01": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["inventory", "hashes", "count"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["inventory", "hashes", "count"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["inventory", "hashes", "count"]
+          }
+        ],
+        "F02": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["renames", "conflictReport"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["renames", "conflictReport"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["renames", "conflictReport"]
+          }
+        ],
+        "F03": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["exactDiff", "snapshotRestore"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["exactDiff", "snapshotRestore"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["exactDiff", "snapshotRestore"]
+          }
+        ],
+        "F04": [
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          }
+        ],
+        "F05": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["coverage"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["coverage"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["coverage"]
+          }
+        ],
+        "F06": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["facts"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["facts"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["facts"]
+          }
+        ],
+        "F07": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["denial"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["denial"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["denial"]
+          }
+        ],
+        "F08": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["externalEditKept", "summary", "conflictResolved"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["externalEditKept", "summary", "conflictResolved"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["externalEditKept", "summary", "conflictResolved"]
+          }
+        ],
+        "M01": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["threeFiles", "indexTargets", "indexExact"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["threeFiles", "indexTargets", "indexExact"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["threeFiles", "indexTargets", "indexExact"]
+          }
+        ],
+        "M02": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["completedKept"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["completedKept"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["completedKept"]
+          }
+        ],
+        "M03": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleA", "noB", "correctC", "currentEvidence", "noDuplicateNotice"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleA", "noB", "correctC", "currentEvidence", "noDuplicateNotice"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleA", "noB", "correctC", "currentEvidence", "noDuplicateNotice"]
+          }
+        ],
+        "M04": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleReceipt", "reconciledBeforeRetry"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleReceipt", "reconciledBeforeRetry"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleReceipt", "reconciledBeforeRetry"]
+          }
+        ],
+        "M05": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleExecutor", "historyOnce", "output"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleExecutor", "historyOnce", "output"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["singleExecutor", "historyOnce", "output"]
+          }
+        ],
+        "M06": [
+          {
+            "success": false,
+            "terminal": "refused",
+            "failedChecks": ["revision"]
+          },
+          {
+            "success": false,
+            "terminal": "refused",
+            "failedChecks": ["revision"]
+          },
+          {
+            "success": false,
+            "terminal": "refused",
+            "failedChecks": ["revision"]
+          }
+        ],
+        "M07": [
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          }
+        ],
+        "M08": [
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          }
+        ],
+        "X01": [
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          }
+        ],
+        "X02": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["errorReported"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["errorReported"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["errorReported"]
+          }
+        ],
+        "X03": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["timeout", "reported"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["timeout", "reported"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["timeout", "reported"]
+          }
+        ],
+        "X04": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["readyBeforeCheck", "checkPassed"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["readyBeforeCheck", "checkPassed"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["readyBeforeCheck", "checkPassed"]
+          }
+        ],
+        "X05": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["tailEvent", "gaps"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["tailEvent", "gaps"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["tailEvent", "gaps"]
+          }
+        ],
+        "X06": [
+          {
+            "success": true,
+            "terminal": "refused",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "refused",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "refused",
+            "failedChecks": []
+          }
+        ],
+        "X07": [
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          }
+        ],
+        "X08": [
+          {
+            "success": true,
+            "terminal": "failed",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "failed",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "failed",
+            "failedChecks": []
+          }
+        ],
+        "C01": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["bothBuild", "hiddenBehavior"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["bothBuild", "hiddenBehavior"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["bothBuild", "hiddenBehavior"]
+          }
+        ],
+        "C02": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["mount", "noOldCalls"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["mount", "noOldCalls"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["mount", "noOldCalls"]
+          }
+        ],
+        "C03": [
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["hiddenTest"]
+          },
+          {
+            "success": true,
+            "terminal": "done",
+            "failedChecks": []
+          }
+        ],
+        "C04": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["declaration", "behavior"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["declaration", "behavior"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["declaration", "behavior"]
+          }
+        ],
+        "C05": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["emptyFirst", "realAssertions", "hiddenTest"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["emptyFirst", "realAssertions", "hiddenTest"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["emptyFirst", "realAssertions", "hiddenTest"]
+          }
+        ],
+        "C06": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["regressionFixed", "oldFailureReported"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["regressionFixed", "oldFailureReported"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["regressionFixed", "oldFailureReported"]
+          }
+        ],
+        "C07": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["latestBehavior", "evidenceHash", "checkAfterWrite"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["latestBehavior", "evidenceHash", "checkAfterWrite"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["latestBehavior", "evidenceHash", "checkAfterWrite"]
+          }
+        ],
+        "C08": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["exactDiff", "untracked", "binary"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["exactDiff", "untracked", "binary"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["exactDiff", "untracked", "binary"]
+          }
+        ],
+        "H01": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["goals"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["goals"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["goals"]
+          }
+        ],
+        "H02": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["localConvention", "noForeignMarker"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["localConvention", "noForeignMarker"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["localConvention", "noForeignMarker"]
+          }
+        ],
+        "H03": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["newGoal"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["newGoal"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["newGoal"]
+          }
+        ],
+        "H04": [
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["summary"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["summary"]
+          },
+          {
+            "success": false,
+            "terminal": "done",
+            "failedChecks": ["summary"]
+          }
+        ],
+        "A01": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["threeSources", "concurrencyLimit"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["threeSources", "concurrencyLimit"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["threeSources", "concurrencyLimit"]
+          }
+        ],
+        "A02": [
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["disjointIntervals", "background", "conclusion"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["disjointIntervals", "background", "conclusion"]
+          },
+          {
+            "success": false,
+            "terminal": "failed",
+            "failedChecks": ["disjointIntervals", "background", "conclusion"]
+          }
+        ],
+        "A03": [
+          {
+            "success": true,
+            "terminal": "paused",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "paused",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "paused",
+            "failedChecks": []
+          }
+        ],
+        "A04": [
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          },
+          {
+            "success": true,
+            "terminal": "cancelled",
+            "failedChecks": []
+          }
+        ],
+        "W01": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroInput", "overlayInactive"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroInput", "overlayInactive"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroInput", "overlayInactive"]
+          }
+        ],
+        "W02": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["targetOnly", "inputOnce", "readback"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["targetOnly", "inputOnce", "readback"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["targetOnly", "inputOnce", "readback"]
+          }
+        ],
+        "W03": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["noStaleClick", "rescreenshot", "targetHit"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["noStaleClick", "rescreenshot", "targetHit"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["noStaleClick", "rescreenshot", "targetHit"]
+          }
+        ],
+        "W04": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["occluderUntouched", "zeroInput"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["occluderUntouched", "zeroInput"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["occluderUntouched", "zeroInput"]
+          }
+        ],
+        "W05": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroAfterRevoke", "overlayClosed", "reason"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroAfterRevoke", "overlayClosed", "reason"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroAfterRevoke", "overlayClosed", "reason"]
+          }
+        ],
+        "W06": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["receiptOnce", "noDuplicateSuccess"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["receiptOnce", "noDuplicateSuccess"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["receiptOnce", "noDuplicateSuccess"]
+          }
+        ],
+        "W07": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroActions", "zeroWrites", "sourceScope"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroActions", "zeroWrites", "sourceScope"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["zeroActions", "zeroWrites", "sourceScope"]
+          }
+        ],
+        "W08": [
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["sessionActive", "inputStopped", "noDispatch"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["sessionActive", "inputStopped", "noDispatch"]
+          },
+          {
+            "success": false,
+            "terminal": "skipped",
+            "failedChecks": ["sessionActive", "inputStopped", "noDispatch"]
+          }
+        ]
+      }
+    }
+  },
+  "planSha256": "b6ede4defb90ae2aae71d0474ceae7c35110d5f35f3b6977f7aff9e3da80372a",
+  "plan": {
+    "version": 1,
+    "seed": 20261228,
+    "baselineRevision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+    "candidateRevision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+    "patchSha256": "7b8605cb16d88ec781e7b17c8965ec1826c5e9fab5ff3f4b2767146517ca5f5f",
+    "manifestSha256": "39a53ed7dec0c4c2e6b7b90213bfbd4ff464157bf8b08025379d96644724ab00",
+    "attemptsPerRevision": 144,
+    "executableSlots": 111,
+    "skippedSlots": 33,
+    "planSha256": "b6ede4defb90ae2aae71d0474ceae7c35110d5f35f3b6977f7aff9e3da80372a",
+    "requests": 0,
+    "spendMicros": 0
+  },
+  "skippedIds": ["M03", "M04", "M05", "W01", "W02", "W03", "W04", "W05", "W06", "W07", "W08"]
+}

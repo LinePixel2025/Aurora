@@ -1,0 +1,14 @@
+using System;
+using System.IO;
+using System.IO.Ports;
+class Bridge {
+ static int Main(string[] args) {
+  if(!File.Exists(@"C:\aurora.lab")||Environment.GetEnvironmentVariable("AURORA_GUEST")!="test-vm") return 1;
+  using(var port=new SerialPort("COM2",115200,Parity.None,8,StopBits.One)){
+   port.ReadTimeout=60000;port.WriteTimeout=10000;port.Open();
+   port.WriteLine(args[0]+(args.Length>1?" "+Convert.ToBase64String(File.ReadAllBytes(@"C:\OEM\region.jpg")):""));
+   Console.WriteLine(port.ReadLine().Trim());
+  }
+  return 0;
+ }
+}

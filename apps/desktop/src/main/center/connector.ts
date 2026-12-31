@@ -35,6 +35,7 @@ import type { PluginPanelPayload } from '../plugins/panel-data.js'
 import { isAutomationSession } from '../automation/session-id.js'
 import { checkRemotePatch } from './remote-control.js'
 import type { LanTransfer } from './lan-transfer.js'
+import { centerResumeHandlerOf, resumeRegisteredJob } from '../job-resume.js'
 
 export interface WsLike {
   send(data: string): void
@@ -107,6 +108,16 @@ export interface CenterConnectorDeps {
       data?: unknown
       error?: string
     }
+    /**
+     * 受限远程续跑（阶段 03 T03.6，docs/12 §6.6）：走桌面共用续跑服务（与 `chat:resumeJob`
+     * 同一实现、同一原子占用表）。`requestId` 是重发去重与回执关联键；成功时
+     * `data` 携带 `{ agentRequestId, sessionId, jobId, replayed? }`。未注入 = 不支持。
+     */
+    handleResumeJob?(message: { requestId: string; sessionId: string; jobId: string }): Promise<{
+      ok: boolean
+      data?: unknown
+      error?: string
+    }>
   }
   /**
    * 远程会话管理命令（docs/12 §6.3，v0.2.3）。**仅接受 `center-` 前缀会话**——
@@ -587,6 +598,8 @@ export class CenterConnector {
               // 转发带附件的命令、网页端据此渲染粘贴入口。缺省（旧客户端）不报 = 不支持。
               inputAttachments: true,
               projectManagement: true,
+              // 受限远程续跑（阶段 03 T03.6，docs/12 §6.6）：与 ClientStatus.center.resumeJob 同源
+              resumeJob: true,
             },
           },
         }),
@@ -720,6 +733,58 @@ export class CenterConnector {
             ? await this.deps.sessionHandler.handleInput(cmd)
             : this.deps.sessionHandler.handleAbort(cmd)
         reply(result.ok, result.data, result.error)
+        return
+      }
+      /**
+       * 受限远程续跑（阶段 03 T03.6，docs/12 §6.6）：与 input/abort 同属会话命令，
+       * 不依赖 sessionManager（会话管理装配器与续跑服务是两回事）。门控顺序：
+       * allowRemoteSession → `center-` 前缀闸门 → 会话桥 / 已登记共用服务。
+       * 归属 / 状态 / 未决操作 / 原子占用都在桌面 job-resume 服务里。
+       */
+      case 'session.resumeJob': {
+        if (!config.allowRemoteSession) {
+          reply(false, undefined, 'E_REMOTE_DISABLED')
+          return
+        }
+        if (
+          typeof cmd.sessionId !== 'string' ||
+          !cmd.sessionId.startsWith(CENTER_SESSION_PREFIX) ||
+          typeof cmd.jobId !== 'string' ||
+          cmd.jobId.trim() === '' ||
+          cmd.jobId.length > 128
+        ) {
+          reply(false, undefined, 'E_SESSION_NOT_FOUND')
+          return
+        }
+        const handler =
+          this.deps.sessionHandler.handleResumeJob ??
+          centerResumeHandlerOf() ??
+          ((message: { requestId: string; sessionId: string; jobId: string }) => {
+            return resumeRegisteredJob(message).then((result) =>
+              result.ok
+                ? {
+                    ok: true,
+                    data: {
+                      agentRequestId: result.value.requestId,
+                      sessionId: result.value.sessionId,
+                      jobId: result.value.jobId,
+                      ...(result.value.replayed === true ? { replayed: true as const } : {}),
+                    },
+                  }
+                : { ok: false, error: result.code },
+            )
+          })
+        try {
+          const result = await handler({
+            requestId: cmd.requestId,
+            sessionId: cmd.sessionId,
+            jobId: cmd.jobId,
+          })
+          reply(result.ok, result.data, result.error)
+        } catch (error) {
+          this.logger.warn('远程续跑命令执行失败', { error: String(error) })
+          reply(false, undefined, 'E_UNKNOWN')
+        }
         return
       }
       // ── 远程会话管理（docs/12 §6.3，v0.2.3）：仅 center- 前缀会话 ──

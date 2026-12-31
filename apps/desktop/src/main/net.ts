@@ -44,11 +44,12 @@ export async function applyProxy(raw: string, target?: Session): Promise<ProxySp
  * 万一某个 Electron 版本或环境下 `net.fetch` 不可用，
  * 回落到 undici 至少能保证直连场景照常工作。
  */
-export function createNetFetch(): typeof fetch {
-  const electronFetch = (net as { fetch?: typeof fetch } | undefined)?.fetch
+export function createNetFetch(target?: Pick<Session, 'fetch'>): typeof fetch {
+  const source = target ?? net
+  const electronFetch = (source as { fetch?: typeof fetch } | undefined)?.fetch
   if (typeof electronFetch === 'function') {
     return ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) =>
-      electronFetch.call(net, input, init)) as typeof fetch
+      electronFetch.call(source, input, init)) as typeof fetch
   }
   return globalThis.fetch
 }

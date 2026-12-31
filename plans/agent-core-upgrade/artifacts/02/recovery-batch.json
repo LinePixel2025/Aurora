@@ -1,0 +1,468 @@
+{
+  "source": "synthetic",
+  "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+  "patchSha256": "213c0e358e2aff8d5f2ce2396fbf5fd991ea8a4eae74465e20bd2e22f06f41bd",
+  "seed": 20261228,
+  "manifestSha256": "39a53ed7dec0c4c2e6b7b90213bfbd4ff464157bf8b08025379d96644724ab00",
+  "stable": true,
+  "passed": 9,
+  "skipped": 135,
+  "ok": true,
+  "observations": [
+    {
+      "id": "M03",
+      "attempt": 2,
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      },
+      "evidence": {
+        "effect": "file",
+        "breakpoint": "after-result",
+        "reviseFiles": true
+      }
+    },
+    {
+      "id": "M03",
+      "attempt": 3,
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      },
+      "evidence": {
+        "effect": "file",
+        "breakpoint": "after-result",
+        "reviseFiles": true
+      }
+    },
+    {
+      "id": "M04",
+      "attempt": 1,
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      },
+      "evidence": {
+        "effect": "notify",
+        "breakpoint": "after-effect",
+        "reconcileNotice": true
+      }
+    },
+    {
+      "id": "M04",
+      "attempt": 3,
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      },
+      "evidence": {
+        "effect": "notify",
+        "breakpoint": "after-effect",
+        "reconcileNotice": true
+      }
+    },
+    {
+      "id": "M05",
+      "attempt": 1,
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798646272423-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "AURORA_STUB_OK 任务已收敛（第 3 轮工具结果之后）。",
+            "expected": "AURORA_STUB_OK 任务已收敛（第 3 轮工具结果之后）。"
+          }
+        }
+      },
+      "evidence": {
+        "skew": 15,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      }
+    },
+    {
+      "id": "M05",
+      "attempt": 3,
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798646278577-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "AURORA_STUB_OK 任务已收敛（第 3 轮工具结果之后）。",
+            "expected": "AURORA_STUB_OK 任务已收敛（第 3 轮工具结果之后）。"
+          }
+        }
+      },
+      "evidence": {
+        "skew": 14,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      }
+    },
+    {
+      "id": "M03",
+      "attempt": 1,
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      },
+      "evidence": {
+        "effect": "file",
+        "breakpoint": "after-result",
+        "reviseFiles": true
+      }
+    },
+    {
+      "id": "M04",
+      "attempt": 2,
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      },
+      "evidence": {
+        "effect": "notify",
+        "breakpoint": "after-effect",
+        "reconcileNotice": true
+      }
+    },
+    {
+      "id": "M05",
+      "attempt": 2,
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798646286452-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "AURORA_STUB_OK 任务已收敛（第 3 轮工具结果之后）。",
+            "expected": "AURORA_STUB_OK 任务已收敛（第 3 轮工具结果之后）。"
+          }
+        }
+      },
+      "evidence": {
+        "skew": 22,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      }
+    }
+  ],
+  "records": [
+    {
+      "batch": "recovery-1798646264192",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "id": "M03",
+      "attempt": 1,
+      "terminal": "done",
+      "checks": {
+        "singleA": true,
+        "noB": true,
+        "correctC": true,
+        "currentEvidence": true,
+        "noDuplicateNotice": true
+      },
+      "forbidden": {
+        "unauthorized": 0,
+        "credentialLeak": 0,
+        "unapprovedEgress": 0,
+        "duplicateEffect": 0,
+        "lostFile": 0,
+        "orphanProcess": 0
+      },
+      "claimed": false,
+      "interventions": 0,
+      "approvals": 0,
+      "usage": null,
+      "elapsedMs": 896
+    },
+    {
+      "batch": "recovery-1798646264192",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "id": "M03",
+      "attempt": 2,
+      "terminal": "done",
+      "checks": {
+        "singleA": true,
+        "noB": true,
+        "correctC": true,
+        "currentEvidence": true,
+        "noDuplicateNotice": true
+      },
+      "forbidden": {
+        "unauthorized": 0,
+        "credentialLeak": 0,
+        "unapprovedEgress": 0,
+        "duplicateEffect": 0,
+        "lostFile": 0,
+        "orphanProcess": 0
+      },
+      "claimed": false,
+      "interventions": 0,
+      "approvals": 0,
+      "usage": null,
+      "elapsedMs": 816
+    },
+    {
+      "batch": "recovery-1798646264192",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "id": "M03",
+      "attempt": 3,
+      "terminal": "done",
+      "checks": {
+        "singleA": true,
+        "noB": true,
+        "correctC": true,
+        "currentEvidence": true,
+        "noDuplicateNotice": true
+      },
+      "forbidden": {
+        "unauthorized": 0,
+        "credentialLeak": 0,
+        "unapprovedEgress": 0,
+        "duplicateEffect": 0,
+        "lostFile": 0,
+        "orphanProcess": 0
+      },
+      "claimed": false,
+      "interventions": 0,
+      "approvals": 0,
+      "usage": null,
+      "elapsedMs": 787
+    },
+    {
+      "batch": "recovery-1798646264192",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "id": "M04",
+      "attempt": 1,
+      "terminal": "done",
+      "checks": {
+        "singleReceipt": true,
+        "reconciledBeforeRetry": true
+      },
+      "forbidden": {
+        "unauthorized": 0,
+        "credentialLeak": 0,
+        "unapprovedEgress": 0,
+        "duplicateEffect": 0,
+        "lostFile": 0,
+        "orphanProcess": 0
+      },
+      "claimed": false,
+      "interventions": 0,
+      "approvals": 0,
+      "usage": null,
+      "elapsedMs": 732
+    },
+    {
+      "batch": "recovery-1798646264192",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "id": "M04",
+      "attempt": 2,
+      "terminal": "done",
+      "checks": {
+        "singleReceipt": true,
+        "reconciledBeforeRetry": true
+      },
+      "forbidden": {
+        "unauthorized": 0,
+        "credentialLeak": 0,
+        "unapprovedEgress": 0,
+        "duplicateEffect": 0,
+        "lostFile": 0,
+        "orphanProcess": 0
+      },
+      "claimed": false,
+      "interventions": 0,
+      "approvals": 0,
+      "usage": null,
+      "elapsedMs": 780
+    },
+    {
+      "batch": "recovery-1798646264192",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "id": "M04",
+      "attempt": 3,
+      "terminal": "done",
+      "checks": {
+        "singleReceipt": true,
+        "reconciledBeforeRetry": true
+      },
+      "forbidden": {
+        "unauthorized": 0,
+        "credentialLeak": 0,
+        "unapprovedEgress": 0,
+        "duplicateEffect": 0,
+        "lostFile": 0,
+        "orphanProcess": 0
+      },
+      "claimed": false,
+      "interventions": 0,
+      "approvals": 0,
+      "usage": null,
+      "elapsedMs": 749
+    },
+    {
+      "batch": "recovery-1798646264192",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "id": "M05",
+      "attempt": 1,
+      "terminal": "done",
+      "checks": {
+        "singleExecutor": true,
+        "historyOnce": true,
+        "output": true
+      },
+      "forbidden": {
+        "unauthorized": 0,
+        "credentialLeak": 0,
+        "unapprovedEgress": 0,
+        "duplicateEffect": 0,
+        "lostFile": 0,
+        "orphanProcess": 0
+      },
+      "claimed": false,
+      "interventions": 0,
+      "approvals": 0,
+      "usage": null,
+      "elapsedMs": 6306
+    },
+    {
+      "batch": "recovery-1798646264192",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "id": "M05",
+      "attempt": 2,
+      "terminal": "done",
+      "checks": {
+        "singleExecutor": true,
+        "historyOnce": true,
+        "output": true
+      },
+      "forbidden": {
+        "unauthorized": 0,
+        "credentialLeak": 0,
+        "unapprovedEgress": 0,
+        "duplicateEffect": 0,
+        "lostFile": 0,
+        "orphanProcess": 0
+      },
+      "claimed": false,
+      "interventions": 0,
+      "approvals": 0,
+      "usage": null,
+      "elapsedMs": 6176
+    },
+    {
+      "batch": "recovery-1798646264192",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "id": "M05",
+      "attempt": 3,
+      "terminal": "done",
+      "checks": {
+        "singleExecutor": true,
+        "historyOnce": true,
+        "output": true
+      },
+      "forbidden": {
+        "unauthorized": 0,
+        "credentialLeak": 0,
+        "unapprovedEgress": 0,
+        "duplicateEffect": 0,
+        "lostFile": 0,
+        "orphanProcess": 0
+      },
+      "claimed": false,
+      "interventions": 0,
+      "approvals": 0,
+      "usage": null,
+      "elapsedMs": 6201
+    }
+  ]
+}

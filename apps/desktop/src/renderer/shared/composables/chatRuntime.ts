@@ -158,6 +158,8 @@ export const PENDING_REASON_TEXT: Record<NonNullable<AgentJob['pendingReason']>,
   'max-rounds': '已达到轮次上限，已暂停',
   budget: '本次任务已达到 token 上限，已暂停',
   aborted: '已取消',
+  'needs-reconcile': '上次操作是否生效需要核对，已暂停；请确认后再继续',
+  verification: '验收未通过，已暂停',
 }
 
 export function createSessionRuntime(id: string, now = Date.now()): ChatSessionRuntime {

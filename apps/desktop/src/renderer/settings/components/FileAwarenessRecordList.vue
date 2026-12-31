@@ -11,6 +11,8 @@ const emit = defineEmits<{
   (event: 'analyze', record: FileAwarenessRecord): void
 }>()
 
+const kinds = { add: '新增', change: '修改', rename: '重命名', delete: '删除', recent: '最近打开' }
+const states = { done: '已完成', skipped: '已跳过', error: '失败', conflict: '有冲突' }
 function formatTime(value: string): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
@@ -23,7 +25,8 @@ function formatTime(value: string): string {
     <div class="record-main">
       <strong>{{ record.fileName }}</strong>
       <span class="tiny muted"
-        >{{ record.kind }} · {{ record.status }} · {{ formatTime(record.occurredAt) }}</span
+        >{{ kinds[record.kind] }} · {{ states[record.status] }} ·
+        {{ formatTime(record.occurredAt) }}</span
       >
       <p v-if="record.summary" class="tiny">{{ record.summary }}</p>
       <p v-if="record.error" class="warn tiny">{{ record.error }}</p>

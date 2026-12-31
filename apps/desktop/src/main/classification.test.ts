@@ -239,6 +239,8 @@ function settingsWith(overrides: {
       speak: true,
       size: 'standard',
       durationMs: 6000,
+      quietHintDurationMs: 120_000,
+      quietHintParticles: true,
       smartEnabled: false,
       smartWindow: null,
       smartDuringClass: false,

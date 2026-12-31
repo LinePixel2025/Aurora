@@ -54,11 +54,18 @@ import {
   createOpenTool,
   createScreenshotTool,
   createSearchTools,
+  createRepoMapTool,
+  REPO_MAP_TOOL_NAME,
+  type RepoMapPort,
   createSettingsTool,
   createShowPreviewTool,
   createAskUserTool,
   createTaskTool,
+  commandPolicy,
   createTerminalTool,
+  createProcessTools,
+  PROCESS_TOOL_NAMES,
+  type ProcessToolPort,
   createTodoTools,
   createViewImageTool,
   createWebFetchTool,
@@ -114,6 +121,7 @@ import {
 // 类型导入（编译期擦除，无运行期依赖）：`task` 子代理的写权限要把确认交回
 // 主进程那条判定链，形状直接复用 `createConfirmTool` 的返回类型，不再抄第二份。
 import type { ConfirmToolDecision } from './../agent-host.js'
+import { isAutomationRun } from '../automation/run-profile.js'
 
 /**
  * 现读「生效档位」（`agent.permissionMode` + `advanced.confirmSensitiveTools` 的双开关判定
@@ -131,6 +139,30 @@ function currentPermissionMode(settings: Settings | undefined): PermissionMode {
 }
 
 export interface ComputerToolsDeps {
+  sessionPermission?: (id: string) => Promise<PermissionMode | undefined>
+  /** 当前命令策略代次与执行句柄（缺省不参与旧批准失效判定）。 */
+  policyGeneration?: (sessionId?: string) => number | Promise<number>
+  executionHandle?: (sessionId?: string) => string | undefined
+  /** 当前执行环境是否已提供通过验证的隔离执行端（缺省按受信任旧路径）。 */
+  endpointAvailable?: () => boolean
+  /** 是否处于受限执行环境（内部测试开关）：此时不注册未隔离的命令入口。 */
+  restricted?: () => boolean
+  /** 完整策略判定（由主进程运行时适配器注入；缺省退回受信任旧判定）。 */
+  evaluateCommand?: (request: {
+    sessionId?: string
+    origin?: string
+    confirmation?: 'machine' | 'user'
+    signal?: AbortSignal
+    policyGeneration?: number
+    executionHandle?: string
+  }) => Promise<ReturnType<typeof commandPolicy>>
+  /** 受限任务只允许白名单内、已隔离的只读工具（缺省不裁剪）。 */
+  restrictedToolNames?: () => readonly string[] | undefined
+  /** 执行级工具守卫（受限执行环境；缺省不拦截）。 */
+  toolGuard?: (name: string) => string | undefined
+  /** 阶段 06 持久后台进程工具端口（仅内部受限开关 + 隔离驱动就绪时注入启用；缺省零变化）。 */
+  processTools?: { enabled(): boolean; port: ProcessToolPort }
+  repoMap?: { enabled(): boolean; port: RepoMapPort }
   tools: ToolRegistry
   getSettings: () => Settings
   logger: Logger
@@ -162,7 +194,11 @@ export interface ComputerTools {
 }
 
 export function registerComputerTools(deps: ComputerToolsDeps): ComputerTools {
-  const toolNames = COMPUTER_TOOL_NAMES as readonly string[]
+  const toolNames = [
+    ...(COMPUTER_TOOL_NAMES as readonly string[]),
+    ...(deps.processTools === undefined ? [] : PROCESS_TOOL_NAMES),
+    ...(deps.repoMap === undefined ? [] : [REPO_MAP_TOOL_NAME]),
+  ]
 
   // 会话级「读过哪些文件」守卫（docs/06 §11.6）：**在闭包里建一次**，于是整个进程只有这一份，
   // 且 `read_file` 与 `edit_file` 共享同一个实例。
@@ -224,16 +260,86 @@ export function registerComputerTools(deps: ComputerToolsDeps): ComputerTools {
       // 只读档：`run_command` 能执行任意命令（写盘 / 改注册表 / 起进程 / 装软件），
       // 是「有系统副作用」的典型，因此**整个分支跳过**——不在只读清单里的工具
       // 就是不进工具表，而不是「注册好、调用时再拒绝」。
-      if (cfg.terminal.enabled && !readonly) {
-        deps.tools.register(
-          createTerminalTool({
-            run: deps.run,
-            shell: cfg.terminal.shell,
-            timeoutMs: cfg.terminal.timeoutMs,
-            maxOutputChars: cfg.terminal.maxOutputChars,
-            defaultCwd: (sessionId) => deps.sessionWorkspaceDir(sessionId),
-          }),
-        )
+      if (
+        commandPolicy({ enabled: cfg.terminal.enabled, mode }) === 'confirm' &&
+        (deps.restricted?.() !== true || deps.endpointAvailable?.() === true)
+      ) {
+        const terminal = createTerminalTool({
+          run: deps.run,
+          shell: cfg.terminal.shell,
+          timeoutMs: cfg.terminal.timeoutMs,
+          maxOutputChars: cfg.terminal.maxOutputChars,
+          defaultCwd: (sessionId) => deps.sessionWorkspaceDir(sessionId),
+        })
+        const guarded: typeof terminal = {
+          ...terminal,
+          async execute(input, ctx) {
+            const revoked =
+              ctx.signal?.aborted === true || deps.tools.get(terminal.name) !== guarded
+            let decision: ReturnType<typeof commandPolicy>
+            if (deps.evaluateCommand !== undefined) {
+              decision = revoked
+                ? 'revoked'
+                : await deps.evaluateCommand({
+                    sessionId: ctx.sessionId,
+                    origin: ctx.origin,
+                    confirmation: ctx.confirmation,
+                    ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+                    ...(ctx.policyGeneration === undefined
+                      ? {}
+                      : { policyGeneration: ctx.policyGeneration }),
+                    ...(ctx.executionHandle === undefined
+                      ? {}
+                      : { executionHandle: ctx.executionHandle }),
+                  })
+            } else {
+              const override = await deps.sessionPermission?.(ctx.sessionId)
+              const live = deps.getSettings()
+              const globalMode = currentPermissionMode(live)
+              const generation = await deps.policyGeneration?.(ctx.sessionId)
+              const liveHandle = deps.executionHandle?.(ctx.sessionId)
+              decision = commandPolicy({
+                enabled: live.agent.tools.enabled && live.agent.tools.terminal.enabled,
+                mode: globalMode === 'readonly' ? globalMode : (override ?? globalMode),
+                sessionId: ctx.sessionId,
+                origin: ctx.origin,
+                confirmation: ctx.confirmation,
+                revoked,
+                environment: deps.restricted?.() === true ? 'restricted' : 'trusted',
+                ...(deps.endpointAvailable === undefined
+                  ? {}
+                  : { endpointAvailable: deps.endpointAvailable() }),
+                ...(generation === undefined ? {} : { generation }),
+                ...(ctx.policyGeneration === undefined
+                  ? {}
+                  : { approvedGeneration: ctx.policyGeneration }),
+                ...(liveHandle === undefined ? {} : { executionHandle: liveHandle }),
+                ...(ctx.executionHandle === undefined
+                  ? {}
+                  : { approvedExecutionHandle: ctx.executionHandle }),
+              })
+            }
+            if (decision !== 'allow')
+              return {
+                content: '命令未执行（' + decision + '）',
+                summary: '命令未执行',
+                isError: true,
+              }
+            return terminal.execute(input, ctx)
+          },
+        }
+        deps.tools.register(guarded)
+      }
+
+      // 阶段 06 T06.6：持久后台进程工具只在内部受限开关 + 隔离驱动就绪 + 非只读时注册；
+      // 默认装配不注入 processTools，出厂 auto 工具表逐字不变。
+      if (deps.processTools?.enabled() === true && !readonly && cfg.terminal.enabled) {
+        for (const tool of createProcessTools({
+          port: deps.processTools.port,
+          shell: cfg.terminal.shell === 'cmd' ? 'cmd' : 'powershell',
+        })) {
+          deps.tools.register(tool)
+        }
       }
 
       if (cfg.files.enabled) {
@@ -280,12 +386,35 @@ export function registerComputerTools(deps: ComputerToolsDeps): ComputerTools {
         })) {
           deps.tools.register(tool)
         }
+        const repoMap = deps.repoMap
+        if (repoMap?.enabled()) {
+          const tool = createRepoMapTool(repoMap.port)
+          deps.tools.register({
+            ...tool,
+            execute(input, ctx) {
+              if (isAutomationRun({ sessionId: ctx.sessionId, origin: ctx.origin ?? '' })) {
+                return Promise.resolve({ isError: true, content: '自动化会话无法查询项目地图。' })
+              }
+              return tool.execute(input, ctx)
+            },
+          })
+        }
       }
 
       // 打开类工具（`open_path`）**在只读档跳过**：它让系统用默认程序打开文件 / 目录 / URL
       // （可能拉起浏览器下载、启动外部程序），有系统副作用。
       if (cfg.open.enabled && !readonly) {
         deps.tools.register(createOpenTool({ open: deps.open }))
+      }
+
+      // 受限任务：只保留白名单内、已确认不改变宿主状态的工具（当前无隔离执行端，
+      // 因此默认把会写盘 / 起进程 / 启动外部程序的工具摘掉，运行时仍会再拒绝一次）。
+      const restrictedAllowed = deps.restrictedToolNames?.()
+      if (restrictedAllowed !== undefined) {
+        const allowed = new Set(restrictedAllowed)
+        for (const name of toolNames) {
+          if (deps.tools.get(name) !== undefined && !allowed.has(name)) deps.tools.unregister(name)
+        }
       }
 
       const names = toolNames.filter((name) => deps.tools.get(name) !== undefined)
@@ -562,6 +691,8 @@ export interface AgentCoreToolsDeps {
   subagentContext?: (
     parentSessionId: string,
   ) => Promise<SubagentReadOnlyContext | undefined> | SubagentReadOnlyContext | undefined
+  /** 受限执行环境的执行级工具守卫（继承给子代理循环；缺省不拦截）。 */
+  toolGuard?: (name: string) => string | undefined
 }
 
 export interface AgentCoreToolsRegistry {
@@ -629,6 +760,7 @@ export function registerAgentCoreTools(deps: AgentCoreToolsDeps): AgentCoreTools
                 },
               }),
           ...(deps.subagentContext === undefined ? {} : { context: deps.subagentContext }),
+          ...(deps.toolGuard === undefined ? {} : { toolGuard: deps.toolGuard }),
         }),
       )
       // `ask_user`（2026-09，docs/06 §21）：Agent 向用户提问并等回答。

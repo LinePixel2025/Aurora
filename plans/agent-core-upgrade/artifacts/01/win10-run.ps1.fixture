@@ -1,0 +1,20 @@
+$ErrorActionPreference='Stop'
+$report=[ordered]@{os=[Environment]::OSVersion.Version.ToString()}
+foreach($kind in 'probe','audit'){
+ try {
+  $json=& .\tools\pwsh.exe -NoLogo -NoProfile -File ".\$kind.ps1" 2> "$kind.err"
+  $report[$kind+'Exit']=$LASTEXITCODE
+  $report[$kind]=$json|ConvertFrom-Json
+  Write-Output "$kind $LASTEXITCODE"
+ } catch {Write-Output $_.Exception.Message}
+}
+$text=$report|ConvertTo-Json -Depth 12 -Compress
+[IO.File]::WriteAllText('C:\wprobe.json',$text)
+$port=[System.IO.Ports.SerialPort]::new('COM2',115200)
+try{
+ $port.WriteTimeout=30000
+ $port.Open()
+ $port.WriteLine('AUDIT'+$text)
+ Start-Sleep -Seconds 3
+ Write-Output 'REPORT SENT'
+}finally{$port.Dispose()}

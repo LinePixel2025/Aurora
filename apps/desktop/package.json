@@ -1,7 +1,7 @@
 {
   "name": "@aurora/desktop",
   "productName": "Aurora",
-  "version": "0.9.9",
+  "version": "0.10.0",
   "private": true,
   "description": "Aurora Electron 桌面壳",
   "main": "./out/main/index.js",
@@ -25,16 +25,19 @@
     "@lydell/node-pty": "1.2.0-beta.18",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@trycua/cua-driver": "0.76.2",
+    "@vue/compiler-sfc": "3.5.45",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "ajv": "8.20.0",
     "chokidar": "^6.0.0",
     "electron-updater": "^6.8.11",
     "fflate": "^0.8.3",
+    "ignore": "7.0.14",
     "js-tiktoken": "1.0.21",
     "officeparser": "7.8.0",
     "pdf-lib": "1.17.1",
     "systeminformation": "^5.33.19",
+    "typescript": "5.9.3",
     "ws": "^8.22.2"
   },
   "devDependencies": {

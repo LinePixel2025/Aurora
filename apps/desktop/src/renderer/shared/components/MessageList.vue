@@ -137,6 +137,8 @@ const props = withDefaults(
     planBusy?: boolean
     /** 是否允许计划卡交互（对话主界面 true；历史回放 / 自动化页面 false） */
     planInteractive?: boolean
+    /** 液态玻璃主界面将回底胶囊传送到输入区，避开滚动区的遮罩与合成边界。 */
+    jumpTarget?: HTMLElement | null
   }>(),
   {
     emptyHint: '开始一段对话吧',
@@ -154,6 +156,7 @@ const props = withDefaults(
     plan: () => ({ active: false }),
     planBusy: false,
     planInteractive: false,
+    jumpTarget: null,
   },
 )
 
@@ -1640,11 +1643,19 @@ async function onContentClick(event: MouseEvent): Promise<void> {
       用户上滚后（`following === false`）才出现的回底入口：跟随中不显示，
       既不遮挡最后一条消息，也不改变"自动到底"的默认体验。
     -->
-    <button v-if="!following" type="button" class="jump-latest anim-pop" @click="jumpToLatest">
-      <LiquidGlassLens />
-      <ArrowDown :size="13" :stroke-width="2" aria-hidden="true" />
-      回到最新
-    </button>
+    <Teleport :to="jumpTarget ?? 'body'" :disabled="jumpTarget === null">
+      <button
+        v-if="!following"
+        type="button"
+        class="jump-latest"
+        :class="jumpTarget ? 'jump-latest--floating' : 'anim-pop'"
+        @click="jumpToLatest"
+      >
+        <LiquidGlassLens />
+        <ArrowDown :size="13" :stroke-width="2" aria-hidden="true" />
+        回到最新
+      </button>
+    </Teleport>
   </div>
 </template>
 
@@ -1717,6 +1728,18 @@ async function onContentClick(event: MouseEvent): Promise<void> {
 .jump-latest:hover {
   color: var(--text-primary);
   background: var(--fill-2);
+}
+
+/* 玻璃透镜不能被消息区的 mask / 滚动裁剪或 opacity 进场动画限制。
+   锚定输入区顶边，输入卡增高、流式布局切换时都自动跟随，无需修改吸底状态机。 */
+.jump-latest--floating {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 50%;
+  translate: -50% 0;
+  z-index: var(--z-sticky);
+  margin-top: 0;
+  pointer-events: auto;
 }
 
 /* ── 消息：用户右对齐胶囊气泡，助手左对齐纯文本块 ── */

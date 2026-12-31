@@ -1,0 +1,8 @@
+@echo off
+cd /d C:\OEM
+if not exist C:\aurora.lab exit /b 1
+set AURORA_GUEST=test-vm
+set PROBE_DRIVE=C:
+copy /y %~dp0probe.js probe.js
+start "" /wait electron.exe C:\OEM\probe.js
+type C:\result.txt

@@ -506,6 +506,64 @@ describe('Aurora Center · 客户端上线', () => {
     }
   }, 20_000)
 
+  it('hello 的 capabilities.resumeJob 解析进占位快照；旧 hello 缺省 false（阶段 03 T03.6）', async () => {
+    // 新客户端声明受限远程续跑能力；旧客户端不上报。网页端据此决定是否显示「继续」，
+    // 服务器据此拒绝旧客户端的 session.resumeJob（E_UNSUPPORTED）。docs/12 §6.6。
+    const capable = await clientLogin({
+      username: USER.username,
+      password: USER.password,
+      clientId: 'client-resume-on',
+    })
+    const legacy = await clientLogin({
+      username: USER.username,
+      password: USER.password,
+      clientId: 'client-resume-old',
+    })
+    const capableWs = await connectClient(capable.data['token'] as string, {
+      clientId: 'client-resume-on',
+      name: '新客户端',
+      version: '0.5.0',
+      platform: 'win32',
+      mode: 'work',
+      capabilities: {
+        session: true,
+        remoteConfig: true,
+        fileTransfer: true,
+        resumeJob: true,
+      },
+    })
+    const legacyWs = await connectClient(legacy.data['token'] as string, {
+      clientId: 'client-resume-old',
+      name: '旧客户端',
+      version: '0.4.0',
+      platform: 'win32',
+      mode: 'work',
+      capabilities: { session: true, remoteConfig: true, fileTransfer: true },
+    })
+    try {
+      const web = new WebSocket(`ws://127.0.0.1:${port}/api/ws?token=${userToken}`)
+      const waitForWeb = collector(web)
+      await new Promise<void>((resolveOpen, reject) => {
+        web.once('open', () => resolveOpen())
+        web.once('error', reject)
+      })
+      const on = await waitForWeb(
+        (m) => m['type'] === 'client.status' && m['clientId'] === 'client-resume-on',
+      )
+      expect((on['status'] as { center: { resumeJob?: boolean } }).center.resumeJob).toBe(true)
+      const off = await waitForWeb(
+        (m) => m['type'] === 'client.status' && m['clientId'] === 'client-resume-old',
+      )
+      expect(
+        (off['status'] as { center: { resumeJob?: boolean } }).center.resumeJob,
+      ).toBeUndefined()
+      web.close()
+    } finally {
+      capableWs.close()
+      legacyWs.close()
+    }
+  }, 20_000)
+
   it('提问卡端到端：ask.request 上行 → 网页作答 → 客户端收到 ask.resolve → 回执转回（v0.3.3）', async () => {
     const paired = await clientLogin({
       username: USER.username,

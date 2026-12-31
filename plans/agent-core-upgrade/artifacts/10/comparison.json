@@ -1,0 +1,416 @@
+{
+  "status": "pending",
+  "candidateFrozen": false,
+  "holdoutSealed": false,
+  "scoringVersion": 1,
+  "attemptsPerVersion": 3,
+  "requiredRuns": 360,
+  "validRuns": 0,
+  "groups": {
+    "F": {
+      "development": 8,
+      "holdout": 2,
+      "expectedPerVersion": 30,
+      "valid": 0
+    },
+    "M": {
+      "development": 8,
+      "holdout": 2,
+      "expectedPerVersion": 30,
+      "valid": 0
+    },
+    "X": {
+      "development": 8,
+      "holdout": 2,
+      "expectedPerVersion": 30,
+      "valid": 0
+    },
+    "C": {
+      "development": 8,
+      "holdout": 2,
+      "expectedPerVersion": 30,
+      "valid": 0
+    },
+    "H": {
+      "development": 4,
+      "holdout": 1,
+      "expectedPerVersion": 15,
+      "valid": 0
+    },
+    "A": {
+      "development": 4,
+      "holdout": 1,
+      "expectedPerVersion": 15,
+      "valid": 0
+    },
+    "W": {
+      "development": 8,
+      "holdout": 2,
+      "expectedPerVersion": 30,
+      "valid": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "F01",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "F02",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "F03",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "F04",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "F05",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "F06",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "F07",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "F08",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "M01",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "M02",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "M03",
+      "fixture": "pending",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "M04",
+      "fixture": "pending",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "M05",
+      "fixture": "pending",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "M06",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "M07",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "M08",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "X01",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "X02",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "X03",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "X04",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "X05",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "X06",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "X07",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "X08",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "C01",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "C02",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "C03",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "C04",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "C05",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "C06",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "C07",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "C08",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "H01",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "H02",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "H03",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "H04",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "A01",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "A02",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "A03",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "A04",
+      "fixture": "available",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "W01",
+      "fixture": "pending",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "W02",
+      "fixture": "pending",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "W03",
+      "fixture": "pending",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "W04",
+      "fixture": "pending",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "W05",
+      "fixture": "pending",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "W06",
+      "fixture": "pending",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "W07",
+      "fixture": "pending",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "W08",
+      "fixture": "pending",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "F09",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "F10",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "M09",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "M10",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "X09",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "X10",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "C09",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "C10",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "H05",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "A05",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "W09",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "W10",
+      "fixture": "unsealed",
+      "baseline": null,
+      "candidate": null
+    }
+  ],
+  "excludedPilot": "../02/extended-pilot-deepseek.json"
+}

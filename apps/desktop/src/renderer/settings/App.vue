@@ -36,6 +36,7 @@ import AgentSkillsPage from './pages/AgentSkillsPage.vue'
 import AgentMcpPage from './pages/AgentMcpPage.vue'
 import CenterPage from './pages/CenterPage.vue'
 import AdvancedPage from './pages/AdvancedPage.vue'
+import ManualMemoryPage from './pages/ManualMemoryPage.vue'
 import FileAwarenessPage from './pages/FileAwarenessPage.vue'
 import PluginsPage from './pages/PluginsPage.vue'
 import ComputerUsePage from './pages/ComputerUsePage.vue'
@@ -55,6 +56,7 @@ import {
   House,
   Info,
   LayoutGrid,
+  BookOpen,
   FolderSearch,
   MousePointer2,
   MonitorSmartphone,
@@ -79,6 +81,7 @@ type PageId =
   | 'agent-mcp'
   | 'computer-use'
   | 'awareness'
+  | 'manual-memory'
   | 'center'
   | 'plugins'
   | 'advanced'
@@ -106,7 +109,8 @@ const nav: NavItem[] = [
   { id: 'agent-skills', label: '技能', icon: Puzzle },
   { id: 'agent-mcp', label: 'MCP 服务器', icon: Wrench },
   { id: 'computer-use', label: 'Computer Use', icon: MousePointer2 },
-  { id: 'awareness', label: '文件自感知', icon: FolderSearch },
+  { id: 'awareness', label: '智慧感知', icon: FolderSearch },
+  { id: 'manual-memory', label: '记忆', icon: BookOpen },
   { id: 'center', label: 'Aurora Center', icon: MonitorSmartphone },
   { id: 'plugins', label: '插件', icon: Blocks },
   { id: 'advanced', label: '系统', icon: SettingsGear },
@@ -122,7 +126,7 @@ const nav: NavItem[] = [
  */
 const navGroups: Array<{ title: string; ids: PageId[] }> = [
   { title: '本机', ids: ['general', 'sessions', 'modes', 'notifications'] },
-  { title: '智能', ids: ['llm', 'voice', 'computer-use', 'awareness'] },
+  { title: '智能', ids: ['llm', 'voice', 'computer-use', 'awareness', 'manual-memory'] },
   {
     title: 'Agent',
     ids: ['agent-tools', 'agent-browser', 'agent-subagents', 'agent-skills', 'agent-mcp'],
@@ -147,7 +151,8 @@ const topics: Record<PageId, [string, string]> = {
   llm: ['#5365e8', '服务商 api key 密钥 默认模型 图片 生成 openai'],
   voice: ['#ea547e', '朗读 语音输入 tts stt'],
   'computer-use': ['#3379d9', '鼠标 键盘 截图 虚拟光标 授权'],
-  awareness: ['#ea9b21', '知识库 记忆 监控目录 文件分析'],
+  awareness: ['#ea9b21', '知识库 记忆 监控目录 文件分析 自感知 后台 活动'],
+  'manual-memory': ['#42a18b', 'Markdown MEMORY.md 偏好 上下文'],
   'agent-tools': ['#525765', '命令 工具 循环 工作目录 备份 快照'],
   'agent-browser': ['#198ce9', '网页 标签 内网 浏览器'],
   'agent-subagents': ['#9162db', '多代理 任务 权限'],
@@ -194,6 +199,7 @@ const pages: Record<PageId, Component> = {
   'agent-mcp': AgentMcpPage,
   'computer-use': ComputerUsePage,
   awareness: FileAwarenessPage,
+  'manual-memory': ManualMemoryPage,
   center: CenterPage,
   plugins: PluginsPage,
   advanced: AdvancedPage,
@@ -375,7 +381,9 @@ function openFirst(event: KeyboardEvent) {
         透明原生窗口一旦漏事件，Aurora Center 等页面会整块不挂载。新页直接挂载，只用一次性
         `.anim-pane` 做入场；页面可用性不依赖旧页动画收尾。
       -->
-      <component :is="pages[active]" :key="active" class="anim-pane" />
+      <KeepAlive include="ManualMemoryPage"
+        ><component :is="pages[active]" :key="active" class="anim-pane"
+      /></KeepAlive>
     </main>
     <div class="fade content-fade" :class="{ visible: pageScrolled }" aria-hidden="true" />
   </div>

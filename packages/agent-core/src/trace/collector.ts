@@ -1,6 +1,8 @@
 import type {
   AgentLoopTraceEvent,
   AgentTraceCompaction,
+  AgentTraceContext,
+  AgentTraceDiagnostics,
   AgentTraceMeta,
   AgentTraceRecord,
   AgentTraceRetry,
@@ -27,6 +29,7 @@ export class AgentTraceCollector {
   private readonly rounds = new Map<number, AgentTraceRound>()
   private readonly compactions: AgentTraceCompaction[] = []
   private readonly retries: AgentTraceRetry[] = []
+  private readonly context: AgentTraceContext[] = []
 
   constructor(
     private readonly meta: AgentTraceMeta,
@@ -86,6 +89,11 @@ export class AgentTraceCollector {
   }
 
   recordLoopEvent(event: AgentLoopTraceEvent): void {
+    if (event.type === 'context') {
+      const { type: _type, ...context } = event
+      this.context.push(context)
+      return
+    }
     if (event.type === 'compaction') {
       this.compactions.push({
         scope: event.scope,
@@ -110,6 +118,7 @@ export class AgentTraceCollector {
     pendingReason?: string
     error?: { code?: string; message: string }
     truncated?: boolean
+    diagnostics?: AgentTraceDiagnostics
   }): AgentTraceRecord {
     const endedAt = new Date(this.now()).toISOString()
     return {
@@ -128,11 +137,13 @@ export class AgentTraceCollector {
             },
           }),
       ...(info.truncated === true ? { truncated: true } : {}),
+      ...(info.diagnostics === undefined ? {} : { diagnostics: { ...info.diagnostics } }),
       rounds: [...this.rounds.values()]
         .sort((a, b) => a.round - b.round)
         .map((entry) => ({ ...entry, toolCalls: [...entry.toolCalls] })),
       compactions: [...this.compactions],
       retries: [...this.retries],
+      ...(this.context.length ? { context: [...this.context] } : {}),
     }
   }
 }

@@ -17,6 +17,8 @@
  * - 每个窗口之间留 `delayMs`（默认 700ms）让进场动画落位，否则会拍到过渡中间帧；
  * - 需要深链的窗口（设置页 `?page=`）用 reload 而不是新开窗口，避免堆一排窗口。
  */
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { mkdir, readFile, truncate, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -40,9 +42,11 @@ import {
   nodeFileSystem,
   type AutomationRun,
   type Logger,
+  type ProcessSummaryView,
   type WindowName,
 } from '@aurora/shared'
 import type { WindowManager } from './window-manager.js'
+import { formatDay } from './logger.js'
 import { buildDocxFixture } from './capture-office-fixture.js'
 /**
  * 设置页可深链的页面 id，需与 `renderer/settings/App.vue` 的 `PageId` 保持一致。
@@ -71,6 +75,7 @@ export const SETTINGS_PAGE_IDS = [
   'agent-skills',
   'agent-mcp',
   'awareness',
+  'manual-memory',
   'center',
   'plugins',
   'advanced',
@@ -151,6 +156,7 @@ export const ASK_USER_CAPTURE_SECOND = ASK_USER_CAPTURE_QUESTION.options?.[1]?.l
 export type CaptureWindowName =
   | WindowName
   | 'awareness-glow'
+  | 'quiet-hint'
   | 'widget'
   | 'dialog'
   | 'banner-card'
@@ -348,6 +354,7 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
             : undefined
       // 更新说明窗口（docs/07 §2.2.4）：同为内部窗口，`?preview=1` 渲染固定示例
       const updateNoticeTarget = requestedName === 'update-notice'
+      const quietHintTarget = requestedName === 'quiet-hint'
       const widgetTarget = target.widget
       const dialogTarget = target.dialog
       const pluginWindowTarget = widgetTarget !== undefined || dialogTarget !== undefined
@@ -388,6 +395,9 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
       } else if (updateNoticeTarget) {
         win = manager.ensureUpdateNoticeForCapture()
         await manager.whenUpdateNoticeLoaded()
+      } else if (quietHintTarget) {
+        win = manager.ensureQuietHintForCapture()
+        await manager.whenQuietHintLoaded()
       } else {
         win = manager.ensure(windowName)
         await manager.whenLoaded(windowName)
@@ -400,6 +410,7 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
           await manager.reloadComputerUseForCapture(computerUseKind, target.query)
         } else if (internalGlow) await manager.reloadAwarenessGlow(target.query)
         else if (updateNoticeTarget) await manager.reloadUpdateNoticeForCapture(target.query)
+        else if (quietHintTarget) await manager.reloadQuietHintForCapture(target.query)
         else await manager.reload(windowName, target.query)
       }
       if (!pluginWindowTarget) {
@@ -408,6 +419,7 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
         else if (computerUseKind !== undefined) manager.showComputerUseForCapture(computerUseKind)
         else if (internalGlow) manager.showAwarenessGlow()
         else if (updateNoticeTarget) manager.showUpdateNoticeForCapture()
+        else if (quietHintTarget) manager.showQuietHintForCapture()
         else manager.show(windowName)
         // ensure() 里的加载是 fire-and-forget，必须显式等它结束（否则会截到空图）
         if (bannerKind !== undefined) await manager.whenBannerLoaded(bannerKind)
@@ -415,6 +427,7 @@ export async function captureWindows(options: CaptureOptions): Promise<CaptureRe
           await manager.whenComputerUseLoaded(computerUseKind)
         } else if (internalGlow) await manager.whenAwarenessGlowLoaded()
         else if (updateNoticeTarget) await manager.whenUpdateNoticeLoaded()
+        else if (quietHintTarget) await manager.whenQuietHintLoaded()
         else await manager.whenLoaded(windowName)
       }
       if (target.act !== undefined) {
@@ -1043,7 +1056,7 @@ export const CHAT_AUTO_SCROLL_SCRIPT = `(async () => {
     }
     timedOut = followed > 4
     // 排障：填充前后各读一次读数与"跟随胶囊是否存在"（气泡在 = following 已被关掉）
-    const jumpBeforeProgrammatic = list.querySelector('.jump-latest') !== null
+    const jumpBeforeProgrammatic = document.querySelector('.jump-latest') !== null
     const maxScroll = Math.round(thread.scrollHeight - thread.clientHeight)
     const scrolled = Math.round(thread.scrollTop)
     const scrollHeight = Math.round(thread.scrollHeight)
@@ -1053,13 +1066,13 @@ export const CHAT_AUTO_SCROLL_SCRIPT = `(async () => {
     thread.scrollTop = 0
     wheel(-240)
     await settle(4)
-    const jumpAfterScroll = list.querySelector('.jump-latest') !== null
+    const jumpAfterScroll = document.querySelector('.jump-latest') !== null
 
     // ③ 真实滚轮 + 位置在离底处：胶囊必须出现且落在可视区内
     thread.scrollTop = 0
     wheel(-240)
     await wait(200)
-    const button = list.querySelector('.jump-latest')
+    const button = document.querySelector('.jump-latest')
     const rect = button === null ? null : button.getBoundingClientRect()
     const threadRect = thread.getBoundingClientRect()
     const jump = {
@@ -1079,12 +1092,12 @@ export const CHAT_AUTO_SCROLL_SCRIPT = `(async () => {
     // 这一步是必须的 —— 本探针在 ② 里把跟随关掉了，不收尾就会把后续场景
     //（实测：chat-follow-burst）整段留在"暂停跟随"里。
     thread.scrollTop = maxScroll
-    const jumpButton = list.querySelector('.jump-latest')
+    const jumpButton = document.querySelector('.jump-latest')
     if (jumpButton !== null) jumpButton.click()
     else thread.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }))
     await wait(250)
     const restored =
-      list.querySelector('.jump-latest') === null && distanceToBottom() <= 4
+      document.querySelector('.jump-latest') === null && distanceToBottom() <= 4
 
     filler.remove()
     thread.scrollTop = maxScroll
@@ -1149,7 +1162,7 @@ export const CHAT_FOLLOW_BURST_SCRIPT = `(async () => {
     // 不能依赖别人有没有收尾干净 —— 点一次应用自己的"↓ 回到最新"胶囊（stick()），
     // 把状态归位再开始量（2026-09-30 实测：缺这一步时 samples 从第一帧起就落后）。
     thread.scrollTop = thread.scrollHeight
-    const jumpButton = list.querySelector('.jump-latest')
+    const jumpButton = document.querySelector('.jump-latest')
     if (jumpButton !== null) jumpButton.click()
     await frame()
     await frame()
@@ -1171,7 +1184,7 @@ export const CHAT_FOLLOW_BURST_SCRIPT = `(async () => {
         step: step,
         distance: distance,
         // 跟随被关掉时右下角会浮出"回到最新"胶囊：拿它当"跟丢"的现场证据
-        paused: list.querySelector('.jump-latest') !== null,
+        paused: document.querySelector('.jump-latest') !== null,
         scrollTop: Math.round(thread.scrollTop),
         growthHeight: Math.round(growth.getBoundingClientRect().height),
         maxScroll: Math.round(thread.scrollHeight - thread.clientHeight),
@@ -1242,7 +1255,7 @@ export const CHAT_FOLLOW_WHEEL_UP_SCRIPT = `(async () => {
     filler.style.flexShrink = '0'
     list.appendChild(filler)
     thread.scrollTop = thread.scrollHeight
-    const jumpButton = list.querySelector('.jump-latest')
+    const jumpButton = document.querySelector('.jump-latest')
     if (jumpButton !== null) jumpButton.click()
     await settle(4)
 
@@ -1259,15 +1272,15 @@ export const CHAT_FOLLOW_WHEEL_UP_SCRIPT = `(async () => {
     await settle(4)
 
     const distanceAfter = distanceToBottom()
-    const capsule = list.querySelector('.jump-latest') !== null
+    const capsule = document.querySelector('.jump-latest') !== null
 
     // 收尾：摘掉探针节点，点胶囊恢复跟随
     filler.remove()
-    const restoreButton = list.querySelector('.jump-latest')
+    const restoreButton = document.querySelector('.jump-latest')
     if (restoreButton !== null) restoreButton.click()
     else thread.scrollTop = thread.scrollHeight
     await settle(3)
-    const restored = list.querySelector('.jump-latest') === null && distanceToBottom() <= 4
+    const restored = document.querySelector('.jump-latest') === null && distanceToBottom() <= 4
 
     return {
       pass: maxScroll >= 200 && atBottomBefore <= 4 && distanceAfter >= 200 && capsule && restored,
@@ -1309,7 +1322,7 @@ export const CHAT_TRACE_WHEEL_ACT = `(async () => {
     filler.style.flexShrink = '0'
     list.appendChild(filler)
     thread.scrollTop = thread.scrollHeight
-    const jumpButton = list.querySelector('.jump-latest')
+    const jumpButton = document.querySelector('.jump-latest')
     if (jumpButton !== null) jumpButton.click()
     await wait(350)
     // 展开一条折叠的轨迹（复现 restick 结算帧在途的现场）；已展开就不动它（那会把它收起来）
@@ -1440,17 +1453,17 @@ export const CHAT_TRACE_WHEEL_CHECK = `(async () => {
       }
     }
     const distanceToBottom = Math.round(thread.scrollHeight - thread.scrollTop - thread.clientHeight)
-    const capsule = list.querySelector('.jump-latest') !== null
+    const capsule = document.querySelector('.jump-latest') !== null
     const trace = document.querySelector('.message.r-assistant .trace')
     const traceStillOpen = trace === null ? false : trace.classList.contains('open')
     // 收尾：摘掉探针节点，点胶囊恢复跟随
     const filler = list.querySelector('[data-probe="trace-wheel"]')
     if (filler !== null) filler.remove()
-    const restoreButton = list.querySelector('.jump-latest')
+    const restoreButton = document.querySelector('.jump-latest')
     if (restoreButton !== null) restoreButton.click()
     else thread.scrollTop = thread.scrollHeight
     await wait(300)
-    const restored = list.querySelector('.jump-latest') === null
+    const restored = document.querySelector('.jump-latest') === null
     const conditions = {
       enoughScroll: probe.maxScroll >= 200,
       movedBeyondThreshold: moved >= 48,
@@ -2657,6 +2670,57 @@ export async function seedJobFixture(userData: string, sessionId = 'main'): Prom
 }
 
 /**
+ * 阶段 06 T06.6：`chat-bg-process.png` 定向截图夹具（只在截图进程内存在，不落盘、不进生产列表）。
+ * 覆盖运行+已就绪、运行+无就绪探针、已停止三类现场，供界面辨别状态与就绪。
+ */
+const captureProcessFixturesBySession = new Map<string, ProcessSummaryView[]>()
+
+export function seedProcessFixture(sessionId = 'main'): void {
+  const now = Date.now()
+  captureProcessFixturesBySession.set(sessionId, [
+    {
+      handle: 'capture-bg-ready',
+      sessionId,
+      jobId: sessionId,
+      commandSummary: 'node server.js --port 0',
+      state: 'running',
+      readiness: 'ready',
+      startedAtMs: now - 8000,
+      exitCode: null,
+      lastOutput: 'listening on 127.0.0.1 (ready.flag written)',
+    },
+    {
+      handle: 'capture-bg-unprobed',
+      sessionId,
+      jobId: sessionId,
+      commandSummary: 'npm run dev',
+      state: 'running',
+      readiness: 'unprobed',
+      startedAtMs: now - 5000,
+      exitCode: null,
+      lastOutput: 'compiled successfully, watching for changes',
+    },
+    {
+      handle: 'capture-bg-stopped',
+      sessionId,
+      jobId: sessionId,
+      commandSummary: 'node watcher.js',
+      state: 'stopped',
+      readiness: 'ready',
+      startedAtMs: now - 20000,
+      finishedAtMs: now - 1500,
+      exitCode: 1,
+      lastOutput: '已按要求停止进程树',
+      stopReason: 'user-stop',
+    },
+  ])
+}
+
+export function captureProcessFixtures(sessionId: string): ProcessSummaryView[] {
+  return captureProcessFixturesBySession.get(sessionId) ?? []
+}
+
+/**
  * 任务标签页探针（docs/07 §2.3）：切到「任务」标签并点开一条已归档终端任务。
  * 断言标签页在右栏、进行中区在归档区上方、暂停项 / 续跑按钮在、终端详情显示命令与输出，
  * 旧 JobPanel 入口和面板全部缺席。
@@ -3160,7 +3224,11 @@ async function clickFixtureBlankLink(
   for (let attempt = 0; attempt < 40 && guest === null; attempt += 1) {
     const found = webContents.getAllWebContents().find((wc) => {
       try {
-        return (wc.getURL() ?? '').indexOf('fixture.html') !== -1
+        return (
+          wc.hostWebContents === win.webContents &&
+          !wc.isLoadingMainFrame() &&
+          (wc.getURL() ?? '').indexOf('fixture.html') !== -1
+        )
       } catch {
         return false
       }
@@ -3171,7 +3239,7 @@ async function clickFixtureBlankLink(
   if (guest === null) return { ok: false, reason: '没找到夹具页的 guest' }
 
   const point = (await guest.executeJavaScript(
-    '(() => { const a = document.getElementById("probe-blank"); if (a === null) return null; const r = a.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()',
+    '(async () => { const a = document.getElementById("probe-blank"); if (!a) return null; await document.fonts.ready; a.scrollIntoView({block:"center"}); const r = a.getBoundingClientRect(); const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2); return document.elementFromPoint(x,y) === a ? {x,y} : null })()',
     true,
   )) as { x: number; y: number } | null
   if (point === null) return { ok: false, reason: '夹具页里没有 probe-blank 链接' }
@@ -3205,7 +3273,6 @@ async function clickFixtureBlankLink(
       // 未附加时 detach 会抛，忽略
     }
   }
-  void win
   return { ok: true, rect: `${point.x},${point.y}` }
 }
 
@@ -6686,7 +6753,124 @@ export const MEMORY_EXPIRE_CHECK = `(async () => {
   }
 })()`
 
-/** 自感知流光预览：默认等过入场，`holdMs` 用于手动延长观察时间。 */
+/** 轻声提醒静置态：专属极光三层光场 + 循环小光点 + 毛玻璃卡片；不依赖 GlowBand。 */
+export const QUIET_HINT_IDLE_CHECK = `(() => {
+  const root = document.querySelector('[data-field="quiet-hint.root"]')
+  const aurora = document.querySelector('[data-field="quiet-hint.aurora"]')
+  const wash = aurora === null ? null : aurora.querySelector('.qh-aurora-wash')
+  const ribbon = aurora === null ? null : aurora.querySelector('.qh-aurora-ribbon')
+  const crest = aurora === null ? null : aurora.querySelector('.qh-aurora-crest')
+  const card = document.querySelector('[data-field="quiet-hint.card"]')
+  const surface = document.querySelector('[data-field="quiet-hint.surface"]')
+  const text = document.querySelector('[data-field="quiet-hint.text"]')
+  const particles = document.querySelectorAll('.qh-particle')
+  const actions = document.querySelector('[data-field="quiet-hint.actions"]')
+  if (!root || !aurora || !wash || !ribbon || !crest || !card || !surface || !text || !actions) {
+    return { pass: false, reason: 'missing nodes' }
+  }
+  const cardStyle = getComputedStyle(card)
+  const surfaceStyle = getComputedStyle(surface)
+  const textStyle = getComputedStyle(text)
+  const washStyle = getComputedStyle(wash)
+  const ribbonStyle = getComputedStyle(ribbon)
+  const crestStyle = getComputedStyle(crest)
+  const actionOpacity = Number(getComputedStyle(actions).opacity)
+  const chars = text.querySelectorAll('.qh-char').length
+  const box = card.getBoundingClientRect()
+  const cardBg = cardStyle.backgroundColor
+  const particleList = Array.from(particles)
+  const sizes = particleList.map((node) => parseFloat(getComputedStyle(node).width))
+  const haloless = particleList.every((node) => {
+    const style = getComputedStyle(node)
+    return style.boxShadow === 'none' && style.animationIterationCount === 'infinite'
+  })
+  const auroraHasBanner = aurora.querySelector('.banner-glow') !== null
+  return {
+    pass:
+      chars >= 10 &&
+      particles.length >= 10 &&
+      sizes.every((size) => size > 0 && size <= 5) &&
+      haloless &&
+      particleList.every((node) => getComputedStyle(node).animationName.includes('qh-particle-drift')) &&
+      Number(cardStyle.opacity) > 0.98 &&
+      actionOpacity < 0.05 &&
+      cardStyle.animationName.includes('qh-emerge') &&
+      aurora.classList.contains('is-active') &&
+      washStyle.animationName.includes('qh-aurora-breathe') &&
+      ribbonStyle.animationName.includes('qh-aurora-flow') &&
+      crestStyle.animationName.includes('qh-aurora-crest') &&
+      !auroraHasBanner &&
+      surfaceStyle.backdropFilter !== 'none' &&
+      textStyle.color === cardStyle.color &&
+      (cardBg === 'rgba(0, 0, 0, 0)' || cardBg === 'transparent') &&
+      box.width > 280 &&
+      box.right <= innerWidth &&
+      box.bottom <= innerHeight &&
+      !document.querySelector('.edge'),
+    chars,
+    particles: particles.length,
+    particleSizes: sizes,
+    actionOpacity,
+    cardAnimation: cardStyle.animationName,
+    washAnimation: washStyle.animationName,
+    ribbonAnimation: ribbonStyle.animationName,
+    crestAnimation: crestStyle.animationName,
+    auroraHasBanner,
+    cardBg,
+    surfaceFilter: surfaceStyle.backdropFilter,
+    surfaceBg: surfaceStyle.backgroundColor,
+    cardColor: cardStyle.color,
+    textColor: textStyle.color,
+    cardOpacity: Number(cardStyle.opacity),
+    cardRect: [box.width, box.right, box.bottom],
+    viewport: [innerWidth, innerHeight],
+    hasEdge: document.querySelector('.edge') !== null,
+  }
+})()`
+
+export const QUIET_HINT_HOVER_ACT = `(async () => {
+  const root = document.querySelector('[data-field="quiet-hint.root"]')
+  const card = document.querySelector('[data-field="quiet-hint.card"]')
+  if (!root || !card) return { hovered: false, reason: 'missing card' }
+  const box = card.getBoundingClientRect()
+  const x = box.left + Math.min(140, box.width / 2)
+  const y = box.top + Math.min(36, box.height / 2)
+  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y, pointerType: 'mouse' }))
+  card.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y, pointerType: 'mouse' }))
+  await new Promise((resolve) => setTimeout(resolve, 420))
+  return { hovered: root.classList.contains('is-hovered') }
+})()`
+
+export const QUIET_HINT_HOVER_CHECK = `(() => {
+  const root = document.querySelector('[data-field="quiet-hint.root"]')
+  const card = document.querySelector('[data-field="quiet-hint.card"]')
+  const actions = document.querySelector('[data-field="quiet-hint.actions"]')
+  const execute = document.querySelector('[data-field="quiet-hint.execute"]')
+  const close = document.querySelector('[data-field="quiet-hint.close"]')
+  if (!root || !card || !actions || !execute || !close) return { pass: false, reason: 'missing hover nodes' }
+  const cardBox = card.getBoundingClientRect()
+  const execBox = execute.getBoundingClientRect()
+  const closeBox = close.getBoundingClientRect()
+  const opacity = Number(getComputedStyle(actions).opacity)
+  const execOpacity = Number(getComputedStyle(execute).opacity)
+  const closeOpacity = Number(getComputedStyle(close).opacity)
+  const inside = (r) => r.width >= 48 && r.height >= 28 && r.left >= cardBox.left - 1 && r.right <= cardBox.right + 1 && r.bottom <= cardBox.bottom + 1
+  return {
+    pass:
+      root.classList.contains('is-hovered') &&
+      opacity > 0.95 &&
+      execOpacity > 0.95 &&
+      closeOpacity > 0.95 &&
+      inside(execBox) &&
+      inside(closeBox) &&
+      execute.textContent.includes('执行') &&
+      close.textContent.includes('关闭'),
+    opacity,
+    execRect: [execBox.left, execBox.top, execBox.width, execBox.height],
+    closeRect: [closeBox.left, closeBox.top, closeBox.width, closeBox.height],
+  }
+})()`
+
 export const AWARENESS_GLOW_SETTLE_ACT = `(async () => {
   const raw = Number(new URLSearchParams(window.location.search).get('holdMs') || '1100')
   const holdMs = Number.isFinite(raw) ? Math.max(0, Math.min(raw, 60000)) : 1100
@@ -7189,6 +7373,131 @@ export const BANNER_CARD_PAGES_CAPTURE_CHECK = `(async () => {
  * 长说明在独立滚动区里可滚动、四个动作 + 关闭按钮都存在且可点、无横向溢出。
  */
 /** 设置「关于 Aurora」页：版本信息、更新操作与自动更新开关必须齐全，且页面不链接 GitHub。 */
+export const SETTINGS_ADVANCED_ISOLATION_CHECK = `(async () => {
+  try {
+    const el = document.querySelector('[data-field="command.isolation"]')
+    if (el === null) return { pass: false, reason: 'missing command.isolation' }
+    const info = await window.aurora.app.getInfo()
+    const ci = info && info.ok ? info.value.commandIsolation : null
+    const driverReady = ci !== null && ci !== undefined && ci.available === true
+    const restricted = ci !== null && ci !== undefined && ci.restricted === true
+    const expected = restricted
+      ? (driverReady ? 'ready-active' : 'unavailable-active')
+      : (driverReady ? 'ready-idle' : 'unavailable-idle')
+    const rect = el.getBoundingClientRect()
+    const state = el.getAttribute('data-isolation-state')
+    const text = el.textContent || ''
+    const textMatches = (expected === 'ready-active' && text.indexOf('私有副本') !== -1) ||
+      (expected === 'ready-idle' && text.indexOf('未自动启用') !== -1) ||
+      (expected === 'unavailable-active' && text.indexOf('保持拒绝') !== -1) ||
+      (expected === 'unavailable-idle' && text.indexOf('未就绪') !== -1)
+    const conditions = {
+      stateMatches: state === expected,
+      textMatches,
+      visible: rect.width > 100 && rect.height > 10,
+      concise: text.length > 0 && text.length <= 45,
+    }
+    return { conditions, state, expected, pass: Object.keys(conditions).every((key) => conditions[key] === true) }
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
+
+async function seedTraceCapture(userData: string): Promise<void> {
+  const directory = join(userData, 'traces')
+  const now = Date.now()
+  const fixtures = Array.from({ length: 21 }, (_, index) => {
+    const legacy = index === 20
+    return {
+      version: legacy ? 1 : 2,
+      requestId: 'diagnostics-' + index,
+      sessionId: 'capture-diagnostics',
+      origin: 'chat',
+      model: legacy ? '历史模型' : '本地测试模型',
+      providerId: 'synthetic',
+      endedAt: new Date(now - index * 1000).toISOString(),
+      durationMs: 875,
+      status: index === 0 ? 'error' : 'done',
+      rounds: [{ round: 1, toolCalls: [{ isError: index === 0 }] }],
+      compactions: [],
+      retries: [],
+      ...(index === 0
+        ? {
+            error: { code: 'E_CONTEXT_OVERFLOW', message: 'SYNTHETIC-TRACE-PRIVATE-STACK' },
+            diagnostics: { objectiveVersion: 3, repairs: 1, modelWindow: 4096, outputLimit: 1024 },
+          }
+        : {}),
+    }
+  })
+  await mkdir(directory, { recursive: true })
+  await writeFile(
+    join(directory, 'trace-' + formatDay(new Date(now)) + '.jsonl'),
+    fixtures.map((record) => JSON.stringify(record)).join('\n') + '\nmalformed\n',
+    'utf8',
+  )
+}
+
+function traceCaptureProbe(scenario: 'closed' | 'empty' | 'failure' | 'legacy'): string {
+  return `(async () => {
+    const scenario = ${JSON.stringify(scenario)}
+    const waitFor = async (find) => {
+      for (let attempt = 0; attempt < 80; attempt++) {
+        const item = find()
+        if (item) return item
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      throw new Error('diagnostics element timed out')
+    }
+    const find = (field) => document.querySelector('[data-field="' + field + '"]')
+    try {
+      const root = await waitFor(() => find('advanced.task-diagnostics'))
+      const toggle = root.querySelector('button')
+      if (scenario === 'closed') {
+        root.scrollIntoView({ block: 'center' })
+        const setting = find('advanced.trace.enabled')?.querySelector('input')
+        return {
+          pass: setting && !setting.checked && toggle.getAttribute('aria-expanded') === 'false' &&
+            toggle.getBoundingClientRect().height > 15,
+        }
+      }
+      toggle.click()
+      const disabled = await waitFor(() => find('trace.disabled'))
+      if (scenario === 'empty') {
+        const empty = await waitFor(() => find('trace.empty'))
+        empty.scrollIntoView({ block: 'center' })
+        return { pass: disabled.getBoundingClientRect().height > 10 && empty.getBoundingClientRect().height > 10 }
+      }
+      const first = await waitFor(() => find('trace.record'))
+      if (scenario === 'legacy') {
+        const next = await waitFor(() => find('trace.next')?.disabled === false && find('trace.next'))
+        next.click()
+        const legacy = await waitFor(() => root.querySelector('[data-trace-version="1"]'))
+        legacy.querySelector('summary').click()
+        legacy.scrollIntoView({ block: 'center' })
+        return {
+          pass: legacy.open && legacy.getBoundingClientRect().height > 40 &&
+            legacy.textContent.includes('旧版，缺少任务参数') &&
+            root.querySelectorAll('[data-field="trace.record"]').length === 1 &&
+            find('trace.previous')?.disabled === false && find('trace.next')?.disabled === true,
+        }
+      }
+      first.querySelector('summary').click()
+      first.scrollIntoView({ block: 'center' })
+      const errorFilter = await window.aurora.trace.list({ status: 'error' })
+      const badRequest = await window.aurora.trace.list({ path: '../config.json' })
+      const clean = errorFilter.ok && !JSON.stringify(errorFilter.value).includes('SYNTHETIC-TRACE-PRIVATE-STACK')
+      return {
+        pass: first.open && first.getBoundingClientRect().height > 40 &&
+          first.textContent.includes('上下文与额度') && first.textContent.includes('4096') &&
+          find('trace.invalid-lines')?.textContent.includes('1') &&
+          clean && errorFilter.value.records.length === 1 && !badRequest.ok,
+      }
+    } catch (error) {
+      return { reason: String(error), pass: false }
+    }
+  })()`
+}
+
 export const SETTINGS_ABOUT_CHECK = `(() => {
   try {
     const page = document.querySelector('[data-field="about.page"]')
@@ -7787,6 +8096,65 @@ export const SETTINGS_NOTIFICATIONS_SMART_CHECK = `(async () => {
     }
     const pass = Object.keys(conditions).every((key) => conditions[key] === true)
     return { section: sectionRect, enabled: enabled === null ? null : enabled.checked, conditions, pass }
+  } catch (error) {
+    return { reason: String(error), pass: false }
+  }
+})()`
+
+export const SETTINGS_NOTIFICATIONS_HINT_ACT = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    const section = document.querySelector('[data-field="notifications.hint"]')
+    if (section === null) return { ok: false, reason: '轻声提醒区组不在 DOM' }
+    section.scrollIntoView({ block: 'start' })
+    await wait(220)
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, reason: String(error) }
+  }
+})()`
+
+export const SETTINGS_NOTIFICATIONS_HINT_CHECK = `(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  try {
+    await wait(260)
+    const field = (id) => document.querySelector('[data-field="notifications.' + id + '"]')
+    const checkboxOf = (element) =>
+      element === null ? null : element.querySelector('input[type="checkbox"]')
+    const section = field('hint')
+    const sectionRect = section === null ? null : section.getBoundingClientRect()
+    const enabled = checkboxOf(field('quietHint.enabled'))
+    const particles = checkboxOf(field('quietHint.particles'))
+    const preset = document.querySelector('[data-field="notifications.quietHint.duration.120000"]')
+    const slider = document.querySelector('[data-field="notifications.quietHint.durationMs"] input[type="range"]')
+    const preview = field('quietHint.preview')
+    const previewRect = preview === null ? null : preview.getBoundingClientRect()
+    const pass =
+      sectionRect !== null &&
+      sectionRect.width > 300 &&
+      enabled !== null &&
+      enabled.type === 'checkbox' &&
+      enabled.disabled === false &&
+      particles !== null &&
+      particles.checked === true &&
+      preset !== null &&
+      preset.classList.contains('active') &&
+      slider !== null &&
+      slider.value === '120000' &&
+      preview !== null &&
+      preview.disabled === false &&
+      previewRect !== null &&
+      previewRect.width >= 56 &&
+      previewRect.height >= 24 &&
+      previewRect.left >= 0 &&
+      previewRect.right <= innerWidth
+    return {
+      pass,
+      enabled: enabled === null ? null : enabled.checked,
+      duration: slider === null ? null : slider.value,
+      particles: particles === null ? null : particles.checked,
+      previewRect: previewRect === null ? null : [previewRect.width, previewRect.height],
+    }
   } catch (error) {
     return { reason: String(error), pass: false }
   }
@@ -16975,6 +17343,27 @@ export function chatPlanPanelCheck(title1: string, title2: string): string {
   }
 })()`
 }
+async function previewProbeUrl(): Promise<string> {
+  const server = createServer((req, res) => {
+    if (req.url !== '/probe-blank') {
+      res.writeHead(404).end()
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html', Connection: 'close' })
+    res.end('<title>Preview probe</title>New tab')
+    server.close()
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('Preview probe unavailable')
+  const timeout = setTimeout(() => server.close(), 60000)
+  timeout.unref()
+  server.once('close', () => clearTimeout(timeout))
+  server.unref()
+  return 'http://127.0.0.1:' + address.port + '/probe-blank'
+}
+
 export function defaultCapturePlan(manager: WindowManager, userData: string): CaptureTarget[] {
   const theme = activeTheme()
   const plan: CaptureTarget[] = [
@@ -17139,6 +17528,85 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
       act: CHAT_TASK_SIDEBAR_ACT,
       check: CHAT_TASK_SIDEBAR_CHECK,
     },
+    ...(process.env['AURORA_CAPTURE_ONLY']?.includes('chat-task-verification')
+      ? [
+          {
+            name: 'chat' as const,
+            file: 'chat-task-verification.png',
+            prepare: async () => {
+              await manager.reload('chat', {})
+            },
+            act: CHAT_TASK_SIDEBAR_ACT,
+            check: `(async()=>{
+            let detail
+            for(let i=0;i<30;i++){
+              detail=document.querySelector('[data-field="chat.task-verification"]')
+              if(detail?.getBoundingClientRect().height>0)break
+              await new Promise(resolve=>setTimeout(resolve,100))
+            }
+            const text=detail?.textContent.trim()
+            return {pass:detail?.getBoundingClientRect().height>0 && text==='待核验：资料索引',text}
+          })()`,
+          },
+        ]
+      : []),
+    ...(process.env['AURORA_CAPTURE_ONLY']?.includes('chat-bg-process')
+      ? [
+          {
+            name: 'chat' as const,
+            file: 'chat-bg-process.png',
+            prepare: async () => {
+              seedProcessFixture('main')
+              await manager.reload('chat', {})
+            },
+            act: `(async()=>{const tab=document.querySelector('[data-field="chat.ctx-tab-tasks"]');if(tab!==null)tab.click();await new Promise(r=>setTimeout(r,500))})()`,
+            check: `(async()=>{
+        const wait=()=>new Promise(resolve=>setTimeout(resolve,100))
+        let rows=[]
+        for(let i=0;i<30;i++){rows=Array.from(document.querySelectorAll('[data-field="chat.bg-process"]'));if(rows.length>=3)break;await wait()}
+        const textOf=el=>el?.textContent?.replace(/\\s+/g,' ').trim()||''
+        const ready=rows.find(r=>r.getAttribute('data-handle')==='capture-bg-ready')
+        const unprobed=rows.find(r=>r.getAttribute('data-handle')==='capture-bg-unprobed')
+        const stopped=rows.find(r=>r.getAttribute('data-handle')==='capture-bg-stopped')
+        const readyVisible=ready?.getBoundingClientRect().height>0
+        const distinguishesReady=textOf(ready).includes('运行中 · 已就绪')
+        const distinguishesUnprobed=textOf(unprobed).includes('运行中 · 未做就绪探针')
+        const distinguishesStopped=textOf(stopped).includes('已停止') && !textOf(stopped).includes('未做就绪探针')
+        const activeStopButtons=rows.filter(r=>r.getAttribute('data-state')==='running').every(r=>r.querySelector('[data-field="chat.bg-process-stop"]')!==null)
+        const stoppedHasNoStop=stopped?.querySelector('[data-field="chat.bg-process-stop"]')===null
+        return {pass:rows.length>=3 && readyVisible && distinguishesReady && distinguishesUnprobed && distinguishesStopped && activeStopButtons && stoppedHasNoStop,rows:rows.length,readyVisible,distinguishesReady,distinguishesUnprobed,distinguishesStopped,activeStopButtons,stoppedHasNoStop}
+      })()`,
+          },
+        ]
+      : []),
+    ...(process.env['AURORA_CAPTURE_ONLY']?.includes('chat-task-reconcile')
+      ? [
+          {
+            name: 'chat' as const,
+            file: 'chat-task-reconcile.png',
+            prepare: async () => {
+              await manager.reload('chat', {})
+            },
+            act: `(async()=>{await ${CHAT_TASK_SIDEBAR_ACT}; document.querySelector('[data-field="chat.task-reconcile"]')?.click();await new Promise(resolve=>setTimeout(resolve,400))})()`,
+            check: `(async()=>{
+        const wait=()=>new Promise(resolve=>setTimeout(resolve,100))
+        const button=document.querySelector('[data-field="chat.task-reconcile"]')
+        if(!button)return {pass:false}
+        const find=label=>Array.from(document.querySelectorAll('.task-action')).filter(b=>b.textContent.trim()===label)
+        for(let i=0;i<30 && find('已生效').length!==2;i++)await wait()
+        const before=find('已生效').length
+        find('已生效')[0]?.click()
+        for(let i=0;i<30 && find('已生效').length!==1;i++)await wait()
+        const remaining=find('未执行').length
+        const visible=button.getBoundingClientRect().width>0
+        const resumes=find('继续').length
+        find('未执行')[0]?.click()
+        for(let i=0;i<30 && find('继续').length===resumes;i++)await wait()
+        return {pass:before===2 && remaining===1 && visible && find('继续').length===resumes+1,before,remaining,resumed:find('继续').length-resumes}
+      })()`,
+          },
+        ]
+      : []),
     // 右栏功能 tab（2026-10-03，docs/07 §2.3）：文件预览的越界拒绝现场（截图停在 files）
     // + 终端 xterm 初始化 + tab 互斥与跨 tab 往返存活。越界判定在 stat 之前，离线可跑、
     // 不碰任何用户目录；成功路径由 file-preview.test.ts 覆盖。
@@ -17304,13 +17772,15 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
             '<!doctype html><meta charset="utf-8"><h1>项目夹具页</h1>',
             // 站点"另开一个标签页"的现场：target=_blank 的 http(s) 链接
             // （右栏必须**新开**一个浏览器标签加载它，当前页原地不动）
-            '<a id="probe-blank" href="https://example.com/probe-blank" target="_blank">另开标签</a>',
+            '<a id="probe-blank" href="' +
+              (await previewProbeUrl()) +
+              '" target="_blank">另开标签</a>',
           ].join('\n'),
           'utf8',
         )
         await manager.reload('chat', {})
       },
-      act: chatFileProjectAct(captureProjectRoot(userData)),
+      act: chatFileProjectAct(captureProjectRoot(userData), 'assets'),
       mainAct: async (win) => {
         const fixture = join(captureProjectRoot(userData), 'assets', 'fixture.html')
         win.webContents.send(IPC.preview.show, {
@@ -17683,11 +18153,29 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
         delete window.__captureLiquid
         const lit = Boolean(document.querySelector('.composer-box > .lens.lit'))
         const jump = document.querySelector('.jump-latest')
+        const threadEl = document.querySelector('.thread')
+        const footer = document.querySelector('.composer')
+        const jumpRect = jump?.getBoundingClientRect()
+        const footerRect = footer?.getBoundingClientRect()
+        const threadRect = threadEl?.getBoundingClientRect()
+        const jumpHit = jumpRect && document.elementFromPoint(
+          jumpRect.left + jumpRect.width / 2, jumpRect.top + jumpRect.height / 2)
+        // 透镜就绪不能证明它真的在采样消息：胶囊须脱离滚动遮罩、位于输入区上方且命中真实按钮。
+        const jumpVisible = Boolean(jumpRect && footerRect && threadRect && jumpRect.width > 0 &&
+          jumpRect.height > 0 && jumpRect.top >= threadRect.top && jumpRect.bottom <= footerRect.top &&
+          jump?.parentElement === footer && !threadEl.contains(jump) && jump.contains(jumpHit) &&
+          getComputedStyle(jump).animationName === 'none')
         const jumpLens = jump?.querySelector('.lens.ready')
         const jumpGlass = Boolean(jumpLens && jumpLens.getBoundingClientRect().width > 0 &&
           getComputedStyle(jumpLens).backdropFilter.includes('url(') && jump.dataset.lensInk)
         const ink = document.querySelector('.composer-box')?.dataset.lensInk
-        document.querySelector('.jump-latest')?.click()
+        jump?.click()
+        for (let i = 0; i < 20 && (document.querySelector('.jump-latest') ||
+          threadEl.scrollHeight - threadEl.scrollTop - threadEl.clientHeight > 4); i++) {
+          await new Promise(resolve => setTimeout(resolve, 50))
+        }
+        const jumpRestored = !document.querySelector('.jump-latest') &&
+          threadEl.scrollHeight - threadEl.scrollTop - threadEl.clientHeight <= 4
         document.querySelector('.thread').scrollTop = window.__captureThreadTop
         delete window.__captureThreadTop
         const states = []
@@ -17727,7 +18215,8 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
           windowGlass === expected[i][0] && liquid === expected[i][1] &&
           visible === (allowed && liquid) && overlaps === visible &&
           flag === (liquid ? 'on' : 'off') && action === visible && (row === null || row === visible))
-        return { pass: pass && jumpGlass === allowed && Boolean(ink) === allowed, states, lit, jumpGlass, ink }
+        return { pass: pass && jumpVisible && jumpRestored && jumpGlass === allowed && Boolean(ink) === allowed,
+          states, lit, jumpGlass, jumpVisible, jumpRestored, ink }
       })()`,
     },
     { name: 'chat', file: 'chat-follow-burst.png', check: CHAT_FOLLOW_BURST_SCRIPT },
@@ -18147,6 +18636,7 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
    */
   const settingsPageChecks: Partial<Record<SettingsPageId, string>> = {
     general: SETTINGS_FIELDS_SCRIPT,
+    advanced: SETTINGS_ADVANCED_ISOLATION_CHECK,
     modes: SETTINGS_MODES_CLASSROOM_SCRIPT,
     llm: SETTINGS_LLM_FIELDS_SCRIPT,
     voice: SETTINGS_VOICE_FIELDS_SCRIPT,
@@ -18187,6 +18677,19 @@ export function defaultCapturePlan(manager: WindowManager, userData: string): Ca
               : undefined,
       check: settingsPageChecks[page],
     })
+  }
+  if (process.env['AURORA_CAPTURE_ONLY']?.includes('settings-task-diagnostics')) {
+    for (const scenario of ['closed', 'empty', 'failure', 'legacy'] as const) {
+      plan.push({
+        name: 'settings',
+        file: `settings-task-diagnostics-${scenario}.png`,
+        query: { page: 'advanced' },
+        ...(scenario === 'failure' || scenario === 'legacy'
+          ? { prepare: () => seedTraceCapture(userData) }
+          : {}),
+        mainAct: (win) => win.webContents.executeJavaScript(traceCaptureProbe(scenario), true),
+      })
+    }
   }
   // 子代理创建弹窗（v0.8.1）：独立场景 —— 弹窗是模态遮罩，不能挂在页面循环里拍
   // （否则每个设置页都会带一张遮罩）。act 打开、check 断言后点取消收尾。

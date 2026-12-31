@@ -50,7 +50,7 @@ describe('Center 官方模型网关 · 端到端', () => {
     cleanups.push(async () => {
       await server.close()
       await new Promise<void>((resolve) => upstream.close(() => resolve()))
-      await rm(dataDir, { recursive: true, force: true })
+      await rm(dataDir, { recursive: true, force: true, maxRetries: 3 })
       delete process.env['AURORA_CENTER_SECRET']
     })
     const base = `http://127.0.0.1:${port}`
@@ -152,7 +152,7 @@ describe('Center 官方模型网关 · 端到端', () => {
     cleanups.push(async () => {
       await server.close()
       await new Promise<void>((resolve) => upstream.close(() => resolve()))
-      await rm(dataDir, { recursive: true, force: true })
+      await rm(dataDir, { recursive: true, force: true, maxRetries: 3 })
       delete process.env['AURORA_CENTER_SECRET']
     })
     const base = `http://127.0.0.1:${port}`

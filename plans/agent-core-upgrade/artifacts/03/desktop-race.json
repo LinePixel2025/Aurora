@@ -1,0 +1,25 @@
+{
+  "date": "2026-12-28",
+  "host": "Electron + Center + Edge",
+  "model": "loopback stub",
+  "operation": "list_dir",
+  "webStatus": "done",
+  "result": {
+    "check": {
+      "local": {
+        "code": "ok"
+      },
+      "pass": true,
+      "requests": 1,
+      "successes": 1,
+      "done": 1,
+      "terminal": "done",
+      "status": "done",
+      "users": 1,
+      "results": 3
+    },
+    "skew": 6,
+    "remote": 1,
+    "acknowledgement": "E_JOB_STATE"
+  }
+}

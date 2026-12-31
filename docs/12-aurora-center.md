@@ -191,6 +191,7 @@ CenterCommand =
   | { kind: 'session.history', requestId, sessionId } // 历史回放（v0.2.4，§6.3）；result.data 携带 CenterSessionHistoryMessage[]
   | { kind: 'session.readImage', requestId, sessionId, imageId } // 对话图片读取（v27，§14）；result.data 携带 { dataUrl, name, mime }，服务器不缓存
   | { kind: 'session.setModel', requestId, sessionId, providerId?, model }  // 会话级模型覆盖（本轮，§6.3）；model 为空串 = 清除覆盖
+  | { kind: 'session.resumeJob', requestId, sessionId, jobId }  // 受限的远程续跑（阶段 03，§6.6）；只接受已授权的 center- 会话暂停任务，回执 data 携带 { agentRequestId, sessionId, jobId }
   | { kind: 'file.send',      requestId, fileId, name, size }  // 服务器 → 客户端下发文件（本轮，§5）；客户端用自身令牌下载后落盘
   | { kind: 'stt.transcribe', requestId, audioBase64, mime }  // 语音识别中转（v0.3.2，§6.4）；客户端用本机已配 provider 转写
   | { kind: 'tts.synthesize', requestId, text }               // 朗读合成中转（v0.3.2，§6.4）；result.data 携带 { audioBase64, mimeType }
@@ -263,6 +264,7 @@ WS（登录令牌经 `?token=` 传递——浏览器 WebSocket 无法自定义�
   { type: 'ask.resolve', requestId, clientId, sessionId, answers, skipped?, answersByQuestion? }  // 提问卡作答（v0.3.3，§5）
   { type: 'session.history', requestId, clientId, sessionId }  // 历史回放（v0.2.4，§6.3）
   { type: 'session.setModel', requestId, clientId, sessionId, providerId?, model }  // 会话级模型（本轮，§6.3）
+  { type: 'session.resumeJob', requestId, clientId, sessionId, jobId }  // 受限的远程续跑（阶段 03，§6.6）；回执 data 携带 { agentRequestId, sessionId, jobId, replayed? }
   { type: 'file.send', requestId, clientId, fileId }           // 把暂存文件推给该客户端落盘（本轮，§5）
   { type: 'stt.transcribe',  requestId, clientId, audioBase64, mime }  // 语音识别中转（v0.3.2，§6.4）
   { type: 'tts.synthesize',  requestId, clientId, text }               // 朗读合成中转（v0.3.2，§6.4）
@@ -500,11 +502,16 @@ GET /api/client/device/info?code=<userCode>                      （无需登录
 ```ts
 { mode, version, platform,
   agent: { permissionMode, tools: { enabled, files, search, open, terminal } },
-  center: { allowRemoteSession, allowRemoteConfig, allowFileTransfer },
+  center: { allowRemoteSession, allowRemoteConfig, allowFileTransfer,
+            resumeJob?: boolean },                     // 阶段 03：受限远程续跑能力位（§6.6）；旧客户端缺省 = false
   llm: { activeProviderId, model, reasoningEffort },   // v0.2.3 起
   voice: { stt: boolean, tts: boolean },               // v0.3.2 起：本机语音能力位（§6.4）
   plugins?: ClientPluginInfo[] }                       // §6.5：已启用插件的侧栏面板目录（不含小组件）
 ```
+
+`ClientHello.capabilities.resumeJob`（可选，旧客户端缺省 = 不支持）与 `ClientStatus.center.resumeJob`
+同源：桌面客户端声明自己支持 `session.resumeJob`（§6.6）。服务器在 `hello` 占位快照里沿用这一个
+能力位，网页端据此决定是否渲染「继续」按钮；旧客户端 / 旧网页都只看到原有状态，不崩溃。
 
 `voice` 为**可选字段**（旧客户端不下发）：`stt` = 本机 STT 可用（`stt.enabled` + 激活
 provider 的 `baseUrl`/`model` 齐全，同桌面端门控口径）；`tts` = 本机 TTS 可用。网页端据此
@@ -717,6 +724,43 @@ interface ClientPluginInfo { id: string; name: string; version: string; panels: 
   `connect-src 'none'`，脚本 / 样式只放行 Center Host 与内联。引用外部 CDN / 字体或自己
   `fetch`（含包内 JSON）的页面会缺功能。
 
+### 6.6 受限远程续跑（阶段 03 T03.6）
+
+阶段 04 的验收暂停复用任务卡与终态事件。`verification` 在网页显示为「验收未通过」，旧网页可读取任务上的文本原因。
+
+远程会话里的长任务暂停后（`max-rounds` 或待核对 `needs-reconcile`，docs/06 §4.1.1），网页端原先只展示
+`JobCard`。本能力允许**受限地**从 Center 网页续跑**已授权 `center-` 会话**里的暂停任务；它不是普通
+`session.input` 的别名，也不能表达批准、工具参数或目标路径。
+
+- **共同入口**：桌面 `apps/desktop/src/main/job-resume.ts` 是唯一续跑服务（`resumePausedJob`），本地
+  `chat:resumeJob` IPC、远端 `session.resumeJob` 命令与重发请求都走它。服务先重查任务归属（`job.sessionId`
+  必须等于请求 `sessionId`）、`paused` 状态、会话是否空闲与**未决操作**（副作用日志：存在 `started` 或
+  `needs-reconcile` 步骤、日志缺失 / 损坏时一律拒绝，提示回桌面核对；网页不能代为确认步骤），再经同一个原子占用步骤（进程内
+  按 `(sessionId, jobId)` 的 in-flight 占位表 + 再次检查）启动 `agent.send({ resumeJobId })`。仅一次启动，
+  成功后回执带**新的** `agentRequestId`；并发点击（本地 IPC 与远端同时到达）只有一个成功，其余
+  `E_BUSY`，不会产生第二次启动。原 job 的 `origin` 不被改写，`appendUserMessage = false` 与
+  `E_JOB_STATE` / `E_BUSY` / `E_NO_MODEL` 语义不变。
+- **权限与门控**：仅 `center.allowRemoteSession` 开启时接收；`session.resumeJob` 只接受 `center-` 前缀
+  会话（其他会话回 `E_SESSION_NOT_FOUND`），且必须先通过服务器侧操作者 / 设备 / 会话属主绑定（与
+  `session.input` 同款：客户端必须归当前网页用户或管理员，会话属主记账命中或回落到客户端登记属主），
+  跨设备 / 跨会话的 `jobId` 由桌面侧任务归属校验兜底拒绝（`E_INVALID_ARGUMENT` / `E_NOT_FOUND`）。
+  只允许 `status === 'paused'` 且非 `needs-reconcile` 的任务：待核对任务拒绝并提示「回桌面核对」。
+- **能力协商**：`ClientHello.capabilities.resumeJob` 与 `ClientStatus.center.resumeJob` 为**可选**
+  能力位，缺省 = 不支持（旧客户端 / 旧网页不崩溃、仍读原有状态）。服务器在 `hello` 占位快照沿用该位，
+  网页端只有在「对端在线 + `resumeJob === true` + 任务 `paused` 且 `pendingReason !== 'needs-reconcile'`」
+  时才显示「继续」按钮；无能力、断线、待核对或会话正在运行时提示回桌面处理。
+- **重发与回执**：同一条网页 `requestId` 的重发（断线重连 / 重试）不会创建第二次执行：服务器按
+  `(clientId, requestId, sessionId, jobId)` 回放已完成回执，桌面共用服务另按 `(requestId, sessionId, jobId)`
+  缓存一次，两边都以 `replayed: true` 标明；桌面侧同一任务的 in-flight 占位也挡住并发。回执
+  `result.data = { agentRequestId, sessionId, jobId, replayed? }`（`replayed: true` 表示来自重发缓存，
+  `agentRequestId` 仍是首次启动的那个有效 id）。陈旧状态（`running` / 已完成 / 已中止）回
+  `E_JOB_STATE`，陈旧缓存不返回新 id。
+- **边界**：不新增设置项、不升 `CONFIG_VERSION`、不落盘远程续跑账本；协议只增不改，旧网页忽略未知
+  `session.resumeJob` 消息，旧客户端忽略未知 `cmd`。桌面侧「待核对」任务只在本地核对卡处理，Center 不
+  提供批准 / 参数 / 路径写入能力。实现与测试见 `apps/desktop/src/main/job-resume.ts`、
+  `job-resume.test.ts`、`center/session-bridge.test.ts`、`center/connector.test.ts`、
+  `packages/center/src/hub.test.ts` 与 `plans/agent-core-upgrade/artifacts/03/t036.md`。
+
 ## 7. 客户端配置（`center` 分组，v17 引入；当前版本见 08 §2）
 
 Schema / 默认值 / 迁移见 docs/08 §1。要点：
@@ -870,7 +914,10 @@ aurora-center version
   工具调用渲染为可折叠卡片；思考过程折叠块；
   任务清单（job）与子代理（subagent）各渲染为一张状态卡（子代理快照挂在 `task` 工具行
    **内部**展开看只读对话，与桌面端同构；快照带 `evidence` 时另显示可折叠的「子代理证据」，
-   内含文件、关键结果、失败项及实际档位 / 模型，老快照不渲染该区）；`done` 结束 loading；
+   内含文件、关键结果、失败项及实际档位 / 模型，老快照不渲染该区）；**阶段 03 起暂停任务卡
+   在对端声明 `center.resumeJob` 能力且任务可继续（非待核对）时显示「继续」按钮**（§6.6），
+   无能力 / 断线 / 待核对 / 会话运行中只显示回桌面的提示；旧网页忽略新消息、仍读原有状态；
+   `done` 结束 loading；
    `error` 红条；
   **待办栏**（v0.3.3）同时承接敏感工具确认卡（倒计时 + 批准 / 拒绝）与提问卡
   （header / 问题 / 选项单选多选 / 自由文本 + 提交 / 跳过，倒计时按 `expiresAt`）。
@@ -1384,3 +1431,7 @@ GET /api/transfer/download/:fileId         （网页会话；可带 ?token= 供 
   超时与 WS 命令同口径（`file.send` 30 分钟）。
 - 上传文件仍 24h 自动过期（§2.2）；`GET /api/files` 列表、`DELETE /api/files/:id` 与旧
   接口继续可用，App 可直接复用。
+
+## 可恢复子任务（阶段 08）
+
+子任务的依赖、运行归属与证据由桌面内核管理。桌面核验后的结果摘要进入会话历史，Center 可按原有文本消息回看。核验与派发仍在桌面会话中进行。

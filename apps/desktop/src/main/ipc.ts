@@ -12,11 +12,21 @@ import { randomUUID } from 'node:crypto'
 import { BrowserWindow, app, dialog, ipcMain, nativeImage, shell } from 'electron'
 import {
   resolveProjectRootById,
+  type EffectLogPort,
   type JobStore,
   type SessionStore,
   type SnapshotPort,
 } from '@aurora/agent-core'
 import { resolveWorkspaceOpenTarget } from './tools/workspace-target.js'
+import { configureJobResume, resumePausedJob, type JobResumeDeps } from './job-resume.js'
+import type { PersonalContext } from './personal.js'
+import type {
+  ChildTasksRequest,
+  ChildTasksView,
+  ManualMemory,
+  TracePageRequest,
+} from '@aurora/shared'
+import { encodeTracePage, readTracePage } from './trace-query.js'
 import { executeFileAwarenessSuggestion } from './file-awareness-execute.js'
 import { buildFileList } from './file-list.js'
 import { openWithSystem } from './file-open.js'
@@ -151,6 +161,7 @@ import {
   type SnapshotListRequest,
   type AgentJob,
   type AgentJobStatus,
+  type ProcessSummaryView,
   type SnapshotRef,
   type SnapshotRestoreRequest,
   type Result,
@@ -285,6 +296,14 @@ function unavailableComputerUseStatus(): ComputerUseStatus {
 
 export interface DesktopDeps {
   settings: SettingsStoreLike
+  workspaceCommand?(sessionId: string, text: string): Promise<string | undefined>
+  childTasks?(request: ChildTasksRequest): Promise<ChildTasksView>
+  childTasksBusy?(sessionId: string): boolean
+  removeChildTasks?(sessionId: string): Promise<void>
+  checkWorkspace?(sessionId: string): Promise<void>
+  workspaceTurn?(sessionId: string): Promise<{ requestId: string; discard(): void } | undefined>
+  /** 命令隔离实际状态（阶段 01 T01.6），供 `app:getInfo` 与设置页展示。 */
+  commandIsolation?: () => AppInfo['commandIsolation']
   windows: WindowManagerLike
   modes: ModeManagerLike
   guides: GuideRunnerLike
@@ -347,6 +366,12 @@ export interface DesktopDeps {
    * 未注入时回执返回 `{ dismissed: false, pending: 0 }`（与"迟到 / 未知 id"同款语义）。
    */
   banner?: BannerServiceLike
+  /** 轻声建议右上角浮层会话（独立于侧边提示条）：关闭与卡片内交互切换。 */
+  quietHint?: {
+    dismiss(): boolean
+    setInteractive(active: boolean): boolean
+    preview?(): boolean
+  }
   /**
    * 卡片内容高度上报（`banner:measure`）：把卡片窗调成「卡片 + 24px 外边距」。
    * 未注入时该通道返回 false（渲染层不需要为此报错）。
@@ -398,6 +423,12 @@ export interface DesktopDeps {
   previewLayout?: FileLayoutService
   /** PTY 终端（terminal:*，docs/07 §2.3）。未装配时四条通道按 E_INVALID_STATE 如实报错 */
   terminal?: TerminalService
+  /** 阶段 06 T06.6：Agent 持久后台进程（按会话读取脱敏摘要 / 用户停止 / 删除会话级联清理）。 */
+  processes?: {
+    list(sessionId: string): ProcessSummaryView[]
+    stop(sessionId: string, handle: string): Promise<boolean>
+    stopSession(sessionId: string): Promise<void>
+  }
   /**
    * Agent 内置浏览器（browser:agentReport / browser:agentStop，v35，docs/06 §27）。
    * 未装配时两条回执通道按 E_INVALID_STATE 如实报错（不静默成功）。
@@ -415,6 +446,14 @@ export interface DesktopDeps {
   plan?: PlanServiceLike
   /** Job 存储（chat:jobs / resumeJob / cancelJob，docs/06 §4.1，v15） */
   jobs?: JobStore
+  /** 副作用日志端口（docs/06 §4.1.1，阶段 03）：删除会话时同步清理；启动 / 续跑前恢复核对 */
+  effects?: EffectLogPort
+  reconcileJob?: (
+    sessionId: string,
+    jobId: string,
+    outcome: 'applied' | 'not-started',
+    stepKey?: string,
+  ) => Promise<{ ok: boolean; message: string }>
   /** 删除会话时级联清理任务清单（docs/06 §18）。未注入时保留旧的单删会话行为。 */
   todoCleanup?: { removeSession(sessionId: string): Promise<void> }
   /** ClassIsland 桥接（classisland:*，docs/05 §3.4 v2/v3） */
@@ -444,6 +483,7 @@ export interface DesktopDeps {
   /** 自动化引擎（automation:*，docs/13 §9）。未装配时六条通道按 E_INVALID_STATE 如实报错 */
   automation?: AutomationControllerLike
   /** 文件自感知（awareness:*，docs/06 §26）。未装配时按不可用状态回答。 */
+  personal?: PersonalContext
   awareness?: FileAwarenessControllerLike
   logger: Logger
   paths: { userData: string; logs: string; config: string; builtinSkills: string }
@@ -521,6 +561,16 @@ export function registerIpc(deps: DesktopDeps): () => void {
   const snapshots = deps.snapshots
   const jobs = deps.jobs
   const plugins = deps.plugins
+  // 共用续跑服务（docs/12 §6.6，阶段 03 T03.6）：本地 chat:resumeJob 与 Center 远端
+  // session.resumeJob 共用这一份 deps（同一个原子占用表、同一份 job/effects 存储）。
+  // registerIpc 只在装配末尾调用一次；Center 连接器在此之前不会收到命令。
+  const resumeDeps: JobResumeDeps = {
+    agent: deps.agent,
+    ...(jobs === undefined ? {} : { jobs }),
+    ...(deps.effects === undefined ? {} : { effects: deps.effects }),
+    logger: deps.logger,
+  }
+  configureJobResume(resumeDeps)
 
   const handle = <T>(
     channel: string,
@@ -552,6 +602,7 @@ export function registerIpc(deps: DesktopDeps): () => void {
     needsOnboarding: deps.settings.needsOnboarding(),
     cryptoAvailable: deps.settings.isCryptoAvailable(),
     defaultHotkey: deps.settings.get().general.hotkey,
+    ...(deps.commandIsolation === undefined ? {} : { commandIsolation: deps.commandIsolation() }),
   })
 
   handle<AppInfo>(IPC.app.getInfo, () => ok(buildAppInfo()))
@@ -630,6 +681,58 @@ export function registerIpc(deps: DesktopDeps): () => void {
         ? err('E_INVALID_STATE', '任务存储尚未装配')
         : jobs.list(request ?? {}).then(ok, (error: unknown) => err('E_IO', String(error))),
   )
+  handle<Array<{ key: string; tool: string; round: number }>>(
+    IPC.chat.reconcileJob,
+    async (request: {
+      sessionId: string
+      jobId: string
+      stepKey?: string
+      outcome?: 'applied' | 'not-started'
+    }) => {
+      const { sessionId, jobId, stepKey, outcome } = request
+      if (
+        typeof sessionId !== 'string' ||
+        typeof jobId !== 'string' ||
+        !deps.effects ||
+        !deps.reconcileJob
+      )
+        return err('E_INVALID_ARGUMENT', '核对请求无效')
+      const job = await jobs?.get(jobId)
+      if (
+        !job ||
+        job.sessionId !== sessionId ||
+        job.status !== 'paused' ||
+        job.pendingReason !== 'needs-reconcile'
+      )
+        return err('E_JOB_STATE', '任务状态已变化')
+      const readSteps = async () => {
+        const log = await deps.effects!.read({ sessionId, jobId })
+        if (!log.exists || !log.recoveryAllowed) throw new Error('操作记录缺失或损坏，无法安全继续')
+        return Object.values(log.state.steps)
+          .filter(
+            (s) =>
+              s.ref.jobId === jobId &&
+              s.ref.sessionId === sessionId &&
+              (s.status === 'started' || s.status === 'needs-reconcile'),
+          )
+          .map((s) => ({ key: s.key, tool: s.tool, round: s.ref.round }))
+      }
+      try {
+        const steps = await readSteps()
+        if (outcome === undefined) return ok(steps)
+        if (
+          (outcome !== 'applied' && outcome !== 'not-started') ||
+          (steps.length ? !steps.some((s) => s.key === stepKey) : stepKey !== undefined)
+        )
+          return err('E_INVALID_ARGUMENT', '请刷新后逐项核对')
+        const result = await deps.reconcileJob(sessionId, jobId, outcome, stepKey)
+        if (!result.ok) return err('E_JOB_STATE', result.message)
+        return ok(await readSteps())
+      } catch (error) {
+        return err('E_IO', String(error))
+      }
+    },
+  )
   handle<{ requestId: string }>(
     IPC.chat.resumeJob,
     (request: { sessionId: string; jobId: string }) => resumeJob(deps, jobs, request),
@@ -639,6 +742,38 @@ export function registerIpc(deps: DesktopDeps): () => void {
   )
 
   // ───────────────────────── settings ─────────────────────────
+
+  const tracePage = async (request: TracePageRequest) => {
+    try {
+      return ok(
+        await readTracePage(
+          join(deps.paths.userData, 'traces'),
+          deps.settings.get().advanced.trace.enabled,
+          request,
+        ),
+      )
+    } catch {
+      return err('E_IO', '无法读取诊断记录，请检查筛选条件和日志文件。')
+    }
+  }
+  handle(IPC.trace.list, tracePage)
+  handle(IPC.trace.exportPage, async (request: TracePageRequest) => {
+    const result = await tracePage(request)
+    if (!result.ok) return err(result.code, result.message)
+    if (!result.value.records.length) return err('E_NOT_FOUND', '当前没有可导出的诊断记录。')
+    try {
+      const selected = await dialog.showSaveDialog({
+        title: '导出本页任务诊断',
+        defaultPath: 'aurora-task-diagnostics.json',
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      })
+      if (selected.canceled || !selected.filePath) return ok(false)
+      await nodeFs.writeFile(selected.filePath, encodeTracePage(result.value), 'utf8')
+      return ok(true)
+    } catch {
+      return err('E_IO', '无法保存诊断摘要。')
+    }
+  })
 
   handle<Settings>(IPC.settings.get, () => ok(toRendererSettings(deps)))
   handle<Settings>(IPC.settings.update, (patch: SettingsPatch) => {
@@ -806,11 +941,20 @@ export function registerIpc(deps: DesktopDeps): () => void {
         err('E_UNKNOWN', error instanceof Error ? error.message : String(error)),
       ),
   )
+  handle(IPC.chat.childTasks, async (request: ChildTasksRequest) =>
+    deps.childTasks
+      ? ok(await deps.childTasks(request))
+      : err('E_INVALID_STATE', '当前没有子任务队列。'),
+  )
   handle(IPC.chat.send, async (request: SendMessageRequest) => {
     // 附件（docs/07 §2.3）：在主进程分流 —— 图片交多模态链路（docs/06 §3.1，是否真的下发
     // 取决于 `llm.providers.<id>.modelParams.<模型>.vision`），其余提取成文本后拼进本轮消息。
     // 刻意**不在渲染层**读文件 —— 渲染进程没有 fs 能力，也不该有。
     try {
+      const workspaceResult = await deps.workspaceCommand?.(request.sessionId, request.text)
+      if (workspaceResult !== undefined) {
+        return ok({ requestId: randomUUID(), handled: { summary: workspaceResult } })
+      }
       // 首条用户消息判定必须在 agent.send 之前完成：send 返回后内核已经异步开跑，
       // 再读历史会把刚追加的这条也算进去；pending 重试则由标题服务自行判断。
       const hadUserMessage = (await deps.sessions.get(request.sessionId)).some(
@@ -871,9 +1015,12 @@ export function registerIpc(deps: DesktopDeps): () => void {
         .map((section) => section?.trim() ?? '')
         .filter((section) => section !== '')
         .join('\n\n')
+      await deps.checkWorkspace?.(request.sessionId)
+      const workspaceTurn = await deps.workspaceTurn?.(request.sessionId)
       return await deps.agent
         .send({
           ...request,
+          ...(workspaceTurn === undefined ? {} : { requestId: workspaceTurn.requestId }),
           ...(extraContext === '' ? {} : { extraContext }),
           ...(prepared.images.length === 0 ? {} : { images: prepared.images }),
         })
@@ -890,6 +1037,10 @@ export function registerIpc(deps: DesktopDeps): () => void {
             text: request.text.slice(0, PLUGIN_ASSISTANT_TEXT_MAX),
           })
           return result
+        })
+        .catch((error: unknown) => {
+          workspaceTurn?.discard()
+          throw error
         })
         .then(ok, (error: unknown) =>
           err('E_UNKNOWN', error instanceof Error ? error.message : String(error)),
@@ -1110,6 +1261,24 @@ export function registerIpc(deps: DesktopDeps): () => void {
     deps.terminal.killByTerminalId(terminalId)
     return ok(true)
   })
+  // ───────────────────────── process（阶段 06 T06.6 持久后台进程）─────────────────────────
+  handle<ProcessSummaryView[]>(IPC.process.list, (request: { sessionId?: string }) => {
+    const sessionId = typeof request?.sessionId === 'string' ? request.sessionId.trim() : ''
+    if (sessionId === '') return err('E_INVALID_ARGUMENT', '缺少会话 id')
+    return ok(deps.processes?.list(sessionId) ?? [])
+  })
+  handle<boolean>(IPC.process.stop, async (request: { sessionId?: string; handle?: string }) => {
+    const sessionId = typeof request?.sessionId === 'string' ? request.sessionId.trim() : ''
+    const handle = typeof request?.handle === 'string' ? request.handle.trim() : ''
+    if (sessionId === '' || handle === '' || deps.processes === undefined) {
+      return err('E_INVALID_ARGUMENT', '停止请求无效')
+    }
+    try {
+      return ok(await deps.processes.stop(sessionId, handle))
+    } catch (error) {
+      return err('E_JOB_STATE', error instanceof Error ? error.message : String(error))
+    }
+  })
   /**
    * 附件缩略图（v22 多模态输入，docs/07 §2.3）：渲染层 chip 上那张 48×48 的图。
    *
@@ -1259,6 +1428,8 @@ export function registerIpc(deps: DesktopDeps): () => void {
       if (sessionId === '') {
         return Promise.resolve(err('E_INVALID_ARGUMENT', 'sessionId 不能为空'))
       }
+      if (deps.childTasksBusy?.(sessionId))
+        return Promise.resolve(err('E_BUSY', '请等待子任务结束。'))
       if (
         projectId !== '' &&
         !deps.settings.get().projects.list.some((project) => project.id === projectId)
@@ -2302,6 +2473,48 @@ export function registerIpc(deps: DesktopDeps): () => void {
 
   // ───────────────────────── 文件自感知（docs/06 §26） ─────────────────────────
 
+  handle<boolean>(IPC.awareness.dismissHint, () => ok(deps.quietHint?.dismiss() ?? false))
+  handle<boolean>(IPC.awareness.previewHint, () => ok(deps.quietHint?.preview?.() ?? false))
+  handle<boolean>(IPC.awareness.hintInteractive, (active: boolean) =>
+    ok(deps.quietHint?.setInteractive(typeof active === 'boolean' && active) ?? false),
+  )
+
+  const personal = deps.personal
+  if (personal) {
+    handle<boolean>(IPC.awareness.prepareDraft, async (text: string) => {
+      if (typeof text !== 'string' || !text.trim() || text.length > 300)
+        return err('E_INVALID_ARGUMENT', '无效的建议')
+      await deps.windows.showWithPayload(
+        'chat',
+        IPC.awareness.draft,
+        '请帮我落实这条建议，如需文件或更多背景请先询问我。\n> ' + text.replace(/[\r\n]/g, ' '),
+      )
+      return ok(true)
+    })
+    handle(IPC.awareness.configureActivity, (patch: Parameters<PersonalContext['configure']>[0]) =>
+      ok(personal.configure(patch)),
+    )
+    handle(
+      IPC.awareness.agentMemory,
+      async (action: Parameters<PersonalContext['agentMemory']>[0]) =>
+        ok(await personal.agentMemory(action)),
+    )
+    handle(IPC.awareness.organizeBackground, async () => ok(await personal.organizeBackground()))
+    handle(IPC.awareness.activity, () => ok(personal.snapshot()))
+    handle(IPC.awareness.setActivity, (enabled: boolean) => ok(personal.enable(enabled)))
+    handle(IPC.awareness.clearActivity, () => ok(personal.clear()))
+    handle(IPC.awareness.memory, () => ok(personal.memory()))
+    handle(IPC.awareness.saveMemory, (input: ManualMemory) => ok(personal.saveMemory(input)))
+    handle(IPC.awareness.sessions, async () =>
+      ok(
+        (await deps.sessions.summaries())
+          .filter((s) => isFileAwarenessSession(s.id))
+          .sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))
+          .slice(0, 30)
+          .map((s) => ({ ...s, running: deps.agent.isBusy(s.id) })),
+      ),
+    )
+  }
   handle(IPC.awareness.status, async () => {
     if (deps.awareness === undefined) return err('E_INVALID_STATE', '文件自感知尚未装配')
     return ok(deps.awareness.status())
@@ -2419,6 +2632,7 @@ export function registerIpc(deps: DesktopDeps): () => void {
   handle<boolean>(IPC.awareness.reset, async () => {
     if (deps.awareness === undefined) return err('E_INVALID_STATE', '文件自感知尚未装配')
     try {
+      deps.personal?.clear()
       await deps.awareness.resetAll()
       return ok(true)
     } catch (error) {
@@ -2593,6 +2807,8 @@ export function registerIpc(deps: DesktopDeps): () => void {
 
   return () => {
     for (const [channel] of handlers) ipcMain.removeHandler(channel)
+    // 撤销共用续跑服务登记（Center 远端续跑随即回 E_INVALID_STATE，不再落到旧装配）
+    configureJobResume(undefined)
     offSettings?.()
     offModelServices()
     offRuntimeNotice()
@@ -2857,34 +3073,32 @@ export async function restoreSnapshot(
 }
 
 /**
- * 续跑一条 `paused` 的 job（v15，docs/06 §4.1）。
+ * 续跑一条 `paused` 的 job（v15，docs/06 §4.1；阶段 03 T03.6 起走共用服务）。
  *
  * 这里**不自己跑循环**：把 `resumeJobId` 交给与「发送」同一条 `agent.send()` 通路，
  * 于是 `E_BUSY` / `E_NO_MODEL` / 事件顺序全都和用户在输入框里发一句话完全一致 ——
  * 另开一条"续跑专用"通路迟早会和主通路漂移。
+ *
+ * 真正的归属 / 状态 / 未决操作检查与原子占用在 `job-resume.ts` 的 `resumePausedJob`
+ * （Center 远端 `session.resumeJob` 走同一个函数、同一张占用表）；本地这里只负责
+ * 把 IPC 的 `{ sessionId, jobId }` 交给它，并把回执折成旧的 `{ requestId }` 形状。
  */
 async function resumeJob(
   deps: DesktopDeps,
   jobs: JobStore | undefined,
   request: { sessionId: string; jobId: string },
 ): Promise<Result<{ requestId: string }>> {
-  if (jobs === undefined) return err('E_INVALID_STATE', '任务存储尚未装配')
-  const job = await jobs.get(request.jobId)
-  if (job === undefined) return err('E_NOT_FOUND', `未找到任务：${request.jobId}`)
-  if (job.sessionId !== request.sessionId) {
-    return err('E_INVALID_ARGUMENT', '该任务不属于这个会话')
-  }
-  if (job.status !== 'paused') {
-    return err('E_JOB_STATE', `任务当前状态是 ${job.status}，只有「已暂停」的任务可以继续`)
-  }
-  // 续跑不再重复落盘那条用户消息（job.text 就是原文；内核按 resumeJobId 走 appendUserMessage=false）
-  const result = await deps.agent.send({
-    sessionId: request.sessionId,
-    text: job.text,
-    origin: 'chat',
-    resumeJobId: request.jobId,
-  })
-  return ok(result)
+  if (deps.childTasksBusy?.(request.sessionId)) return err('E_BUSY', '请等待子任务结束。')
+  const result = await resumePausedJob(
+    {
+      agent: deps.agent,
+      ...(jobs === undefined ? {} : { jobs }),
+      ...(deps.effects === undefined ? {} : { effects: deps.effects }),
+      logger: deps.logger,
+    },
+    { sessionId: request.sessionId, jobId: request.jobId, source: 'local' },
+  )
+  return result.ok ? ok({ requestId: result.value.requestId }) : result
 }
 
 /**
@@ -2905,12 +3119,17 @@ export async function deleteSessionState(
           .list({ sessionId, status: 'running' })
           .then((running) => running.length > 0)
           .catch(() => false)
-  if (busy) {
+  if (busy || deps.childTasksBusy?.(sessionId)) {
     return err('E_INVALID_STATE', '会话有正在运行的任务，先取消或等它结束再删除')
   }
   try {
     await deps.todoCleanup?.removeSession(sessionId)
+    // 阶段 06 T06.6：删除会话前先停掉归属于它的持久后台进程树。
+    await deps.processes?.stopSession(sessionId)
     await deps.sessions.remove(sessionId)
+    // 副作用日志随会话删除（docs/06 §4.1.1）：放在会话真正删掉之后，删除失败不会留下无主日志
+    await deps.effects?.removeSession(sessionId)
+    await deps.removeChildTasks?.(sessionId)
     return ok(true)
   } catch (error) {
     return err('E_UNKNOWN', error instanceof Error ? error.message : String(error))

@@ -1,0 +1,191 @@
+.review-window {
+  height: 100vh;
+  display: grid;
+  grid-template-rows: 48px minmax(0, 1fr);
+  color: var(--text-primary);
+  font-size: 14px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+header strong {
+  margin-right: auto;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: clamp(240px, 29vw, 310px) minmax(0, 1fr);
+  min-height: 0;
+}
+aside {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 14px;
+  padding: 18px 14px;
+  border-right: 1px solid var(--border-subtle);
+}
+nav,
+label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px;
+  background: var(--fill-1);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+}
+button,
+input {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+}
+input {
+  flex: 1;
+}
+label {
+  padding: 9px 12px;
+  color: var(--text-secondary);
+}
+button {
+  border-radius: 9px;
+  cursor: pointer;
+}
+nav button {
+  flex: 1;
+  font-size: 13px;
+  padding: 7px 0;
+}
+button:hover,
+button[aria-pressed='true'] {
+  background: var(--glass-surface-strong);
+}
+button[aria-pressed='true'] {
+  box-shadow:
+    inset 0 1px var(--glass-highlight),
+    var(--shadow-hairline);
+  color: var(--aurora-blue);
+  font-weight: 600;
+}
+.rows {
+  flex: 1;
+  overflow: auto;
+}
+.item {
+  display: grid;
+  gap: 6px;
+  padding: 13px 12px;
+  width: 100%;
+  text-align: left;
+  margin-bottom: 5px;
+}
+.item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+small,
+.rows p,
+.empty {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+main {
+  overflow: auto;
+  padding: 28px clamp(20px, 4vw, 52px);
+  background: var(--glass-content);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+h2 {
+  font-size: 20px;
+  margin: 10px 0 18px;
+  color: var(--text-primary);
+}
+article,
+details {
+  padding: 15px 18px;
+  margin: 14px 0;
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+pre,
+.reason {
+  font: inherit;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 10px 0 0;
+}
+.saved,
+.reply strong,
+header svg {
+  color: var(--aurora-blue);
+}
+.empty {
+  text-align: center;
+  padding-top: 22vh;
+}
+.empty h2 {
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+
+@media (prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none) {
+  :root[data-glass='on'] .workspace {
+    background-image:
+      radial-gradient(
+        ellipse at 6% 0%,
+        color-mix(in srgb, var(--aurora-blue) 18%, transparent),
+        transparent 64%
+      ),
+      radial-gradient(ellipse at 95% 95%, rgb(111 87 235 / 12%), transparent 58%);
+  }
+  :root[data-glass='on'] main {
+    background: color-mix(in srgb, var(--glass-content) 54%, transparent);
+  }
+  :root[data-glass='on'] article,
+  :root[data-glass='on'] details {
+    background-color: color-mix(in srgb, var(--bg-overlay) 58%, transparent);
+    box-shadow:
+      inset 0 1px var(--glass-highlight),
+      0 4px 18px rgb(15 33 70 / 6%);
+    backdrop-filter: var(--glass-filter-thin);
+  }
+  :root[data-glass='on'] .reply {
+    background-image: linear-gradient(
+      125deg,
+      color-mix(in srgb, var(--aurora-blue) 9%, transparent),
+      transparent
+    );
+  }
+  :root[data-glass='on'][data-liquid-glass='on'] nav {
+    position: relative;
+    isolation: isolate;
+    --liquid-lens-display: block;
+    background: transparent;
+    border-color: var(--liquid-glass-border);
+    box-shadow: var(--liquid-glass-shadow);
+  }
+  :root[data-glass='on'][data-liquid-glass='on'] button[aria-pressed='true'] {
+    background-image: var(--liquid-glass-selection);
+    box-shadow: var(--liquid-glass-bevel);
+  }
+  :root[data-glass='on'][data-liquid-glass='on'] article {
+    border-color: var(--liquid-glass-border);
+    box-shadow:
+      var(--liquid-glass-edge),
+      0 6px 24px -10px rgb(15 33 70 / 18%);
+  }
+}

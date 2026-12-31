@@ -3,14 +3,13 @@
  *
  * 派生一个**独立上下文**的子代理执行调研 / 排查 / 整理 / 实现类多步子任务：
  * - 子代理复用同一个 Agent 循环（`loop/agentLoop.ts`），最终文本报告作为工具结果回传主代理；
- * - 工具表从父表过滤：默认拿不到 confirm 敏感工具、不能递归派生 task、碰不到 MCP 工具
- *   （MCP 工具全是 confirm，前缀判断是双保险）；
- *   只读档下装配层可再注入一份工具名白名单（`subagentToolNames`），作为**交集**叠加；
+ * - The parent registry supplies the tool set. MCP tools need a read-only annotation and
+ *   untrusted entries also use the parent's confirmation callback. `subagentToolNames`
+ *   can narrow the resulting set. Recursive delegation is excluded.
  * - **三档工具权限（v46，docs/06 §19.6）**：`read`（默认）/ `write`（+ `write_file` /
  *   `edit_file`）/ `execute`（再 + `run_command`）。授予写 / 执行时，这些 confirm 级工具
  *   仍经**父会话的确认回调**逐次判定（根内按当前档位机器放行、根外弹卡），**不是**新的
- *   绕过通道；未注入回调 / 父表没提供工具时按只读执行并在结果里说明。MCP / 递归派生
- *   永远拿不到；
+ *   绕过通道；未注入回调 / 父表没提供工具时按只读执行并在结果里说明；
  * - **子代理定义（v46）**：装配层传入 `profiles`（用户在设置页配置的 Searcher / Coder /
  *   自定义代理），工具描述里列出名册，主代理用 `agent` 参数按「什么时候用谁」选型；
  *   可选 `model` 让某个子代理固定用自己的模型（装配层解析，失效时回落会话 / 全局）；
@@ -18,19 +17,27 @@
  *   因此 todo 等按会话隔离的端口天然落在独立清单上，与主对话互不干扰。
  *
  * 安全取舍：`sensitivity: 'safe'` —— 子代理会消耗模型调用，但它是 Agent 核心能力，
- * 默认只能使用查询与只读类工具（敏感操作在过滤这一层就被挡住），不做逐次确认；
- * 显式授予写 / 执行时，这些操作自身的确认由内核既有链路逐次把关。
+ * The parent confirmation callback covers granted write and command tools as well as
+ * untrusted read-only MCP calls.
  */
 import type { Logger, SubagentSnapshot, SubagentStep } from '@aurora/shared'
 import { buildSystemPrompt, describeTools } from '../context/systemPrompt.js'
 import { SUBAGENT_MAX_ROUNDS, runAgentLoop } from '../loop/agentLoop.js'
 import type { ConfirmDecision } from '../loop/agentLoop.js'
-import type { AgentProviderFactory, ProviderModelTarget } from '../host/agentHost.js'
+import type {
+  AgentProviderFactory,
+  ProviderConfig,
+  ProviderModelTarget,
+} from '../host/agentHost.js'
+import type { ChildTaskGrant } from '../jobs/childTasks.js'
+import type { EffectRecorder } from '../jobs/recorder.js'
 import type { NewMessage, StoredMessage, StoredToolCall } from '../session/types.js'
+import type { AgentTraceCollector } from '../trace/collector.js'
 import { ToolRegistry } from './registry.js'
 import type { ToolDefinition, ToolProgress, ToolResult } from './registry.js'
 import { ASK_USER_TOOL_NAME } from './ask-user.js'
 import { SUBMIT_PLAN_TOOL_NAME } from './submit-plan.js'
+import { PROCESS_TOOL_NAMES } from './process-tools.js'
 import { createSubagentLimiter } from './subagent-limiter.js'
 import type { SubagentLimiter, SubagentSlotRelease } from './subagent-limiter.js'
 import {
@@ -117,7 +124,9 @@ export function parentSessionIdOf(sessionId: string): string {
     sessionId.length > SUBAGENT_SESSION_SUFFIX.length &&
     sessionId.endsWith(SUBAGENT_SESSION_SUFFIX)
   ) {
-    return sessionId.slice(0, sessionId.length - SUBAGENT_SESSION_SUFFIX.length)
+    return sessionId
+      .slice(0, sessionId.length - SUBAGENT_SESSION_SUFFIX.length)
+      .replace(/-child-[0-9a-f-]{36}$/i, '')
   }
   return sessionId
 }
@@ -136,7 +145,7 @@ export const SUBAGENT_WRITE_TOOLS: ReadonlySet<string> = new Set(['write_file', 
  *
  * 只放 `run_command` 这一个名字，不是"按 sensitivity 通配"：命令的能力面（任意命令）
  * 是这三档里最大的，因此它需要用户显式把某个子代理配成 `execute` 才会出现在子表里，
- * 而且与写工具一样经父会话确认链逐次判定。MCP 工具**永远**不在任何档位里。
+ * 而且与写工具一样经父会话确认链逐次判定。
  */
 export const SUBAGENT_EXECUTE_TOOLS: ReadonlySet<string> = new Set(['run_command'])
 
@@ -182,6 +191,11 @@ export interface TaskToolOptions {
    */
   subagentToolNames?: () => readonly string[]
   /**
+   * 受限执行环境的执行级工具守卫（继承父循环）：返回原因即拒绝。
+   * 子代理仍从父表过滤，但父表若被绕过，执行级守卫仍会拦住未隔离的写 / 执行入口。
+   */
+  toolGuard?: (name: string) => string | undefined
+  /**
    * 父会话的敏感工具确认回调（装配层注入，2026-09）。
    *
    * **只有它存在时 `permission: 'write'` 才生效**：写入类工具（`write_file` / `edit_file`）
@@ -203,6 +217,18 @@ export interface TaskToolOptions {
    * 单测可注入独立实例，避免用例之间通过模块级状态互相影响。
    */
   limiter?: SubagentLimiter
+  /** Managed nodes register their attempt while the existing session slot is held. */
+  managed?: {
+    attemptId: string
+    begin(
+      grant: ChildTaskGrant,
+      model: Pick<ProviderConfig, 'contextWindow' | 'maxOutputTokens' | 'modelProfileVersion'>,
+    ): Promise<AgentTraceCollector | void>
+    finish(result?: ToolResult): Promise<void>
+    policyGeneration: number
+    executionHandle: string
+    effects: EffectRecorder
+  }
   /**
    * 只读上下文注入端口（阶段 3 / T3.1）：装配层按**父会话 id** 读取上述片段。
    * 未注入 / 返回 undefined / 抛错时子代理提示词与从前逐字一致（降级为无注入）。
@@ -431,7 +457,7 @@ async function runSubagent(
   const allowExecute = allowMutate && requestedAccess === 'execute'
 
   // 子工具表：从父表过滤出子代理可用的工具。
-  // 默认拿不到敏感工具（confirm）、不能递归派生（task 自身）、碰不到 MCP 工具；
+  // Subagents cannot spawn subagents. MCP access requires a read-only annotation.
   // 授予 write / execute 时放开**固定白名单**（仍受白名单交集与确认链约束）。
   // `subagentToolNames` 是内核预留钩子（生产装配当前未注入）：只做减法，未注入即不过滤。
   const allowedNames =
@@ -445,6 +471,8 @@ async function runSubagent(
     if (tool.name === ASK_USER_TOOL_NAME) continue
     // 计划提交只能由主代理做：子代理看不到父会话的计划模式，提交会得到「不在计划模式」
     if (tool.name === SUBMIT_PLAN_TOOL_NAME) continue
+    // 持久后台进程只属于本地前台会话（T06.6）：即使 safe 级读取 / 停止工具也不交给子代理。
+    if (PROCESS_TOOL_NAMES.includes(tool.name)) continue
     // MCP 只读访问（阶段 3 / T3.2）：只有带 readOnlyHint: true 的工具能进入子表；
     // 非只读或注解缺失一律不给。未信任的只读 MCP 工具仍是 confirm 级，
     // 必须经父会话确认链才放行（见下方确认过滤与循环 confirmTool 注入）。
@@ -486,7 +514,28 @@ async function runSubagent(
     }
   }
 
+  const managed = options.managed
+  let outcome: ToolResult | undefined
   try {
+    let trace: AgentTraceCollector | void = undefined
+    let traceRound = 0
+    if (managed) {
+      request.signal?.throwIfAborted()
+      trace = await managed.begin(
+        {
+          access: actualAccess,
+          tools: grantedTools,
+          model: actualModel,
+          ...(modelFallback ? { modelFallback: true } : {}),
+        },
+        {
+          contextWindow: config.contextWindow,
+          maxOutputTokens: config.maxOutputTokens,
+          modelProfileVersion: config.modelProfileVersion,
+        },
+      )
+      request.signal?.throwIfAborted()
+    }
     // 内存会话收集器（不落盘）：子代理的对话过程只存在于本次调用的闭包里
     const collected: StoredMessage[] = []
     let sequence = 0
@@ -515,10 +564,21 @@ async function runSubagent(
       if (index >= 0) calls[index] = call // 原地替换，保持收集器内状态与循环同步
     }
 
-    const subSessionId = `${request.sessionId}${SUBAGENT_SESSION_SUFFIX}`
+    const suffix = managed ? `-child-${managed.attemptId}` : ''
+    const subSessionId = `${request.sessionId}${suffix}${SUBAGENT_SESSION_SUFFIX}`
     const catalog = describeTools(subTools.list())
 
     const events = runAgentLoop({
+      origin: 'subagent',
+      ...(managed === undefined
+        ? {}
+        : {
+            policyGeneration: () => managed.policyGeneration,
+            executionHandle: () => managed.executionHandle,
+            effects: managed.effects,
+            requireEffects: true,
+          }),
+      ...(options.toolGuard === undefined ? {} : { toolGuard: options.toolGuard }),
       provider: config.provider,
       model: config.model,
       ...(config.temperature === undefined ? {} : { temperature: config.temperature }),
@@ -558,7 +618,18 @@ async function runSubagent(
       maxRounds: options.maxRounds ?? SUBAGENT_MAX_ROUNDS,
       append,
       updateToolCall,
-      onToolCall: (info) => options.logger?.info('子代理工具调用', info),
+      ...(trace
+        ? {
+            onTrace: (event) => {
+              traceRound = event.round
+              trace.recordLoopEvent(event)
+            },
+          }
+        : {}),
+      onToolCall: (info) => {
+        trace?.recordTool(traceRound, info)
+        options.logger?.info('子代理工具调用', info)
+      },
       // 写入授权下把父会话的确认链交进子循环：循环只在 `sensitivity === 'confirm'` 时调用它，
       // 因此这一句的效果是「子代理的写操作与主对话走同一条判定」（档位 / 项目根 / 免确认模式）。
       // 会话 id **钉回父会话**：`-sub` 在会话库里不存在，按它解析项目根会换一条护栏。
@@ -719,18 +790,27 @@ async function runSubagent(
       elapsedMs: endedAt - startedAt,
     })
 
-    return {
+    outcome = {
       content,
-      ...(isError === undefined ? {} : { isError }),
+      ...(managed &&
+      (firstError !== undefined || pending || report === '' || request.signal?.aborted)
+        ? { isError: true }
+        : isError === undefined
+          ? {}
+          : { isError }),
       summary:
         request.profile === undefined
           ? `子代理：${request.description}`
           : `${request.profile.name}：${request.description}`,
       subagent: snapshot(endedAt),
     }
+    return outcome
   } finally {
-    // 无论正常收尾、异常还是 abort，都必须把槽位 / 写锁还回去（释放是幂等的）
-    release()
+    try {
+      if (managed) await managed.finish(outcome)
+    } finally {
+      release()
+    }
   }
 }
 

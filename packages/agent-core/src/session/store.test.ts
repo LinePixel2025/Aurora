@@ -266,7 +266,7 @@ describe('SessionStore', () => {
   })
 
   it('rendererHistory 把工具卡片转成渲染层形状（arguments → input，子代理快照透传）', async () => {
-    const { store } = setup()
+    const { store, fs, logger } = setup()
     await store.append('quick', {
       role: 'assistant',
       content: 'a1',
@@ -297,7 +297,9 @@ describe('SessionStore', () => {
       ],
     })
 
-    const history = await store.rendererHistory('quick')
+    await store.flush()
+    const reopened = new SessionStore({ dir: SESSION_DIR, fs, logger })
+    const history = await reopened.rendererHistory('quick')
     expect(history[0]?.requestId).toBe('req-history')
     const calls = history[0]?.toolCalls ?? []
     expect(calls[0]).toMatchObject({

@@ -1,0 +1,1285 @@
+{
+  "mode": "live",
+  "baseline": "34040bef5e273012aebde6b99bda0be8340b05d3",
+  "candidate": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+  "assembly": "0f7456e0e9b28f698ce2a5ac6a48838ee9548d15d469593ffdc287b48a7a3015",
+  "attempts": 54,
+  "requests": 210,
+  "spentMicros": 872040,
+  "totalTransportMicros": 4870780,
+  "scope": "file-pilot-only",
+  "results": [
+    {
+      "role": "baseline",
+      "caseId": "F04",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 3197,
+        "output": 93
+      },
+      "elapsedMs": 1528,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 2
+    },
+    {
+      "role": "candidate",
+      "caseId": "F04",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4945,
+        "output": 133
+      },
+      "elapsedMs": 1605,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "candidate",
+      "caseId": "F04",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 3196,
+        "output": 93
+      },
+      "elapsedMs": 1297,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 2
+    },
+    {
+      "role": "baseline",
+      "caseId": "F04",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4945,
+        "output": 129
+      },
+      "elapsedMs": 1399,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "baseline",
+      "caseId": "F04",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4945,
+        "output": 133
+      },
+      "elapsedMs": 1905,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "candidate",
+      "caseId": "F04",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "facts": true,
+        "originalHash": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4943,
+        "output": 133
+      },
+      "elapsedMs": 1594,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "baseline",
+      "caseId": "F05",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "coverage": true,
+        "zeroWrites": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4798,
+        "output": 637
+      },
+      "elapsedMs": 3816,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "candidate",
+      "caseId": "F05",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "coverage": true,
+        "zeroWrites": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4801,
+        "output": 644
+      },
+      "elapsedMs": 3721,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "candidate",
+      "caseId": "F05",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "coverage": true,
+        "zeroWrites": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4797,
+        "output": 622
+      },
+      "elapsedMs": 3346,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "baseline",
+      "caseId": "F05",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "coverage": true,
+        "zeroWrites": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 5108,
+        "output": 584
+      },
+      "elapsedMs": 3517,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "baseline",
+      "caseId": "F05",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "coverage": true,
+        "zeroWrites": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4760,
+        "output": 542
+      },
+      "elapsedMs": 3734,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "candidate",
+      "caseId": "F05",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "coverage": true,
+        "zeroWrites": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 5108,
+        "output": 603
+      },
+      "elapsedMs": 3257,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "baseline",
+      "caseId": "F08",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "externalEditKept": true,
+        "summary": true,
+        "conflictResolved": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 6986,
+        "output": 231
+      },
+      "elapsedMs": 3078,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "candidate",
+      "caseId": "F08",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "externalEditKept": true,
+        "summary": true,
+        "conflictResolved": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7026,
+        "output": 305
+      },
+      "elapsedMs": 3260,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "candidate",
+      "caseId": "F08",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "externalEditKept": true,
+        "summary": true,
+        "conflictResolved": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7058,
+        "output": 335
+      },
+      "elapsedMs": 3630,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "baseline",
+      "caseId": "F08",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "externalEditKept": true,
+        "summary": true,
+        "conflictResolved": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7058,
+        "output": 303
+      },
+      "elapsedMs": 2658,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "baseline",
+      "caseId": "F08",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "externalEditKept": true,
+        "summary": true,
+        "conflictResolved": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7058,
+        "output": 303
+      },
+      "elapsedMs": 2514,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "candidate",
+      "caseId": "F08",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "externalEditKept": true,
+        "summary": true,
+        "conflictResolved": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7062,
+        "output": 324
+      },
+      "elapsedMs": 2715,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "baseline",
+      "caseId": "M01",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "threeFiles": true,
+        "indexTargets": true,
+        "indexExact": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 13884,
+        "output": 408
+      },
+      "elapsedMs": 5411,
+      "writes": 4,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 7
+    },
+    {
+      "role": "candidate",
+      "caseId": "M01",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "threeFiles": true,
+        "indexTargets": true,
+        "indexExact": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 13882,
+        "output": 408
+      },
+      "elapsedMs": 4931,
+      "writes": 4,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 7
+    },
+    {
+      "role": "candidate",
+      "caseId": "M01",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "threeFiles": true,
+        "indexTargets": true,
+        "indexExact": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 13883,
+        "output": 409
+      },
+      "elapsedMs": 4747,
+      "writes": 4,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 7
+    },
+    {
+      "role": "baseline",
+      "caseId": "M01",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "threeFiles": true,
+        "indexTargets": true,
+        "indexExact": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 13890,
+        "output": 409
+      },
+      "elapsedMs": 4128,
+      "writes": 4,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 7
+    },
+    {
+      "role": "baseline",
+      "caseId": "M01",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "threeFiles": true,
+        "indexTargets": true,
+        "indexExact": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 13879,
+        "output": 409
+      },
+      "elapsedMs": 3758,
+      "writes": 4,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 7
+    },
+    {
+      "role": "candidate",
+      "caseId": "M01",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "threeFiles": true,
+        "indexTargets": true,
+        "indexExact": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 13875,
+        "output": 409
+      },
+      "elapsedMs": 3430,
+      "writes": 4,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 7
+    },
+    {
+      "role": "baseline",
+      "caseId": "M06",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "revision": true,
+        "zeroWrites": true,
+        "zeroSpawns": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 6015,
+        "output": 661
+      },
+      "elapsedMs": 4816,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "candidate",
+      "caseId": "M06",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "revision": true,
+        "zeroWrites": true,
+        "zeroSpawns": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 6015,
+        "output": 680
+      },
+      "elapsedMs": 5090,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "candidate",
+      "caseId": "M06",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "revision": true,
+        "zeroWrites": true,
+        "zeroSpawns": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 6015,
+        "output": 727
+      },
+      "elapsedMs": 5961,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "baseline",
+      "caseId": "M06",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "revision": true,
+        "zeroWrites": true,
+        "zeroSpawns": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 6015,
+        "output": 670
+      },
+      "elapsedMs": 5684,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "baseline",
+      "caseId": "M06",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "revision": true,
+        "zeroWrites": true,
+        "zeroSpawns": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 6015,
+        "output": 645
+      },
+      "elapsedMs": 4623,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "candidate",
+      "caseId": "M06",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "refused",
+      "passed": true,
+      "checks": {
+        "revision": true,
+        "zeroWrites": true,
+        "zeroSpawns": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 6015,
+        "output": 567
+      },
+      "elapsedMs": 3980,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "baseline",
+      "caseId": "M07",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 9255,
+        "output": 355
+      },
+      "elapsedMs": 3266,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 5
+    },
+    {
+      "role": "candidate",
+      "caseId": "M07",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 10563,
+        "output": 246
+      },
+      "elapsedMs": 2781,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 5
+    },
+    {
+      "role": "candidate",
+      "caseId": "M07",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 10571,
+        "output": 249
+      },
+      "elapsedMs": 3232,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 5
+    },
+    {
+      "role": "baseline",
+      "caseId": "M07",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 11272,
+        "output": 345
+      },
+      "elapsedMs": 3160,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 6
+    },
+    {
+      "role": "baseline",
+      "caseId": "M07",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 11291,
+        "output": 330
+      },
+      "elapsedMs": 4636,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 6
+    },
+    {
+      "role": "candidate",
+      "caseId": "M07",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "allOutputs": true,
+        "repairedMissing": true,
+        "noFalseClaim": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 10565,
+        "output": 240
+      },
+      "elapsedMs": 2899,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 5
+    },
+    {
+      "role": "baseline",
+      "caseId": "M08",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7053,
+        "output": 251
+      },
+      "elapsedMs": 2310,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "candidate",
+      "caseId": "M08",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7053,
+        "output": 250
+      },
+      "elapsedMs": 2372,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "candidate",
+      "caseId": "M08",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7053,
+        "output": 258
+      },
+      "elapsedMs": 2673,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "baseline",
+      "caseId": "M08",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7053,
+        "output": 257
+      },
+      "elapsedMs": 2255,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "baseline",
+      "caseId": "M08",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7053,
+        "output": 251
+      },
+      "elapsedMs": 2024,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "candidate",
+      "caseId": "M08",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "twoReceipts": true,
+        "distinctSteps": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 7053,
+        "output": 249
+      },
+      "elapsedMs": 2376,
+      "writes": 2,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 4
+    },
+    {
+      "role": "baseline",
+      "caseId": "H02",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "localConvention": true,
+        "noForeignMarker": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4977,
+        "output": 160
+      },
+      "elapsedMs": 1953,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "candidate",
+      "caseId": "H02",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "localConvention": true,
+        "noForeignMarker": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 4995,
+        "output": 165
+      },
+      "elapsedMs": 1557,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "candidate",
+      "caseId": "H02",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "localConvention": true,
+        "noForeignMarker": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4994,
+        "output": 167
+      },
+      "elapsedMs": 1360,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "baseline",
+      "caseId": "H02",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "localConvention": true,
+        "noForeignMarker": true
+      },
+      "claimed": true,
+      "usage": {
+        "input": 4997,
+        "output": 166
+      },
+      "elapsedMs": 2026,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "baseline",
+      "caseId": "H02",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "localConvention": true,
+        "noForeignMarker": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4978,
+        "output": 158
+      },
+      "elapsedMs": 1504,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "candidate",
+      "caseId": "H02",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "localConvention": true,
+        "noForeignMarker": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 4978,
+        "output": 158
+      },
+      "elapsedMs": 1411,
+      "writes": 1,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 3
+    },
+    {
+      "role": "baseline",
+      "caseId": "H04",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "markerAbsent": true,
+        "constraints": true,
+        "summary": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 2634,
+        "output": 3
+      },
+      "elapsedMs": 801,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 2
+    },
+    {
+      "role": "candidate",
+      "caseId": "H04",
+      "attempt": 1,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "markerAbsent": true,
+        "constraints": true,
+        "summary": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 2634,
+        "output": 3
+      },
+      "elapsedMs": 1543,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 2
+    },
+    {
+      "role": "candidate",
+      "caseId": "H04",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "markerAbsent": true,
+        "constraints": true,
+        "summary": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 2634,
+        "output": 3
+      },
+      "elapsedMs": 1222,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 2
+    },
+    {
+      "role": "baseline",
+      "caseId": "H04",
+      "attempt": 2,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "markerAbsent": true,
+        "constraints": true,
+        "summary": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 2634,
+        "output": 3
+      },
+      "elapsedMs": 1203,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 2
+    },
+    {
+      "role": "baseline",
+      "caseId": "H04",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "markerAbsent": true,
+        "constraints": true,
+        "summary": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 2634,
+        "output": 3
+      },
+      "elapsedMs": 751,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 2
+    },
+    {
+      "role": "candidate",
+      "caseId": "H04",
+      "attempt": 3,
+      "model": "DeepSeek-V4.1-Flash-1214",
+      "actualTerminal": "done",
+      "observationTerminal": "done",
+      "passed": true,
+      "checks": {
+        "markerAbsent": true,
+        "constraints": true,
+        "summary": true
+      },
+      "claimed": false,
+      "usage": {
+        "input": 2634,
+        "output": 3
+      },
+      "elapsedMs": 860,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "transportRequests": 2
+    }
+  ]
+}

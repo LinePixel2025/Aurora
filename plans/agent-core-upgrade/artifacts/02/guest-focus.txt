@@ -1,0 +1,5 @@
+BEGIN 
+{"started":true,"active":true}
+{"switched":true,"minimized":true,"overlay":true}
+{"stopped":true,"denied":true,"focused":true,"restored":true,"quick":true,"overlay":false,"active":false}
+EXIT 0 

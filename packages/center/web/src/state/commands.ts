@@ -718,6 +718,55 @@ export async function sendInput(
   }
 }
 
+/**
+ * 远程续跑一条暂停的 job（阶段 03 T03.6，docs/12 §6.6）。
+ *
+ * 只在「对端声明 `resumeJob` 能力 + 任务 paused 且非待核对」时由 `JobCard` 的按钮调用；
+ * 成功后把回执里的新 `agentRequestId` 记到会话上（后续「停止」才能中止这次续跑）。
+ * 断线 / 发送前等待最多 8s（同 `command()` 口径）；失败统一转成可展示的提示，
+ * 由 `showNotice` 告诉用户回桌面处理（待核对 / 无能力 / 旧客户端 / 离线）。
+ */
+export async function resumeRemoteJob(
+  target: { clientId: string; sessionId: string; session?: SessionState },
+  jobId: string,
+): Promise<boolean> {
+  try {
+    const data = await command<{ agentRequestId?: string }>({
+      type: 'session.resumeJob',
+      requestId: nextRequestId(),
+      clientId: target.clientId,
+      sessionId: target.sessionId,
+      jobId,
+    })
+    const requestId = typeof data?.agentRequestId === 'string' ? data.agentRequestId : ''
+    if (requestId !== '' && target.session !== undefined) {
+      // 续跑回执带的是**新的** agentRequestId：记到会话上，后续「停止」才能中止这次续跑
+      target.session.agentRequestId = requestId
+      target.session.pending = true
+    }
+    showNotice('已请求桌面续跑该任务')
+    return true
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    showNotice(remoteResumeHint(reason))
+    return false
+  }
+}
+
+/** 把远程续跑的失败码翻成用户能照做的提示（待核对 / 无能力 / 离线一律回桌面） */
+export function remoteResumeHint(reason: string): string {
+  if (reason.includes('E_JOB_STATE')) return '任务状态已变化或需要先核对上次操作，请回桌面处理'
+  if (reason.includes('E_BUSY')) return '该会话正在运行，请稍后再试或回桌面处理'
+  if (reason.includes('E_UNSUPPORTED'))
+    return '当前客户端版本不支持远程续跑，请回桌面继续或升级客户端'
+  if (reason.includes('E_REMOTE_DISABLED')) return '该设备已关闭远程会话，请回桌面继续'
+  if (reason.includes('E_CLIENT_OFFLINE')) return '设备已离线，请回桌面继续'
+  if (reason.includes('E_BAD_SESSION')) return '该会话不能远程续跑，请回桌面处理'
+  if (reason.includes('E_NOT_FOUND')) return '任务已不存在，请刷新后重试或回桌面处理'
+  if (reason.includes('E_INVALID_ARGUMENT')) return '该任务不属于当前会话 / 设备，请回桌面处理'
+  return `远程续跑未成功：${reason}（请回桌面处理）`
+}
+
 /** 中止本轮：需要 session.input 回执带出的 agentRequestId */
 export async function abortSession(session: SessionState): Promise<void> {
   if (!session.agentRequestId) {

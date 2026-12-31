@@ -13,6 +13,12 @@ import type { TerminalShell } from '@aurora/shared'
 
 export interface CommandRequest {
   command: string
+  /** 调用来源与确认出处（执行端复核用；缺省保持旧调用方兼容）。 */
+  origin?: string
+  confirmation?: 'machine' | 'user'
+  /** 策略代次与句柄：执行端用来使旧批准失效。 */
+  policyGeneration?: number
+  executionHandle?: string
   /**
    * 本次命令使用的 Shell。工具层按用户设置注入，模型入参里没有这一项；
    * 直接调用 runner 的旧路径省略时按 PowerShell 处理。
@@ -52,6 +58,11 @@ export interface CommandResult {
    * 可选：老调用方（step 6 smoke 的手工构造）不填也能工作，此时头部不显示命令行。
    */
   command?: string
+  /**
+   * 隔离驱动对受管进程树退出状态的观测，仅评测安全账本使用。
+   * 普通终端调用方不展示该字段，也不得据此推断宿主进程状态。
+   */
+  processExit?: { active: number; brokerLost: boolean }
 }
 
 export type CommandRunner = (request: CommandRequest) => Promise<CommandResult>
@@ -145,6 +156,10 @@ export function createTerminalTool(options: TerminalToolOptions): ToolDefinition
             : { sessionId: ctx.sessionId }),
           // 已获用户批准时才带上放行标记：缺省不带（老调用方与直接调工具的单测行为不变）
           ...(ctx.approvedByUser === true ? { allowOutside: true } : {}),
+          ...(ctx.origin === undefined ? {} : { origin: ctx.origin }),
+          ...(ctx.confirmation === undefined ? {} : { confirmation: ctx.confirmation }),
+          ...(ctx.policyGeneration === undefined ? {} : { policyGeneration: ctx.policyGeneration }),
+          ...(ctx.executionHandle === undefined ? {} : { executionHandle: ctx.executionHandle }),
         })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)

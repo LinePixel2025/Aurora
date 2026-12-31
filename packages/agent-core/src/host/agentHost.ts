@@ -20,11 +20,22 @@ import {
   type JobTodoSnapshot,
 } from '../jobs/types.js'
 import type { JobPatch, JobStore } from '../jobs/store.js'
+import type { EffectLogPort } from '../jobs/effect-log.js'
+import { needsReconcile } from '../jobs/effects.js'
+import type { EffectRecorder } from '../jobs/recorder.js'
+import { EffectLedgerRecorder } from '../jobs/recorder.js'
+import { collectToolResultIds, planJobRecovery } from '../jobs/recovery.js'
+import { createCompletion, hasCommittedAnswer, type CompletionPorts } from '../jobs/completion.js'
 import { createNoopLogger } from '@aurora/shared'
 import { createToolNameCodec } from '../llm/toolNames.js'
 import { ImageLruCache } from './imageCache.js'
 import { collectImagePaths, primeImageCache } from './imageInputs.js'
-import { buildSystemPrompt, buildToolGuidance, describeTools } from '../context/systemPrompt.js'
+import {
+  buildMemorySections,
+  buildSystemPrompt,
+  buildToolGuidance,
+  describeTools,
+} from '../context/systemPrompt.js'
 import {
   DEFAULT_MAX_PARALLEL_CALLS,
   DEFAULT_REQUEST_TOKEN_HARD_LIMIT,
@@ -32,6 +43,7 @@ import {
   runAgentLoop,
   type ConfirmDecision,
   type LoopProvider,
+  type LoopCompletion,
   type ToolInputValidator,
 } from '../loop/agentLoop.js'
 import {
@@ -85,6 +97,7 @@ export interface ProviderConfig {
   contextWindow?: number
   /** 当前生效模型的请求级输出上限；0 / 缺省表示不下发。 */
   maxOutputTokens?: number
+  modelProfileVersion?: 'output-1024-v1'
 }
 
 /** 一次图片读盘的结果（`image` 缺省 = 这张图读不出来，按未读取处理）。 */
@@ -166,6 +179,7 @@ interface ToolTrimNotice {
 }
 
 export interface AgentHostDeps {
+  completion?: CompletionPorts
   sessions: SessionStore
   provider: AgentProviderFactory
   tools: ToolRegistry
@@ -185,6 +199,11 @@ export interface AgentHostDeps {
    * 抛错按「无运行档」降级（提示词与工具面都退回默认，不拖垮请求）。
    */
   runProfileFor?(context: { sessionId: string; origin: string }): RunProfile | undefined
+  /** 当前命令执行策略代次与句柄（执行前复核用；缺省不参与旧批准失效判定）。 */
+  policyGeneration?: (sessionId?: string) => number | Promise<number>
+  executionHandle?: (sessionId?: string) => string | undefined
+  /** 执行级工具守卫（受限执行环境；返回原因即拒绝，不进入确认与执行）。 */
+  toolGuard?: (context: { sessionId: string; origin: string; name: string }) => string | undefined
   /** 系统感知摘要 */
   perceptionSummary?(): Promise<string>
   /** 单次请求的会话历史字符预算 */
@@ -229,6 +248,12 @@ export interface AgentHostDeps {
    * 返回空串时整段省略；读取失败降级为省略，不中断请求。
    */
   todoSummary?(sessionId: string): Promise<string>
+  agentMemory?(context: {
+    sessionId: string
+    origin: string
+    query: string
+  }): Promise<{ text: string; candidates: number; selected: number } | undefined>
+  manualMemory?(context: { sessionId: string; origin: string }): string | undefined
   /**
    * 任务清单的**结构化快照**（docs/06 §4.1 的 `job.todos`，2026-10-17 接线）：
    * 装配层从会话级清单文件（§18 的 `userData/todos/<sessionId>.json`）读一份
@@ -291,6 +316,18 @@ export interface AgentHostDeps {
    */
   traceEnabled?: () => boolean
   traceSink?: AgentTraceSink
+  /**
+   * 副作用日志端口（docs/06 §4.1.1，阶段 03）：提供时每个 job 在独立追加日志里记录
+   * 意图 / 快照 / 开始 / 结果，并在启动与续跑前做恢复核对。缺省 = 保持旧行为
+   * （不写效果日志、不做恢复核对；测试与新壳层可渐进装配）。
+   */
+  effects?: EffectLogPort
+  verifyInterruptedWrite?: (
+    sessionId: string,
+    snapshotId: string,
+    callId: string,
+    digest: string,
+  ) => Promise<boolean>
 }
 
 export const ERROR_NO_MODEL = 'E_NO_MODEL'
@@ -313,6 +350,15 @@ interface QueuedInput {
   origin: string
   extraContext?: string
   images?: readonly string[]
+  independent?: boolean
+}
+
+interface ActiveRequest {
+  requestId: string
+  controller: AbortController
+  controlled?: boolean
+  committing?: boolean
+  terminalPublished?: boolean
 }
 
 /** 手动压缩结局：形状定义在 shared（`AgentCompactOutcome`，contracts 与内核共用一份） */
@@ -336,7 +382,7 @@ type AgentEventInput = AgentEvent extends infer T
  * `{ status: 'error' }`（没有 error）这种自相矛盾的终态，落盘后界面就只剩一个红点。
  */
 type JobTerminal =
-  | { status: 'paused'; pendingReason: 'max-rounds' | 'budget' }
+  | { status: 'paused'; pendingReason: Exclude<JobPendingReason, 'aborted'>; detail?: string }
   | { status: 'aborted' }
   | { status: 'done' }
   | { status: 'error'; error: string }
@@ -371,7 +417,7 @@ export class KernelAgentHost implements AgentHostContract {
   /** 跨来源总闸的「上次已告警摘除集合」：同一集合只在变化时 warn（每轮重算不刷屏）。 */
   private readonly capLogKeys = new Map<string, string>()
   private readonly listeners = new Set<(event: AgentEvent) => void>()
-  private readonly active = new Map<string, { requestId: string; controller: AbortController }>()
+  private readonly active = new Map<string, ActiveRequest>()
   /**
    * 每个会话的「运行中插话」队列（docs/06 §5.3）。
    *
@@ -427,6 +473,8 @@ export class KernelAgentHost implements AgentHostContract {
     sessionId: string
     text: string
     origin: string
+    /** Trusted callers can queue a new job instead of revising the current one. */
+    independent?: boolean
     /**
      * 额外上下文（附件提取文本等，docs/07 §2.3）。
      * 由装配层在发送前准备好并拼进本轮用户消息，内核只负责透传。
@@ -515,6 +563,31 @@ export class KernelAgentHost implements AgentHostContract {
         })
         return { requestId }
       }
+      // 待核对（阶段 03）不可直接续跑：是否生效尚未确认，需要用户先处理；
+      // 续跑前按效果日志再核对一次——日志损坏或仍有未确认步骤时拒绝，不重复执行。
+      if (job.pendingReason === 'needs-reconcile' || job.controlled) {
+        const blocked = await this.resumeBlockedByReconcile(job)
+        if (blocked !== undefined) {
+          this.emit({
+            type: 'error',
+            sessionId,
+            requestId,
+            code: ERROR_JOB_STATE,
+            message: blocked,
+          })
+          return { requestId }
+        }
+      }
+      if (job.controlled && this.deps.completion === undefined) {
+        this.emit({
+          type: 'error',
+          sessionId,
+          requestId,
+          code: ERROR_JOB_STATE,
+          message: '任务需要原有验收端才能继续',
+        })
+        return { requestId }
+      }
       resumeJob = job
       // `jobs.get` 是本方法里**唯一一个 await**：两次快速连点「继续」会双双通过上面那次
       // E_BUSY 检查、然后一起跑起来 —— 同会话两条循环并行时 `active` 只记得住后一条
@@ -527,7 +600,12 @@ export class KernelAgentHost implements AgentHostContract {
     }
 
     const controller = new AbortController()
-    this.active.set(sessionId, { requestId, controller })
+    const active: ActiveRequest = {
+      requestId,
+      controller,
+      controlled: this.deps.completion !== undefined,
+    }
+    this.active.set(sessionId, active)
 
     // 后台推进；事件通过 onEvent 推送，异常不越过 IPC 边界
     void this.run({
@@ -537,6 +615,7 @@ export class KernelAgentHost implements AgentHostContract {
       origin: request.origin,
       config,
       controller,
+      active,
       ...(request.extraContext === undefined ? {} : { extraContext: request.extraContext }),
       ...(request.images === undefined || request.images.length === 0
         ? {}
@@ -549,17 +628,20 @@ export class KernelAgentHost implements AgentHostContract {
   abort(requestId: string): boolean {
     for (const [sessionId, entry] of this.active) {
       if (entry.requestId !== requestId) continue
+      if (entry.committing || entry.terminalPublished) return false
       entry.controller.abort()
-      this.active.delete(sessionId)
       // 「停止」= 这条别答了、排队的也别发（docs/06 §5.3）：清掉队列，
       // 否则取消之后 `finally` 会立刻拿队首补发一次，用户看到的却是"点了停止又开新一轮"。
       // 渲染层同时把自己那边的排队气泡收回输入框（两边各清一份，不靠事件回传）。
       this.pending.delete(sessionId)
       this.logger.info('已取消 Agent 请求', { requestId, sessionId })
+      if (entry.controlled) return true
+      this.active.delete(sessionId)
       // job 侧同步乐观落 `aborted`（v15）：**不 await** —— 见 `markJobAborted`
       this.markJobAborted(requestId)
       // 立即结束渲染层的 loading 状态；循环内部的 abort 会自然退出
-      this.emit({ type: 'done', sessionId, requestId })
+      entry.terminalPublished = true
+      this.emit({ type: 'done', sessionId, requestId, pending: true, pendingReason: 'aborted' })
       return true
     }
     return false
@@ -578,6 +660,194 @@ export class KernelAgentHost implements AgentHostContract {
   }
 
   /**
+   * 启动恢复核对（docs/06 §4.1.1，阶段 03 T03.4）。
+   *
+   * 扫描所有遗留 `running` 任务，结合会话历史与副作用日志：
+   * - 可按日志确认结果的步骤补一条 tool 消息（不重复执行）；
+   * - 把任务转成 `paused` + `pendingReason: 'needs-reconcile'`，不自动续跑、不恢复授权；
+   * - 仍需人工核对的步骤随结果返回，日志只记计数与原因，不记正文。
+   *
+   * 未注入 `effects` / `jobs` 或存储读取失败时安全返回（不抛错）。
+   */
+  async reconcileInterrupted(): Promise<{
+    scanned: number
+    paused: number
+    projected: number
+    reconcile: number
+  }> {
+    const jobs = this.deps.jobs
+    const effects = this.deps.effects
+    const summary = { scanned: 0, paused: 0, projected: 0, reconcile: 0 }
+    if (jobs === undefined || effects === undefined) return summary
+    let running: AgentJob[]
+    try {
+      running = await jobs.list({ status: 'running', limit: 0 })
+    } catch (error) {
+      this.logger.warn('恢复核对：列出遗留任务失败', { error: messageText(error) })
+      return summary
+    }
+    for (const job of running) {
+      // 当前进程正在跑的任务不属于「遗留」：不能抢占活跃请求
+      if (job.requestId !== undefined && this.jobsByRequest.get(job.requestId)?.id === job.id) {
+        continue
+      }
+      if (this.active.has(job.sessionId)) {
+        const activeJob = [...this.jobsByRequest.values()].find((item) => item.id === job.id)
+        if (activeJob !== undefined) continue
+      }
+      summary.scanned += 1
+      try {
+        const messages = await this.deps.sessions.get(job.sessionId)
+        const ref = { sessionId: job.sessionId, jobId: job.id }
+        let log = await effects.read(ref)
+        if (log.recoveryAllowed && this.deps.verifyInterruptedWrite) {
+          for (const step of Object.values(log.state.steps)) {
+            if (
+              step.status !== 'started' ||
+              step.ref.jobId !== job.id ||
+              step.ref.sessionId !== job.sessionId ||
+              !step.snapshotId ||
+              !step.postDigest ||
+              !['write_file', 'edit_file'].includes(step.tool)
+            )
+              continue
+            if (
+              !(await this.deps
+                .verifyInterruptedWrite(
+                  job.sessionId,
+                  step.snapshotId,
+                  step.ref.callId,
+                  step.postDigest,
+                )
+                .catch(() => false))
+            )
+              continue
+            const writer = effects.openWriter(ref)
+            try {
+              await writer.append({
+                type: 'result',
+                ...step.ref,
+                attempt: step.attempt,
+                at: new Date().toISOString(),
+                ok: true,
+                targetDigest: step.postDigest,
+              })
+            } finally {
+              writer.close()
+            }
+            log = await effects.read(ref)
+          }
+        }
+        const plan = planJobRecovery({ job, messages, effects: log })
+        if (
+          job.controlled &&
+          this.deps.completion &&
+          jobs.sync &&
+          log.exists &&
+          log.recoveryAllowed &&
+          !log.corruption &&
+          plan.reconcileSteps.length === 0 &&
+          plan.projected === 0
+        ) {
+          const record = await this.deps.completion.store.read(job.id).catch(() => undefined)
+          if (record && hasCommittedAnswer(record, messages)) {
+            await jobs.update(job.id, {
+              status: 'done',
+              pendingReason: undefined,
+              error: undefined,
+            })
+            await jobs.sync(job.id)
+            continue
+          }
+        }
+        summary.reconcile += plan.reconcileSteps.length
+        for (const action of plan.actions) {
+          if (action.kind === 'project') {
+            const appended = await this.projectRecoveredToolMessage(job, action, log)
+            if (appended) summary.projected += 1
+            continue
+          }
+          const at = (this.deps.clock ?? ((): Date => new Date()))().toISOString()
+          const updated = await jobs.update(job.id, {
+            status: 'paused',
+            pendingReason: 'needs-reconcile',
+            updatedAt: at,
+          })
+          if (updated !== undefined) {
+            summary.paused += 1
+            this.logger.warn('恢复核对：遗留任务已转为待核对暂停', {
+              jobId: job.id,
+              sessionId: job.sessionId,
+              reason: action.reason,
+            })
+          }
+        }
+      } catch (error) {
+        this.logger.warn('恢复核对单个任务失败，保留原状态', {
+          jobId: job.id,
+          error: messageText(error),
+        })
+      }
+    }
+    return summary
+  }
+
+  /** 补一条已确认结果的 tool 消息并记投影（重复重启不重复补）。 */
+  private async projectRecoveredToolMessage(
+    job: AgentJob,
+    action: Extract<ReturnType<typeof planJobRecovery>['actions'][number], { kind: 'project' }>,
+    log: Awaited<ReturnType<EffectLogPort['read']>>,
+  ): Promise<boolean> {
+    const effects = this.deps.effects
+    if (effects === undefined) return false
+    const messages = await this.deps.sessions.get(job.sessionId)
+    const step = Object.values(log.state.steps).find(
+      (item) =>
+        item.ref.callId === action.callId &&
+        item.ref.jobId === job.id &&
+        item.ref.round === action.ref.round &&
+        item.ref.instructionVersion === action.ref.instructionVersion,
+    )
+    if (step === undefined || step.projectedToolMessageId !== undefined) return false
+    if (collectToolResultIds(messages).has(action.callId)) return false
+    const writer = effects.openWriter({ sessionId: job.sessionId, jobId: job.id })
+    try {
+      const appended = await this.deps.sessions.append(job.sessionId, {
+        role: 'tool',
+        content: action.content,
+        toolCallId: action.callId,
+        ...(job.requestId === undefined ? {} : { requestId: job.requestId }),
+      })
+      await writer.append({
+        type: 'projection',
+        ...action.ref,
+        attempt: action.attempt,
+        at: (this.deps.clock ?? ((): Date => new Date()))().toISOString(),
+        toolMessageId: appended.id,
+        stepDone: action.ok,
+      })
+      // 补 job 步骤（已存在同一 round + tool 的步则跳过，避免重复）
+      if (job.stepsDone.length === 0) {
+        await this.deps.jobs?.update(job.id, {
+          stepsDone: [
+            { round: action.ref.round, tool: action.tool, ok: action.ok, at: appended.createdAt },
+          ],
+        })
+      }
+      return true
+    } catch (error) {
+      this.logger.warn('恢复核对：补投影失败，保留待核对', {
+        jobId: job.id,
+        callId: action.callId,
+        error: messageText(error),
+      })
+      return false
+    } finally {
+      writer.close()
+    }
+  }
+
+  /**
    * 清空某会话的「不再询问」授权（会话被删除 / 新建同名会话时由主进程调用）。
    *
    * 为什么必须有这个出口：授权表的键只有 `sessionId`，会话删掉又重建（或换个项目复用
@@ -586,6 +856,133 @@ export class KernelAgentHost implements AgentHostContract {
    */
   clearSessionApprovals(sessionId: string): void {
     this.sessionApprovals.delete(sessionId)
+  }
+
+  /**
+   * 续跑前的待核对判定（docs/06 §4.1.1）：返回拒绝文案，或 undefined 表示允许续跑。
+   *
+   * 口径：
+   * - 日志损坏 / 读取失败：拒绝（不能确认上次操作是否已生效）。
+   * - 存在「已开始无结果」或「待核对」步骤：拒绝，必须先由用户确认（`resolveReconcile`）。
+   * - 只有意图 / 快照尚未开始的步骤：允许续跑（它们尚未执行，重新校验权限后由循环重新落账）。
+   * - 未注入效果日志时保持旧行为（允许续跑）。
+   */
+  private async resumeBlockedByReconcile(job: AgentJob): Promise<string | undefined> {
+    const effects = this.deps.effects
+    if (effects === undefined) return undefined
+    let log: Awaited<ReturnType<EffectLogPort['read']>>
+    try {
+      log = await effects.read({ sessionId: job.sessionId, jobId: job.id })
+    } catch {
+      return '无法读取上次操作的记录；请先在任务里核对，再继续'
+    }
+    if (!log.exists) return '缺少可核对的操作记录，无法确认上次操作是否生效；请先核对再继续'
+    if (!log.recoveryAllowed) {
+      return '上次操作记录损坏，无法确认是否已生效；请先核对再继续'
+    }
+    const blocking = Object.values(log.state.steps).filter(
+      (step) =>
+        step.ref.jobId === job.id &&
+        (step.status === 'started' || step.status === 'needs-reconcile'),
+    )
+    if (blocking.length > 0) {
+      return '上次操作尚未核对（可能已执行但结果未确认）；请先核对并标记已处理，再继续'
+    }
+    return undefined
+  }
+
+  /**
+   * 处理待核对步骤（docs/06 §4.1.1，阶段 03）：用户确认后把步骤推进到可续跑态。
+   *
+   * - `outcome: 'applied'`：确认外部效果已生效 → 补记结果（不重复执行）；
+   * - `outcome: 'not-started'`：确认执行端未启动 → 回到意图态，下次续跑重新校验权限后再开始；
+   * - `outcome: 'unknown'`（缺省）：仍无法确认 → 保持待核对。
+   *
+   * 用户确认只解除「待核对」这个暂停原因，不会自动开始执行；且不把用户确认当外部成功证据。
+   */
+  async resolveReconcile(
+    sessionId: string,
+    jobId: string,
+    outcome: 'applied' | 'not-started' | 'unknown' = 'unknown',
+    stepKey?: string,
+  ): Promise<{ ok: boolean; message: string }> {
+    const jobs = this.deps.jobs
+    const effects = this.deps.effects
+    if (jobs === undefined || effects === undefined) {
+      return { ok: false, message: '任务或副作用日志存储尚未装配' }
+    }
+    const job = await jobs.get(jobId)
+    if (job === undefined || job.sessionId !== sessionId) {
+      return { ok: false, message: '未找到该会话的任务' }
+    }
+    if (job.status !== 'paused' || job.pendingReason !== 'needs-reconcile')
+      return { ok: false, message: '任务状态已变化' }
+    if (this.active.has(sessionId)) {
+      return { ok: false, message: '该会话正在运行，请先等待或停止当前请求' }
+    }
+    let writer: ReturnType<EffectLogPort['openWriter']>
+    try {
+      writer = effects.openWriter({ sessionId, jobId })
+    } catch (error) {
+      return { ok: false, message: `无法打开操作记录：${messageText(error)}` }
+    }
+    try {
+      const log = await writer.read()
+      if (!log.exists || !log.recoveryAllowed) {
+        return { ok: false, message: '操作记录不存在或已损坏，无法核对' }
+      }
+      if (outcome === 'unknown') {
+        return { ok: true, message: '仍标记为待核对，未改变步骤状态' }
+      }
+      const at = (this.deps.clock ?? ((): Date => new Date()))().toISOString()
+      const targets = Object.values(log.state.steps).filter(
+        (step) =>
+          step.ref.jobId === jobId &&
+          (step.status === 'started' || step.status === 'needs-reconcile'),
+      )
+      const selected = targets.filter((step) =>
+        stepKey === undefined ? targets.length === 1 : step.key === stepKey,
+      )
+      if ((targets.length && !selected.length) || (!targets.length && stepKey !== undefined))
+        return { ok: false, message: '请刷新后逐项核对' }
+      for (const step of selected) {
+        await writer.append({
+          type: 'reconcile',
+          ...step.ref,
+          attempt: step.attempt,
+          at,
+          outcome,
+        })
+      }
+      if (targets.length > selected.length)
+        return { ok: true, message: '已记录，请继续核对其余操作' }
+      // 用户已确认全部待核对步骤：保留 paused 状态、清除待核对原因（不会自动开始执行，
+      // 用户仍需点「继续」）；下次续跑会按日志里的步骤状态继续。
+      const updated = await jobs.update(jobId, {
+        status: 'paused',
+        pendingReason: undefined,
+        updatedAt: at,
+      })
+      if (updated !== undefined) {
+        this.emit({
+          type: 'job',
+          sessionId,
+          requestId: job.requestId ?? '',
+          job: toJobSummary(updated),
+        })
+      }
+      return {
+        ok: true,
+        message:
+          outcome === 'applied'
+            ? '已记录为已生效（未重复执行），可继续任务'
+            : '已记录为未启动，续跑时会重新校验权限',
+      }
+    } catch (error) {
+      return { ok: false, message: `核对失败：${messageText(error)}` }
+    } finally {
+      writer.close()
+    }
   }
 
   /**
@@ -747,6 +1144,7 @@ export class KernelAgentHost implements AgentHostContract {
     origin: string
     config: ProviderConfig
     controller: AbortController
+    active: ActiveRequest
     extraContext?: string
     /** 本轮的图片附件路径（多模态输入，docs/06 §3.1） */
     images?: readonly string[]
@@ -782,15 +1180,28 @@ export class KernelAgentHost implements AgentHostContract {
             () => clock().getTime(),
           )
         : undefined
-    const finishTrace = (info: {
+    const finishTrace = async (info: {
       status: AgentTraceRecord['status']
       pendingReason?: string
       error?: { code?: string; message: string }
       truncated?: boolean
-    }): void => {
+    }): Promise<void> => {
       if (trace === undefined) return
       try {
-        this.deps.traceSink?.(trace.finish(info))
+        const ledger = await effectWriter?.read().catch(() => undefined)
+        const unresolvedEffects = ledger?.recoveryAllowed
+          ? Object.values(ledger.state.steps).filter(needsReconcile).length
+          : undefined
+        const diagnostics = {
+          ...completion?.diagnostics?.(),
+          ...(unresolvedEffects === undefined ? {} : { unresolvedEffects }),
+          ...(input.config.contextWindow ? { modelWindow: input.config.contextWindow } : {}),
+          ...(input.config.maxOutputTokens ? { outputLimit: input.config.maxOutputTokens } : {}),
+          ...(input.config.modelProfileVersion
+            ? { modelProfileVersion: input.config.modelProfileVersion }
+            : {}),
+        }
+        this.deps.traceSink?.(trace.finish({ ...info, diagnostics }))
       } catch (error) {
         this.logger.warn('trace 记录失败', { requestId, error: String(error) })
       }
@@ -814,6 +1225,17 @@ export class KernelAgentHost implements AgentHostContract {
     }
     /** 本请求的 job；未注入 `jobs` 时恒为 undefined，行为与 v15 之前完全一致 */
     let job: AgentJob | undefined
+    let completion: LoopCompletion | undefined
+    let countedTokens = 0
+    /**
+     * 副作用记录器（docs/06 §4.1.1）：每个任务一个独立追加日志的写者；只有提供了
+     * `effects` 端口且建档成功时才开启。运行中插话会递增指令版本，使新指令产生新步骤。
+     */
+    let effectWriter: ReturnType<EffectLogPort['openWriter']> | undefined
+    let resumedUserIds: ReadonlySet<string> | undefined
+    let effects: EffectRecorder | undefined
+    /** 用户指令版本：每次请求从 1 开始；运行中插话落地一次递增一次（新指令 → 新步骤）。 */
+    let instructionVersion = 1
 
     /**
      * 落终态 + 广播一条 `job` 事件（闭包持有本次请求的 job / 会话 / requestId）。
@@ -822,29 +1244,39 @@ export class KernelAgentHost implements AgentHostContract {
      */
     const finishJob = async (terminal: JobTerminal): Promise<void> => {
       if (job === undefined || jobs === undefined) return
+      if (job.controlled && (terminal.status === 'paused' || terminal.status === 'aborted')) {
+        const latest = (await this.deps.sessions.get(sessionId)).at(-1)
+        if (
+          latest?.requestId === requestId &&
+          !(await this.deps.sessions.syncMessage(sessionId, latest.id))
+        ) {
+          throw new Error('任务的最后一条消息写入失败')
+        }
+      }
       const at = clock().toISOString()
-      job.updatedAt = at
       const patch: JobPatch = { status: terminal.status, updatedAt: at }
       if (terminal.status === 'paused') {
-        job.status = 'paused'
-        job.pendingReason = terminal.pendingReason
         patch.pendingReason = terminal.pendingReason
+        patch.error = terminal.detail
       } else if (terminal.status === 'aborted') {
-        job.status = 'aborted'
-        job.pendingReason = 'aborted'
         patch.pendingReason = 'aborted'
       } else if (terminal.status === 'done') {
-        job.status = 'done'
-        // 正常收敛：把上一次的暂停原因清掉（续跑成功后它不该还挂在界面上）
-        delete job.pendingReason
         patch.pendingReason = undefined
       } else {
-        job.status = 'error'
-        job.error = terminal.error
         patch.error = terminal.error
       }
-      await jobs.update(job.id, patch)
+      const updated = await jobs.update(job.id, patch)
+      if (job.controlled && (!updated || !(await jobs.sync?.(job.id)))) {
+        throw new Error('任务结论写入失败')
+      }
+      Object.assign(job, patch)
       this.emit({ type: 'job', sessionId, requestId, job: toJobSummary(job) })
+    }
+
+    const publishTerminal = (event: AgentEventInput): void => {
+      if (input.active.terminalPublished) return
+      input.active.terminalPublished = true
+      this.emit(event)
     }
 
     try {
@@ -863,6 +1295,14 @@ export class KernelAgentHost implements AgentHostContract {
       // job 建档（v15，docs/06 §4.1）：一次请求 = 一条 job。
       // 时机：user-message 之后（事件顺序上那条提问仍然最先）、组装历史之前 ——
       // 建档越早，"异常也有终态可落"的覆盖面越大。
+      const completionPorts = this.deps.completion
+      const planActive =
+        completionPorts !== undefined && (await this.deps.sessions.planOf(sessionId)).active
+      const entry =
+        input.resumeJob === undefined && !planActive ? completionPorts?.entry(input) : undefined
+      if (entry?.kind === 'execute' && (!jobs?.sync || !this.deps.effects)) {
+        throw new Error('受控任务缺少持久存储或操作日志')
+      }
       if (jobs !== undefined) {
         const paused = input.resumeJob
         if (paused === undefined) {
@@ -879,12 +1319,101 @@ export class KernelAgentHost implements AgentHostContract {
           // `createJob` 本就置 `status: 'running'`；这里显式再写一次，是为了让
           // 「新请求从 running 起」这条口径在调用点肉眼可见，不依赖别处的默认值
           job.status = 'running'
+          if (entry?.kind === 'execute') job.controlled = true
         } else {
           job = reviveJob(paused, requestId, clock)
           // 轮次上限按**本次实际生效的值**重写：老 job 文件里可能存着 v33 时代用户配的 8 / 32，
           // 留着会让 Job 记录写「3 / 8」而循环其实按新的上限在跑 ——
           // 循环用新值、诊断数据用旧值，数字对不上就是误导。
           job.maxRounds = maxRoundsLimit
+        }
+        input.active.controlled = job.controlled === true
+        // 副作用日志写者：一个任务一个单写者句柄；取不到（已被占用）时按无账本降级，
+        // 不能让「打不开账本」阻断已经通过权限检查的一次纯对话。
+        if (this.deps.effects !== undefined && effectWriter === undefined) {
+          try {
+            effectWriter = this.deps.effects.openWriter({ sessionId, jobId: job.id })
+          } catch (error) {
+            this.logger.warn('副作用日志写者占用，本次请求不记录效果账本', {
+              jobId: job.id,
+              error: messageText(error),
+            })
+          }
+        }
+        if (effectWriter !== undefined) {
+          const writer = effectWriter
+          const recorder = new EffectLedgerRecorder({
+            sessionId,
+            jobId: job.id,
+            writer,
+            instructionVersion: () => `instr-${instructionVersion}`,
+            logger: this.logger,
+            now: clock,
+          })
+          effects = recorder
+        }
+        if (job.controlled && completionPorts) {
+          const currentJob = job
+          if (planActive && paused) throw new Error('请先退出计划模式，再继续受控任务')
+          const writer = effectWriter
+          if (!writer?.initialize || !jobs.sync) throw new Error('受控任务缺少持久存储或操作日志')
+          await writer.initialize()
+          const record = paused ? await completionPorts.store.read(job.id) : undefined
+          if (paused && (!record || record.objective.jobId !== job.id))
+            throw new Error('未找到原任务的验收目标')
+          if (
+            record?.decision &&
+            hasCommittedAnswer(record, await this.deps.sessions.get(sessionId))
+          ) {
+            throw new Error('验收答复已提交，请刷新任务状态')
+          }
+          const objectiveEntry = record
+            ? { kind: 'resume' as const, objective: record.objective }
+            : entry
+          if (!objectiveEntry) throw new Error('未找到验收入口')
+          if (record) {
+            resumedUserIds = new Set([
+              record.objective.userMessageId,
+              ...(record.additionalUserMessageIds ?? []),
+            ])
+          }
+          completion = createCompletion({
+            jobId: job.id,
+            requestId,
+            entry: objectiveEntry,
+            ...(record === undefined ? {} : { record }),
+            ports: completionPorts,
+            readLedger: async () => {
+              const log = await writer.read()
+              if (!log.exists || !log.recoveryAllowed || log.corruption !== undefined) {
+                throw new Error('无法读取可信的操作记录')
+              }
+              return log.state
+            },
+            syncUser: async (message) => {
+              if (!(await this.deps.sessions.syncMessage(sessionId, message.id))) {
+                throw new Error('用户指令写入失败')
+              }
+            },
+            commit: async (message, progress) => {
+              if (input.controller.signal.aborted) throw new Error('任务已取消')
+              if (this.hasInterjection(sessionId)) throw new Error('有新指令等待处理')
+              input.active.committing = true
+              const final = await this.deps.sessions.append(sessionId, { ...message, requestId })
+              if (!(await this.deps.sessions.syncMessage(sessionId, final.id))) {
+                throw new Error('验收答复写入失败')
+              }
+              currentJob.round = progress.round
+              currentJob.cursor.nextRound = progress.round + 1
+              currentJob.budget.usedTokens += progress.usedTokens - countedTokens
+              await jobs.update(currentJob.id, {
+                round: currentJob.round,
+                cursor: currentJob.cursor,
+                budget: currentJob.budget,
+              })
+              await finishJob({ status: 'done' })
+            },
+          })
         }
         job.updatedAt = clock().toISOString()
         if (paused === undefined) {
@@ -893,6 +1422,7 @@ export class KernelAgentHost implements AgentHostContract {
           // 续跑走 `update` 而不是 `create`：`create` 的语义是"追加一条新 job"，
           // 对着同一条 job 再 create 一次，存储里就会出现两条同 id 记录
           await jobs.update(job.id, {
+            requestId,
             status: 'running',
             pendingReason: undefined,
             error: undefined,
@@ -900,6 +1430,7 @@ export class KernelAgentHost implements AgentHostContract {
             updatedAt: job.updatedAt,
           })
         }
+        if (job.controlled && !(await jobs.sync?.(job.id))) throw new Error('受控任务建档失败')
         this.jobsByRequest.set(requestId, job)
         this.emit({ type: 'job', sessionId, requestId, job: toJobSummary(job) })
       }
@@ -919,6 +1450,8 @@ export class KernelAgentHost implements AgentHostContract {
       const appendUserMessage = input.resumeJob === undefined
       /** 收尾结论（在下面 switch 的 `done` / `error` 分支里捕获） */
       let pendingReason: JobPendingReason | undefined
+      let pendingDetail: string | undefined
+      let terminalEvent: AgentEventInput | undefined
       let errorMessage: string | undefined
       let errorCode: string | undefined
       let truncated = false
@@ -954,14 +1487,39 @@ export class KernelAgentHost implements AgentHostContract {
           : trimmed
               .map((item) => `- ${item.name}（${TOOL_GROUP_LABELS[item.group]}）：${item.reason}`)
               .join('\n')
+      const decisions =
+        input.resumeJob && effectWriter && !completion?.taskContext
+          ? Object.values((await effectWriter.read()).state.steps)
+              .filter((step) => step.reconciledApplied || step.reconciledNotStarted)
+              .map((step) =>
+                JSON.stringify({
+                  round: step.ref.round,
+                  call: step.ref.callId.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100),
+                  tool: step.tool.replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 80),
+                  outcome: step.reconciledApplied ? 'applied' : 'not-started',
+                }),
+              )
+          : []
       const makeSystemPrompt = (historySummary: string | undefined): string =>
         buildSystemPrompt({
           ...(profile?.persona === undefined ? {} : { persona: profile.persona }),
           ...(profile?.runContext === undefined ? {} : { runContext: profile.runContext }),
           ...(this.deps.modePrompt === undefined ? {} : { modePrompt: this.deps.modePrompt() }),
           ...(perceptionSummary === undefined ? {} : { perceptionSummary }),
-          ...(historySummary === undefined ? {} : { historySummary }),
-          ...(todoSummary === undefined ? {} : { todoSummary }),
+          ...(historySummary === undefined && decisions.length === 0
+            ? {}
+            : {
+                historySummary: [
+                  historySummary,
+                  decisions.length
+                    ? '用户核对记录（applied 不要重复执行，not-started 需重新校验权限）：' +
+                      decisions.join('\n')
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join('\n'),
+              }),
+          ...(todoSummary === undefined || completion?.taskContext ? {} : { todoSummary }),
           ...(workspaceHint === undefined ? {} : { workspaceHint }),
           ...(projectInstructions === undefined ? {} : { projectInstructions }),
           skillCatalog: this.deps.skills.catalogPrompt,
@@ -1003,7 +1561,9 @@ export class KernelAgentHost implements AgentHostContract {
             : persistedAuto.summary
           : (persistedAuto?.summary ?? persistedCompact)
       const inMemorySummary = this.summaries.get(sessionId) ?? persistedSummary
-      const previousSummary = quickWindowActive ? undefined : inMemorySummary
+      const taskContextActive = completion?.taskContext !== undefined
+      const summaryDisabled = quickWindowActive || taskContextActive
+      const previousSummary = summaryDisabled ? undefined : inMemorySummary
       const rawCountTokens = this.deps.countTokens ?? conservativeTokenCount
       const countTokens: CountTokens = (text) => rawCountTokens(text, input.config.model)
       const historyTokenBudget = calculateHistoryTokenBudget({
@@ -1019,12 +1579,12 @@ export class KernelAgentHost implements AgentHostContract {
         ...(historyTokenBudget === undefined
           ? { maxChars: this.deps.maxChars ?? DEFAULT_MAX_CHARS }
           : { maxChars: 0, maxTokens: historyTokenBudget, countTokens }),
-        ...(quickWindowActive || this.deps.summarize === undefined
+        ...(summaryDisabled || this.deps.summarize === undefined
           ? {}
           : { summarize: this.deps.summarize }),
         ...(previousSummary === undefined ? {} : { previousSummary }),
       })
-      if (!quickWindowActive && compression.summary !== undefined) {
+      if (!summaryDisabled && compression.summary !== undefined) {
         this.summaries.set(sessionId, compression.summary)
         if (compression.compressed && compression.summary !== persistedAuto?.summary) {
           await this.deps.sessions.setAutoSummary(sessionId, {
@@ -1041,7 +1601,7 @@ export class KernelAgentHost implements AgentHostContract {
           summaryChars: compression.summary?.length ?? 0,
         })
       }
-      if (!quickWindowActive && compression.summaryIssue !== undefined) {
+      if (!summaryDisabled && compression.summaryIssue !== undefined) {
         this.logger.warn('历史已截断但自动摘要不可用', {
           sessionId,
           reason: compression.summaryIssue,
@@ -1061,13 +1621,26 @@ export class KernelAgentHost implements AgentHostContract {
           droppedMessages: compression.dropped,
           summaryChars: compression.summary?.length ?? 0,
           persisted:
-            !quickWindowActive &&
+            !summaryDisabled &&
             compression.summary !== undefined &&
             compression.summary !== persistedAuto?.summary,
           summarizerFailed: compression.summaryIssue !== undefined,
         })
       }
       const history = compression.messages
+      if (resumedUserIds) {
+        const missing = new Set(resumedUserIds)
+        const selected = new Set<string>(history.map((message) => message.id))
+        for (const message of storedMessages) {
+          if (message.role === 'user' && missing.delete(message.id)) selected.add(message.id)
+        }
+        if (missing.size > 0) throw new Error('任务原始指令已缺失，无法安全继续')
+        history.splice(
+          0,
+          history.length,
+          ...storedMessages.filter((message) => selected.has(message.id)),
+        )
+      }
 
       /**
        * 图片附件读盘（多模态输入，docs/06 §3.1）。
@@ -1114,7 +1687,6 @@ export class KernelAgentHost implements AgentHostContract {
       const systemPrompt = makeSystemPrompt(compression.summary)
 
       /** 已计入 job 的累计用量（见 `onRoundComplete` 里的差值累加） */
-      let countedTokens = 0
       // 游标现读一次：新请求的游标是 0，与"不传 resume"等价；续跑则从被中断的那一轮接着跑
       const resume =
         job === undefined
@@ -1122,6 +1694,25 @@ export class KernelAgentHost implements AgentHostContract {
           : { nextRound: job.cursor.nextRound, stepsDone: job.stepsDone.length }
 
       const loop = runAgentLoop({
+        ...(completion === undefined
+          ? {}
+          : {
+              completion,
+              hasPendingInput: () => this.hasInterjection(sessionId),
+            }),
+        origin: input.origin,
+        ...(this.deps.policyGeneration === undefined
+          ? {}
+          : { policyGeneration: this.deps.policyGeneration }),
+        ...(this.deps.executionHandle === undefined
+          ? {}
+          : { executionHandle: this.deps.executionHandle }),
+        ...(this.deps.toolGuard === undefined
+          ? {}
+          : {
+              toolGuard: (name: string) =>
+                this.deps.toolGuard?.({ sessionId, origin: input.origin, name }),
+            }),
         provider: input.config.provider,
         model: input.config.model,
         ...(input.config.temperature === undefined
@@ -1143,6 +1734,25 @@ export class KernelAgentHost implements AgentHostContract {
           ? {}
           : { validateToolInput: this.deps.validateToolInput }),
         systemPrompt,
+        ...(this.deps.agentMemory === undefined && this.deps.manualMemory === undefined
+          ? {}
+          : {
+              contextMemory: async (query: string) => {
+                const context = { sessionId, origin: input.origin }
+                const agentMemory = await this.deps
+                  .agentMemory?.({ ...context, query })
+                  .catch(() => undefined)
+                const manualMemory = this.deps.manualMemory?.(context)
+                return {
+                  sections: buildMemorySections({
+                    ...(agentMemory?.text ? { agentMemory: agentMemory.text } : {}),
+                    ...(manualMemory ? { manualMemory } : {}),
+                  }),
+                  candidates: agentMemory?.candidates ?? 0,
+                  selected: agentMemory?.selected ?? 0,
+                }
+              },
+            }),
         userInput,
         ...(extraContext === undefined ? {} : { extraContext }),
         history,
@@ -1221,6 +1831,7 @@ export class KernelAgentHost implements AgentHostContract {
             budget: { usedTokens: job.budget.usedTokens },
             updatedAt: at,
           })
+          if (job.controlled && !(await jobs.sync?.(job.id))) throw new Error('任务游标写入失败')
           this.emit({ type: 'job', sessionId, requestId, job: toJobSummary(job) })
         },
         // 运行中插话（docs/06 §5.3）：循环在轮次边界问一次队列。
@@ -1230,8 +1841,11 @@ export class KernelAgentHost implements AgentHostContract {
         // 这个还在收尾的旧循环都可能越过边界把不属于它的排队话抢走 —— 表现为"停止之后又长出一句提问"。
         takePendingInput: () => {
           if (this.active.get(sessionId)?.requestId !== requestId) return undefined
+          if (!this.hasInterjection(sessionId)) return undefined
           const next = this.dequeue(sessionId)
           if (next === undefined) return undefined
+          // 用户的新指令（运行中插话）落地：后续动作属于新的指令版本，可再次执行同参数操作
+          instructionVersion += 1
           // 广播归属**正在跑的这一次请求**（不是那条插话自己的 requestId）：
           // 这条消息确实是这次请求历史的一部分，而渲染层正是按 `activeRequest` 过滤事件的
           // （见 useChat 的 user-message 分支）——用排队时的旧 id，事件会被当成"别的请求"整条丢掉。
@@ -1271,6 +1885,8 @@ export class KernelAgentHost implements AgentHostContract {
             isError: info.isError,
           })
         },
+        requireEffects: this.deps.effects !== undefined,
+        ...(effects === undefined ? {} : { effects }),
       })
 
       for await (const event of loop) {
@@ -1358,7 +1974,8 @@ export class KernelAgentHost implements AgentHostContract {
             // 客户端据此把"静默收尾"变成"可解释的暂停"）
             pendingReason = event.pendingReason
             if (event.truncated === true) truncated = true
-            this.emit({
+            pendingDetail = event.detail
+            terminalEvent = {
               type: 'done',
               sessionId,
               requestId,
@@ -1367,19 +1984,19 @@ export class KernelAgentHost implements AgentHostContract {
               round: event.round,
               ...(event.usedTokens === undefined ? {} : { usedTokens: event.usedTokens }),
               ...(event.truncated === true ? { truncated: true } : {}),
-            })
+            }
             break
           }
           case 'error': {
             errorMessage = event.message
             errorCode = event.code
-            this.emit({
+            terminalEvent = {
               type: 'error',
               sessionId,
               requestId,
               code: event.code,
               message: event.message,
-            })
+            }
             break
           }
           default:
@@ -1390,46 +2007,74 @@ export class KernelAgentHost implements AgentHostContract {
       // 循环自报的 error 事件 = 本次请求就此结束（`error` 在循环里就是终止语义）
       if (errorMessage !== undefined) {
         await finishJob({ status: 'error', error: errorMessage })
-        finishTrace({
+        await finishTrace({
           status: 'error',
           error: {
             ...(errorCode === undefined ? {} : { code: errorCode }),
             message: errorMessage,
           },
         })
+        if (terminalEvent) publishTerminal(terminalEvent)
         return
       }
 
       // 终态：`max-rounds`（防失控墙，正常碰不到）→ `paused`（可续跑），
       // `aborted` → `aborted`，**没有 pendingReason** = 正常收敛 → `done`
-      if (pendingReason === 'max-rounds' || pendingReason === 'budget') {
-        await finishJob({ status: 'paused', pendingReason })
-        finishTrace({ status: 'paused', pendingReason, truncated })
+      if (
+        pendingReason === 'max-rounds' ||
+        pendingReason === 'budget' ||
+        pendingReason === 'needs-reconcile' ||
+        pendingReason === 'verification'
+      ) {
+        await finishJob({
+          status: 'paused',
+          pendingReason,
+          ...(pendingDetail === undefined ? {} : { detail: pendingDetail }),
+        })
+        await finishTrace({ status: 'paused', pendingReason, truncated })
       } else if (pendingReason === 'aborted') {
         await finishJob({ status: 'aborted' })
-        finishTrace({ status: 'aborted', pendingReason: 'aborted', truncated })
+        await finishTrace({ status: 'aborted', pendingReason: 'aborted', truncated })
       } else {
-        await finishJob({ status: 'done' })
-        finishTrace({ status: 'done', ...(truncated ? { truncated: true } : {}) })
+        if (job?.status !== 'done') await finishJob({ status: 'done' })
+        await finishTrace({ status: 'done', ...(truncated ? { truncated: true } : {}) })
       }
+      if (terminalEvent) publishTerminal(terminalEvent)
       return
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       this.logger.error('Agent 请求失败', { requestId, sessionId, error: message })
-      this.emit({ type: 'error', sessionId, requestId, code: 'E_UNKNOWN', message })
-      finishTrace({ status: 'error', error: { code: 'E_UNKNOWN', message } })
-      // 异常也要落终态（v15）：否则 job 会永远停在 `running` —— 界面上"一直在跑"，
-      // 而续跑入口只认 `paused`，这条任务既看不到结束、也接不上。
-      // 已经落过终态（paused / done / aborted）的不覆盖：那是这条 job 的真实结论，
-      // 异常只是收尾路径上的问题。
-      if (job !== undefined && job.status === 'running') {
-        await finishJob({ status: 'error', error: message })
+      const aborted = input.controller.signal.aborted && !input.active.committing
+      if (job?.status === 'running' && !input.active.committing) {
+        try {
+          await finishJob(aborted ? { status: 'aborted' } : { status: 'error', error: message })
+        } catch (persistError) {
+          this.logger.error('Agent 任务终态写入失败', {
+            requestId,
+            error: messageText(persistError),
+          })
+        }
+      }
+      if (aborted) {
+        await finishTrace({ status: 'aborted', pendingReason: 'aborted' })
+        publishTerminal({
+          type: 'done',
+          sessionId,
+          requestId,
+          pending: true,
+          pendingReason: 'aborted',
+        })
+      } else {
+        await finishTrace({ status: 'error', error: { code: 'E_UNKNOWN', message } })
+        publishTerminal({ type: 'error', sessionId, requestId, code: 'E_UNKNOWN', message })
       }
     } finally {
       const entry = this.active.get(sessionId)
       if (entry?.requestId === requestId) this.active.delete(sessionId)
       // 请求结束就不再是"在跑的请求"：abort 只认在跑的请求，历史 job 由存储层负责
       this.jobsByRequest.delete(requestId)
+      // 副作用日志写者按任务释放（单写者锁跟着放开；未关闭会让下次续跑打不开账本）
+      effectWriter?.close()
       // 排队的话不能跟着这次请求一起消失（docs/06 §5.3）：模型直接收敛、边界从未到来时，
       // 队首在这里补发一次全新请求；被 `abort()` 清过队列则自然什么都不做
       this.flushPending(sessionId)
@@ -1474,7 +2119,7 @@ export class KernelAgentHost implements AgentHostContract {
     requestId: string,
     text: string,
     origin: string,
-    request: { extraContext?: string; images?: readonly string[] },
+    request: { extraContext?: string; images?: readonly string[]; independent?: boolean },
   ): { requestId: string; queued: boolean } {
     const queue = this.pending.get(sessionId) ?? []
     if (queue.length >= MAX_QUEUED_INPUTS) {
@@ -1491,6 +2136,7 @@ export class KernelAgentHost implements AgentHostContract {
       requestId,
       text,
       origin,
+      ...(request.independent ? { independent: true } : {}),
       ...(request.extraContext === undefined ? {} : { extraContext: request.extraContext }),
       ...(request.images === undefined || request.images.length === 0
         ? {}
@@ -1512,6 +2158,11 @@ export class KernelAgentHost implements AgentHostContract {
     const next = queue.shift()
     if (queue.length === 0) this.pending.delete(sessionId)
     return next
+  }
+
+  private hasInterjection(sessionId: string): boolean {
+    const next = this.pending.get(sessionId)?.[0]
+    return next !== undefined && next.independent !== true
   }
 
   /**
@@ -1691,6 +2342,11 @@ export type { AgentToolCall }
 function joinSections(parts: Array<string | undefined>): string | undefined {
   const kept = parts.map((part) => part?.trim() ?? '').filter((part) => part !== '')
   return kept.length === 0 ? undefined : kept.join('\n\n')
+}
+
+/** 错误信息短读（日志 / 降级文案用；不越界暴露内部对象）。 */
+function messageText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 /**

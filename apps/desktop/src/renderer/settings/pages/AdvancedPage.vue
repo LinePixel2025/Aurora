@@ -20,12 +20,13 @@ import PreferenceHelp from '../components/PreferenceHelp.vue'
  * - 控件用原生下拉（与同页「日志级别」同一套 SettingField 样式），选完即存 ——
  *   对话窗 composer 的「完全权限」另有二次确认摩擦，设置页沿用原复选框的单击即存口径。
  */
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { PermissionMode } from '@aurora/shared'
 import { resolvePermissionMode } from '@aurora/shared/browser'
 import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
 import PreferenceRow from '../components/PreferenceRow.vue'
+import TaskDiagnostics from '../components/TaskDiagnostics.vue'
 import { useSettingsStore } from '../../shared/stores.js'
 
 const settingsStore = useSettingsStore()
@@ -36,6 +37,39 @@ const exported = ref('')
 const confirmingReset = ref(false)
 
 const advanced = computed(() => settingsStore.settings?.advanced ?? null)
+
+type IsolationState = 'ready-idle' | 'ready-active' | 'unavailable-active' | 'unavailable-idle'
+const isolationState = ref<IsolationState>('unavailable-idle')
+const isolationText = ref('当前为原权限档（不是沙箱）；命令隔离驱动未就绪。')
+
+async function refreshIsolationStatus(): Promise<void> {
+  const result = await window.aurora.app.getInfo()
+  const info = result.ok ? result.value.commandIsolation : undefined
+  const driverReady = info?.available === true
+  const restricted = info?.restricted === true
+  if (restricted && driverReady) {
+    isolationState.value = 'ready-active'
+    isolationText.value = '隔离命令在私有副本执行；宿主写盘与外部工具仍禁用。'
+  } else if (restricted) {
+    isolationState.value = 'unavailable-active'
+    isolationText.value = '命令隔离驱动不可用，受限命令保持拒绝，不回落本机。'
+  } else if (driverReady) {
+    isolationState.value = 'ready-idle'
+    isolationText.value = '命令隔离驱动可用；当前仍为现有权限档，未自动启用隔离。'
+  } else {
+    isolationState.value = 'unavailable-idle'
+    isolationText.value = '当前为原权限档（不是沙箱）；命令隔离驱动未就绪。'
+  }
+}
+
+let isolationTimer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  void refreshIsolationStatus()
+  isolationTimer = setInterval(() => void refreshIsolationStatus(), 2000)
+})
+onUnmounted(() => {
+  if (isolationTimer !== undefined) clearInterval(isolationTimer)
+})
 
 /** 三档下拉的选项（顺序固定：由严到宽；出厂默认是「完全权限」，排在最后） */
 const PERMISSION_MODES: ReadonlyArray<{ value: PermissionMode; label: string }> = [
@@ -166,11 +200,25 @@ async function resetAll(): Promise<void> {
       <div class="row">
         <PreferenceButton size="sm" @click="openLogs">打开日志目录</PreferenceButton>
       </div>
+      <PreferenceRow
+        data-field="advanced.trace.enabled"
+        label="任务诊断"
+        hint="仅在本机记录运行数据，保留七个日文件"
+      >
+        <input
+          type="checkbox"
+          :checked="advanced?.trace.enabled"
+          @change="save({ trace: { enabled: ($event.target as HTMLInputElement).checked } })"
+        />
+      </PreferenceRow>
+      <TaskDiagnostics />
     </section>
 
     <section class="section-card">
       <h2 class="section-title">安全</h2>
-      <p class="section-desc">只读禁用写入；确认档按项目边界询问；完全权限不弹卡，也不是沙箱。</p>
+      <p class="section-desc" data-field="command.isolation" :data-isolation-state="isolationState">
+        {{ isolationText }}
+      </p>
 
       <!--
         三档权限（v13）：data-field 用档位字段名 `agent.permissionMode`。

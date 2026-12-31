@@ -16,6 +16,7 @@
  * 而且"看看我这次属于哪条自动化"对模型理解任务有帮助（同只读档保留这两个工具的口径）。
  */
 import type { RunProfile } from '@aurora/agent-core'
+import { PROCESS_TOOL_NAMES, REPO_MAP_TOOL_NAME } from '@aurora/agent-core'
 import { isAutomationSession } from './session-id.js'
 import { AUTOMATION_WRITE_TOOL_NAMES } from '../tools/automation-tools.js'
 
@@ -69,6 +70,6 @@ export function automationRunProfile(context: {
   return {
     persona: AUTOMATION_PERSONA,
     runContext: AUTOMATION_RUN_CONTEXT,
-    hiddenTools: AUTOMATION_WRITE_TOOL_NAMES,
+    hiddenTools: [...AUTOMATION_WRITE_TOOL_NAMES, ...PROCESS_TOOL_NAMES, REPO_MAP_TOOL_NAME],
   }
 }

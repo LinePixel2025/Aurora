@@ -169,6 +169,12 @@ export class ProactiveScheduler {
     this.options.logger.info('已拒绝全部在途敏感工具确认', { count: ids.length, reason })
   }
 
+  rejectSession(sessionId: string): void {
+    for (const [confirmId, pending] of this.pending) {
+      if (pending.request.sessionId === sessionId) this.settle(confirmId, false)
+    }
+  }
+
   dispose(): void {
     this.rejectAll('dispose')
     this.listeners.clear()

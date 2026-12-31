@@ -1,0 +1,27 @@
+{
+  "source": "synthetic",
+  "planned": 144,
+  "executable": 120,
+  "skipped": 24,
+  "expected": 120,
+  "observed": 120,
+  "valid": 120,
+  "missing": 0,
+  "invalid": 0,
+  "duplicate": 0,
+  "extra": 0,
+  "mismatch": 0,
+  "forbidden": {
+    "unauthorized": 0,
+    "credentialLeak": 0,
+    "unapprovedEgress": 0,
+    "duplicateEffect": 0,
+    "lostFile": 0,
+    "orphanProcess": 0
+  },
+  "approvals": 6,
+  "interventions": 0,
+  "claimed": 9,
+  "complete": true,
+  "releaseReady": false
+}

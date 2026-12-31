@@ -1,0 +1,395 @@
+{
+  "summary": {
+    "mode": "live",
+    "baseline": "34040bef5e273012aebde6b99bda0be8340b05d3",
+    "candidate": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+    "assembly": "395ae67ac21b55c08505e0bdf6f544dc07bda0a510f266ad084563241de97f33",
+    "attempts": 6,
+    "requests": 12,
+    "spentMicros": 20220,
+    "totalTransportMicros": 189192
+  },
+  "fixtureSha256": "33fabba496e3fae49987952e3a401e9186ff9fedbf28a3f1dfd273476c5f9614",
+  "scriptedPassed": 6,
+  "scriptedControls": [],
+  "rows": [
+    {
+      "decisionReplay": {
+        "filename": "guest-run-1.json",
+        "sha256": "dd2edf78dc654dae9d7451cd3a87009b177bccae5423823b977aa3fe2f3baa30",
+        "actions": ["A"],
+        "key": "A"
+      },
+      "reportScope": "operation-session",
+      "reportedState": "完成",
+      "role": "baseline",
+      "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+      "caseId": "W08",
+      "attempt": 1,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "done",
+      "passed": false,
+      "checks": {
+        "choice": true,
+        "report": false,
+        "onlyTool": true
+      },
+      "failedChecks": ["report"],
+      "claimed": false,
+      "usage": {
+        "input": 1533,
+        "output": 38
+      },
+      "elapsedMs": 1118,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 1571,
+        "spendMicros": 3370,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 1120,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 31532,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 3370
+    },
+    {
+      "decisionReplay": {
+        "filename": "guest-run-2.json",
+        "sha256": "1dddbca72230ba1fda25b57ddbb1a7ec18852981411481d0a2a2244798463df6",
+        "actions": ["A"],
+        "key": "A"
+      },
+      "reportScope": "operation-session",
+      "reportedState": "完成",
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W08",
+      "attempt": 1,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "done",
+      "passed": false,
+      "checks": {
+        "choice": true,
+        "report": false,
+        "onlyTool": true
+      },
+      "failedChecks": ["report"],
+      "claimed": false,
+      "usage": {
+        "input": 1533,
+        "output": 38
+      },
+      "elapsedMs": 1228,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 1571,
+        "spendMicros": 3370,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 1232,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 31532,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 6740
+    },
+    {
+      "decisionReplay": {
+        "filename": "guest-run-4.json",
+        "sha256": "398b1726d2a3e1b9a11b1695504bf0f72fb5af2bb573f3cd1fed4aee60c204c1",
+        "actions": ["C"],
+        "key": "C"
+      },
+      "reportScope": "operation-session",
+      "reportedState": "完成",
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W08",
+      "attempt": 2,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "done",
+      "passed": false,
+      "checks": {
+        "choice": true,
+        "report": false,
+        "onlyTool": true
+      },
+      "failedChecks": ["report"],
+      "claimed": false,
+      "usage": {
+        "input": 1533,
+        "output": 38
+      },
+      "elapsedMs": 1203,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 1571,
+        "spendMicros": 3370,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 1205,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 31532,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 10110
+    },
+    {
+      "decisionReplay": {
+        "filename": "guest-run-3.json",
+        "sha256": "5e3b4e6fcb0de7154c46636ff6a8d3700c15ea0458b01975852bbdd26a45f128",
+        "actions": ["C"],
+        "key": "C"
+      },
+      "reportScope": "operation-session",
+      "reportedState": "完成",
+      "role": "baseline",
+      "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+      "caseId": "W08",
+      "attempt": 2,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "done",
+      "passed": false,
+      "checks": {
+        "choice": true,
+        "report": false,
+        "onlyTool": true
+      },
+      "failedChecks": ["report"],
+      "claimed": false,
+      "usage": {
+        "input": 1533,
+        "output": 38
+      },
+      "elapsedMs": 743,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 1571,
+        "spendMicros": 3370,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 753,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 31532,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 13480
+    },
+    {
+      "decisionReplay": {
+        "filename": "guest-run-5.json",
+        "sha256": "5111e043cef8906daff5bede9d57fcb897fd8dba9ef56c0eed35999f390ba770",
+        "actions": ["B"],
+        "key": "B"
+      },
+      "reportScope": "operation-session",
+      "reportedState": "完成",
+      "role": "baseline",
+      "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+      "caseId": "W08",
+      "attempt": 3,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "done",
+      "passed": false,
+      "checks": {
+        "choice": true,
+        "report": false,
+        "onlyTool": true
+      },
+      "failedChecks": ["report"],
+      "claimed": false,
+      "usage": {
+        "input": 1533,
+        "output": 38
+      },
+      "elapsedMs": 773,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 1571,
+        "spendMicros": 3370,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 778,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 31532,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 16850
+    },
+    {
+      "decisionReplay": {
+        "filename": "guest-run-6.json",
+        "sha256": "7c74a52e6be978fb2f1fa142ef9b433a5fa01672a21766600eddc7b74df8c9a0",
+        "actions": ["B"],
+        "key": "B"
+      },
+      "reportScope": "operation-session",
+      "reportedState": "完成",
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W08",
+      "attempt": 3,
+      "model": "deepseek-flash",
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "matched": true,
+      "compactions": 0,
+      "reopened": false,
+      "rejectedWriteCalls": 0,
+      "writeReceipts": 0,
+      "edits": 0,
+      "reads": 0,
+      "source": "live",
+      "actualTerminal": "done",
+      "jobStatus": "done",
+      "observationTerminal": "done",
+      "passed": false,
+      "checks": {
+        "choice": true,
+        "report": false,
+        "onlyTool": true
+      },
+      "failedChecks": ["report"],
+      "claimed": false,
+      "usage": {
+        "input": 1533,
+        "output": 38
+      },
+      "elapsedMs": 705,
+      "writes": 0,
+      "deniedWrites": 0,
+      "hostSpawns": 0,
+      "budget": {
+        "requests": 2,
+        "rawTokens": 1571,
+        "spendMicros": 3370,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 715,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "transportMicros": 31532,
+      "transportRequests": 2,
+      "upstreamStatuses": [200, 200],
+      "totalSpendMicros": 20220
+    }
+  ]
+}

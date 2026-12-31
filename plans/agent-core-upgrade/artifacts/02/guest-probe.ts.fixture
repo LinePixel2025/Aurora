@@ -1,0 +1,107 @@
+import {app,screen,BrowserWindow} from 'electron'
+import fs from 'node:fs'
+import {spawn,execFileSync} from 'node:child_process'
+import {setTimeout as sleep} from 'node:timers/promises'
+import {createDefaultSettings,createNoopLogger} from '@aurora/shared'
+import {ToolRegistry} from '@aurora/agent-core'
+import {ComputerUseInputHost} from '../../../apps/desktop/src/main/computer-use/input-host'
+import {PowerShellBackend} from '../../../apps/desktop/src/main/computer-use/powershell-backend'
+import {DesktopComputerUsePort} from '../../../apps/desktop/src/main/computer-use/port'
+import {ComputerUseService} from '../../../apps/desktop/src/main/computer-use/service'
+import {computerUseRunProfile} from '../../../apps/desktop/src/main/computer-use/run-profile'
+import {registerComputerUseTools} from '../../../apps/desktop/src/main/tools/index'
+const output=process.env.PROBE_DRIVE
+if(!output || !fs.existsSync(output+'/aurora.lab') || process.env.AURORA_GUEST!=='test-vm' || __dirname.toLowerCase()!=='c:\\oem') throw Error('Isolated test guest required')
+fs.writeFileSync(output+'/result.txt','')
+const log=(event,data)=>fs.appendFileSync(output+'/result.txt',JSON.stringify({event,data})+'\n')
+app.disableHardwareAcceleration()
+app.whenReady().then(async()=>{
+ const cfg=createDefaultSettings()
+ cfg.computerUse.enabled=true
+ cfg.computerUse.allowedApps=['AuroraFixture.exe']
+ const logger=createNoopLogger()
+ const settings=()=>cfg, permissionMode=()=>'auto',visionEnabled=()=>true
+ const host=new ComputerUseInputHost({dir:'C:/OEM/host',logger,onCrash:()=>log('host',host.lastError.slice(0,500))})
+ const sessionId='main'
+ const tools=new ToolRegistry()
+ const window=new BrowserWindow({width:240,height:48,show:false,focusable:false,frame:false})
+ window.setIgnoreMouseEvents(true)
+ let reason,shows=0
+ const service=new ComputerUseService({settings,logger,permissionMode,visionEnabled,visionForSession:visionEnabled,
+ displays:()=>screen.getAllDisplays(),cursorPoint:()=>screen.getCursorScreenPoint(),
+ overlay:{show:async()=>{shows++;window.showInactive()},hide:()=>window.hide(),emit:()=>{},applyConfig:()=>{},diagnostics:()=>({visible:window.isVisible(),displays:1})},
+ onStopped:(id,r)=>{reason=r;port.clearSession(id)}})
+ const port=new DesktopComputerUsePort({settings,service,logger,backend:new PowerShellBackend(host),screenshotDir:'C:/OEM/shots'})
+ const reg=registerComputerUseTools({tools,logger,port,enabled:()=>cfg.computerUse.enabled,available:()=>process.platform==='win32',visionEnabled,permissionMode,onDisabled:()=>service.stop('settings')})
+ const invoke=async(name,data={})=>{
+ const profile=computerUseRunProfile({enabled:cfg.computerUse.enabled,vision:true,authorized:service.isAuthorized(sessionId),eligible:true})
+ if(!tools.get(name)||profile?.hiddenTools?.includes(name))throw Error('blocked '+name)
+ const result=await tools.get(name).execute(data,{sessionId})
+ if(result.isError)throw Error(name+' '+String(result.content).slice(0,260))
+ }
+ const code=`using System;
+using System.Runtime.InteropServices;
+class Mode {
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+  static extern int ChangeDisplaySettings(IntPtr mode,int flags);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+  static extern bool EnumDisplaySettings(string device,int number,IntPtr mode);
+  static int Main(string[] args) {
+    var mode=Marshal.AllocHGlobal(220);
+    Marshal.WriteInt16(mode,68,220);
+    if(!EnumDisplaySettings(null,-1,mode)) return 2;
+    Marshal.WriteInt32(mode,72,0x180000);
+    Marshal.WriteInt32(mode,172,Int32.Parse(args[0]));
+    Marshal.WriteInt32(mode,176,Int32.Parse(args[1]));
+    return ChangeDisplaySettings(mode,0);
+  }
+}`
+ fs.writeFileSync('C:/OEM/mode.cs',code)
+ execFileSync('C:/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe',['/nologo','/out:C:/OEM/mode.exe','C:/OEM/mode.cs'],{windowsHide:true})
+ const change=(w,h)=>execFileSync('C:/OEM/mode.exe',[String(w),String(h)],{windowsHide:true})
+ const fixture=spawn('C:/OEM/AuroraFixture.exe',[],{stdio:'ignore'})
+ const read=()=>fs.readFileSync('C:/OEM/readback.txt','utf8').replace(/^\uFEFF/,'')
+ try{
+ for(let n=0;n<40&&!fs.existsSync('C:/OEM/readback.txt');n++) await sleep(500)
+ await sleep(1500)
+ log('registered',reg.sync().length)
+ await invoke('computer_start')
+ log('W01',shows===0 && read()==='' && service.isAuthorized(sessionId))
+ await invoke('computer_screenshot')
+ await invoke('computer_keyboard',{action:'type',text:'TEST7429'})
+ await sleep(600)
+ log('W02',read()==='TEST7429')
+ const size=screen.getPrimaryDisplay().size
+ const click=()=>invoke('computer_mouse',{action:'click',x:125,y:140,space:'image'})
+ const before=service.status().actions
+ try{
+ change(800,600)
+ await sleep(1800)
+ const stale=await click().then(()=>false,e=>{log('stale-code',String(e).match(/E_CU_[A-Z_]+/)?.[0]);return String(e).includes('E_CU_VIEW_STALE')})
+ log('resolution',[size.width,screen.getPrimaryDisplay().size.width,before,service.status().actions])
+ log('W03-stale',stale && screen.getPrimaryDisplay().size.width!==size.width && service.status().actions===before)
+ }catch(e){log('layout-error',String(e).slice(0,100))}finally{change(size.width,size.height)}
+ await sleep(1600)
+ await invoke('computer_screenshot')
+ const cover=new BrowserWindow({x:0,y:0,width:500,height:400,frame:false,show:false})
+ await cover.loadURL('data:text/html,<h1>Fixture cover</h1>')
+ await cover.webContents.executeJavaScript('window.misses=0;addEventListener("mousedown",()=>window.misses++)')
+ cover.setAlwaysOnTop(true,'screen-saver')
+ cover.show()
+ await sleep(600)
+ const denied=await click().then(()=>false,e=>{return String(e).includes('受保护窗口')})
+ log('W04',denied && cover.isVisible() && service.status().actions===before && (await cover.webContents.executeJavaScript('window.misses'))===0)
+ cover.destroy()
+ cfg.computerUse.enabled=false
+ service.reconfigure(cfg)
+ reg.sync()
+ const rejected=await port.keyboard({sessionId,action:'type',text:'X'}).then(()=>false,()=>true)
+ await sleep(400)
+ log('W05',reason==='settings'&&rejected&&!window.isVisible()&&read()==='TEST7429'&&!tools.get('computer_keyboard'))
+ cfg.computerUse.enabled=true
+ reg.sync()
+ await invoke('computer_start')
+ service.stop('user')
+ log('W08-service',reason==='user'&&!service.isAuthorized(sessionId)&&!window.isVisible()&&await invoke('computer_keyboard',{action:'type',text:'X'}).then(()=>false,()=>true))
+ }finally{service.dispose();await host.stop();fixture.kill();window.destroy()}
+}).catch(e=>log('error',String(e))).finally(()=>app.exit())

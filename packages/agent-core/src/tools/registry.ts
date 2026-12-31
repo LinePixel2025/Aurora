@@ -6,6 +6,7 @@
  */
 import type { SubagentSnapshot } from '@aurora/shared'
 import type { LlmImageInput, LlmToolDefinition, LlmToolParameterSchema } from '../llm/types.js'
+import type { EffectSemantics } from '../jobs/effects.js'
 
 /**
  * 工具执行过程中的进度上报（docs/06 §19）。
@@ -17,6 +18,12 @@ import type { LlmImageInput, LlmToolDefinition, LlmToolParameterSchema } from '.
 export type ToolProgress = { kind: 'subagent'; snapshot: SubagentSnapshot }
 
 export interface ToolContext {
+  origin?: string
+  confirmation?: 'machine' | 'user'
+  /** 确认发生时的策略代次；执行端发现代次变化即拒绝旧批准。 */
+  policyGeneration?: number
+  /** 确认发生时的执行句柄标识；与当前注册句柄不一致时拒绝。 */
+  executionHandle?: string
   /** 调用来源会话 */
   sessionId: string
   /** 本次调用的工具调用 id（子代理快照据此与工具卡配对） */
@@ -48,6 +55,18 @@ export interface ToolContext {
    * 这样任何忘记透传的调用点都只会更保守，而不会意外放宽边界。
    */
   approvedByUser?: boolean
+  /**
+   * 写文件工具在「快照已捕获、实际写盘之前」调用：把快照绑定与开始记录持久确认（docs/06 §4.1.1）。
+   * 返回 false 或抛错时工具必须放弃写入。未注入（直接调用工具 / 纯读取）时不记录。
+   */
+  bindEffectStart?(snapshot: {
+    snapshotId: string
+    snapshotExists?: boolean
+    snapshotBytes?: number
+    snapshotDigest?: string
+    postDigest?: string
+    snapshotSkipped?: 'too-large' | 'disabled' | 'unreadable'
+  }): Promise<boolean>
 }
 
 /**
@@ -93,6 +112,8 @@ export interface ToolResult {
    * transient + idempotent 的只读调用重试一次。
    */
   sideEffects?: boolean
+  /** 可核对写入完成后回带的目标写后摘要（供效果账本的预期 / 实际比对，不自愿则缺省）。 */
+  effectTargetDigest?: string
   /** 展示给用户的摘要（渲染执行卡片） */
   summary?: string
   /**
@@ -141,6 +162,13 @@ export interface ToolDefinition {
   parallel?: boolean
   /** 工具显式声明重复执行安全；仅循环层的瞬时错误重试会消费它。 */
   idempotent?: boolean
+  /**
+   * 工具语义（docs/06 §4.1.1，阶段 03）：纯读取 / 可核对写入 / 不可确认副作用。
+   * 这是独立于 `sensitivity` 的安全分类，不得由权限档推断；未声明时按来源与内置名单判定。
+   */
+  effectSemantics?: EffectSemantics
+  /** 可核对写入的预期写后摘要（由工具按入参与内容计算，不记录原文）。 */
+  effectDigest?(input: unknown): string | undefined
   /**
    * 工具声明的更高结果上限（字符）。实际生效值取它与循环兜底上限的较大者，
    * 因而不能把兜底压到更低而改变工具既有的自限行为。

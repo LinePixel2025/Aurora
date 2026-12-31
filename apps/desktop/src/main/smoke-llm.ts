@@ -17,6 +17,9 @@ import { createServer, type Server, type ServerResponse } from 'node:http'
 import { hasBackgroundPromptMarker } from '@aurora/agent-core'
 import { createNoopLogger, type Logger } from '@aurora/shared'
 import { TITLE_PROMPT_MARKER } from './session-title.js'
+import { SUMMARY_MARKER } from './memory-summary.js'
+import { MEMORY_MARKER } from './agent-memory.js'
+import { ACTIVITY_MARKER } from './activity-agent.js'
 import { SMART_DIGEST_PROMPT_MARKER } from './smart-reminder.js'
 import { SUBAGENT_DRAFT_PROMPT_MARKER } from './subagent-draft.js'
 
@@ -359,8 +362,27 @@ export async function startStubLlmServer(logger?: Logger): Promise<StubLlmServer
 
       // 统一前缀先负责隔离计数与快照；具体响应仍必须由下方专属分支给出。漏写分支时
       // 明确返回 500，避免新后台链路悄悄落进默认对话分流并获得一份看似正常的回复。
+      const isSummary = (record.body?.messages ?? []).some(
+        (m) =>
+          m.role === 'user' &&
+          typeof m.content === 'string' &&
+          m.content.startsWith(SUMMARY_MARKER),
+      )
+      const isTaskMemory = (record.body?.messages ?? []).some(
+        (m) =>
+          m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(MEMORY_MARKER),
+      )
+      const isActivity = (record.body?.messages ?? []).some(
+        (m) =>
+          m.role === 'user' &&
+          typeof m.content === 'string' &&
+          m.content.startsWith(ACTIVITY_MARKER),
+      )
       if (
         isBackgroundRequest(record) &&
+        !isSummary &&
+        !isTaskMemory &&
+        !isActivity &&
         !isTitleRequest(record) &&
         !isDigestRequest(record) &&
         !isSubagentDraftRequest(record)
@@ -381,6 +403,29 @@ export async function startStubLlmServer(logger?: Logger): Promise<StubLlmServer
       })
 
       // ── 自动标题分流（docs/06 §4）：标题请求不进入对话请求计数 / 定型快照 ──
+      if (isActivity || isTaskMemory || isSummary) {
+        sendSse(res, {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                content: JSON.stringify(
+                  isSummary
+                    ? { groups: [{ items: [0], summary: '回答保持简短', keywords: ['精炼'] }] }
+                    : isTaskMemory
+                      ? { global: '偏好简明回答', project: null }
+                      : { suggestion: null, memory: null, reason: '当前信息不足' },
+                ),
+              },
+              finish_reason: null,
+            },
+          ],
+        })
+        sendSseStop(res)
+        res.write('data: [DONE]\n\n')
+        res.end()
+        return
+      }
       if (isTitleRequest(record)) {
         sendSse(res, {
           choices: [

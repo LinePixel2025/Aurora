@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { createDefaultSettings, createMemoryLogger } from '@aurora/shared'
+import { modelProfileTarget, type ChatRequest, type ProviderConfig } from '@aurora/agent-core'
 import type { LlmProviderConfig, Settings, TokenUsage } from '@aurora/shared'
 import { createProviderFactory } from './agent-host.js'
 import type { SettingsStoreLike } from './contracts.js'
@@ -83,6 +84,113 @@ describe('createProviderFactory · 全局档（未传 sessionId）', () => {
     const config = factory.create()
     expect(config?.provider.id).toBe('p-global')
     expect(config?.model).toBe('m-global')
+  })
+})
+
+describe('opt-in model output profile', () => {
+  it.each(['openai-compat', 'openai-responses'] as const)(
+    'changes only the output limit on the %s wire',
+    async (protocol) => {
+      const settings = settingsWith()
+      const configured = settings.llm.providers['p-global']!
+      configured.type = protocol
+      const bodies: Array<Record<string, unknown>> = []
+      const fetchImpl: typeof fetch = async (_input, init) => {
+        bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+        return new Response('data: [DONE]\n\n', {
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+      }
+      let profile: string | undefined
+      const factory = createProviderFactory(
+        storeOf(settings),
+        createMemoryLogger(),
+        () => fetchImpl,
+        {
+          modelProfileTarget: () => modelProfileTarget(profile),
+        },
+      )
+      const observe = async (configuration: ProviderConfig | undefined) => {
+        if (!configuration) throw new Error('Missing provider')
+        const request: ChatRequest = {
+          model: configuration.model,
+          messages: [
+            { role: 'system', content: 'Stable prefix' },
+            { role: 'user', content: 'Test prompt' },
+          ],
+          tools: [{ name: 'read_file', description: 'Read', parameters: { type: 'object' } }],
+          reasoningEffort: 'low',
+          ...(configuration.maxOutputTokens ? { maxTokens: configuration.maxOutputTokens } : {}),
+        }
+        for await (const _event of configuration.provider.chat(request)) {
+          /* Drain the stub. */
+        }
+      }
+      await observe(factory.create())
+      profile = `${protocol}|p-global|m-global`
+      const candidate = factory.create()
+      expect(candidate?.modelProfileVersion).toBe('output-1024-v1')
+      await observe(candidate)
+      const limitKey = protocol === 'openai-compat' ? 'max_tokens' : 'max_output_tokens'
+      const otherKey = protocol === 'openai-compat' ? 'max_output_tokens' : 'max_tokens'
+      expect(bodies[1]).toEqual({ ...bodies[0], [limitKey]: 1024 })
+      expect(bodies[1]).not.toHaveProperty(otherKey)
+      expect(bodies[1]).toHaveProperty(
+        protocol === 'openai-compat' ? 'reasoning_effort' : 'reasoning',
+      )
+      expect(configured.modelParams).toEqual({})
+      profile = `${protocol}|p-global|unlisted`
+      await observe(factory.create())
+      expect(bodies[2]).toEqual(bodies[0])
+
+      profile = `${protocol}|p-global|m-global`
+      configured.modelParams = {
+        'm-global': {
+          maxOutputTokens: 2048,
+          contextWindow: 16384,
+          reasoningEffort: 'low',
+          vision: false,
+        },
+      }
+      const userOverride = factory.create()
+      expect(userOverride?.modelProfileVersion).toBeUndefined()
+      expect(userOverride?.contextWindow).toBe(16384)
+      await observe(userOverride)
+      expect(bodies[3]).toEqual({ ...bodies[0], [limitKey]: 2048 })
+    },
+  )
+
+  it('reselects against the actual model and preserves explicit user settings', () => {
+    const settings = settingsWith()
+    settings.llm.providers['p-global']!.modelParams = {
+      'm-global': {
+        reasoningEffort: 'medium',
+        contextWindow: 64000,
+        maxOutputTokens: 3000,
+        vision: false,
+      },
+    }
+    const factory = createProviderFactory(storeOf(settings), createMemoryLogger(), undefined, {
+      modelProfileTarget: () => modelProfileTarget('openai-compat|p-session|m-session'),
+    })
+    const candidate = factory.create({ model: { providerId: 'p-session', model: 'm-session' } })
+    expect(candidate).toMatchObject({
+      maxOutputTokens: 1024,
+      modelProfileVersion: 'output-1024-v1',
+    })
+    settings.llm.providers['p-session']!.type = 'openai-responses'
+    expect(
+      factory.create({ model: { providerId: 'p-session', model: 'm-session' } })
+        ?.modelProfileVersion,
+    ).toBeUndefined()
+    delete settings.llm.providers['p-session']
+    const fallback = factory.create({ model: { providerId: 'p-session', model: 'm-session' } })
+    expect(fallback).toMatchObject({
+      model: 'm-global',
+      contextWindow: 64000,
+      maxOutputTokens: 3000,
+    })
+    expect(fallback?.modelProfileVersion).toBeUndefined()
   })
 })
 
@@ -412,6 +520,65 @@ describe('createProviderFactory · Aurora Center 官方模型', () => {
         sessionId: 'awareness-1',
       },
     ])
+  })
+
+  it('requestBudget：主对话 / 摘要 / 子代理共用同一预算实例，流结束按原始 usage 结算', async () => {
+    const { RequestBudget } = await import('@aurora/agent-core')
+    let calls = 0
+    const body = [
+      'data: {"choices":[{"delta":{"content":"hi"}}]}',
+      'data: {"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":3,"total_tokens":15}}',
+      'data: [DONE]',
+      '',
+    ].join('\n\n')
+    const fakeFetch = (async () => {
+      calls += 1
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }) as unknown as typeof fetch
+    const requestBudget = new RequestBudget({
+      limits: { maxRequests: 2, maxRawTokens: 10_000, maxSpendMicros: 10_000_000 },
+      pricing: { inputMicrosPerToken: 2, outputMicrosPerToken: 10 },
+      defaultOutputTokens: 50,
+    })
+    const factory = createProviderFactory(
+      storeOf(settingsWith()),
+      createMemoryLogger(),
+      () => fakeFetch,
+      { requestBudget },
+    )
+    const chatOnce = async (sessionId: string) => {
+      const config = factory.create({ sessionId })
+      expect(config).toBeDefined()
+      const events = []
+      for await (const event of config!.provider.chat({
+        model: config!.model,
+        messages: [{ role: 'user', content: 'hi' }],
+        maxTokens: 20,
+      })) {
+        events.push(event)
+      }
+      return events
+    }
+    await chatOnce('main-1')
+    await chatOnce('awareness-1')
+    expect(calls).toBe(2)
+    expect(requestBudget.snapshot()).toMatchObject({
+      requests: 2,
+      rawTokens: 30,
+      pendingRequests: 0,
+    })
+    // 第三次（子代理 / 摘要）共享同一预算：次数已用尽，拒绝发请求
+    const config = factory.create({ sessionId: 'sub-1' })
+    const events = []
+    for await (const event of config!.provider.chat({
+      model: config!.model,
+      messages: [{ role: 'user', content: 'hi' }],
+      maxTokens: 20,
+    })) {
+      events.push(event)
+    }
+    expect(events.at(-1)).toMatchObject({ type: 'error', code: 'E_BUDGET' })
+    expect(calls).toBe(2)
   })
 })
 

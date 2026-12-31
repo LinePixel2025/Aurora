@@ -65,6 +65,9 @@ importers:
       '@trycua/cua-driver':
         specifier: 0.76.2
         version: 0.76.2
+      '@vue/compiler-sfc':
+        specifier: 3.5.45
+        version: 3.5.45
       '@xterm/addon-fit':
         specifier: ^0.11.0
         version: 0.11.0
@@ -83,6 +86,9 @@ importers:
       fflate:
         specifier: ^0.8.3
         version: 0.8.3
+      ignore:
+        specifier: 7.0.14
+        version: 7.0.14
       js-tiktoken:
         specifier: 1.0.21
         version: 1.0.21
@@ -95,6 +101,9 @@ importers:
       systeminformation:
         specifier: ^5.33.19
         version: 5.33.19
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
       ws:
         specifier: ^8.22.2
         version: 8.22.2

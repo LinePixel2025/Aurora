@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-28",
+  "source": "isolated provider smoke only",
+  "model": "deepseek-flash",
+  "priceCeilingCnyPerMillion": {
+    "output": 8,
+    "input": 2
+  },
+  "provider": {
+    "stage": "finished",
+    "requests": 1,
+    "ok": true,
+    "http": 200,
+    "prompt": 42,
+    "completion": 15,
+    "budget": {
+      "requests": 1,
+      "rawTokens": 57,
+      "spendMicros": 204,
+      "pendingRequests": 0,
+      "pendingTokens": 0,
+      "pendingMicros": 0,
+      "elapsedMs": 716,
+      "limits": {
+        "maxRequests": 1,
+        "maxRawTokens": 3000,
+        "maxSpendMicros": 10000,
+        "maxSeconds": 30
+      }
+    }
+  },
+  "developmentAttemptsCompleted": 0,
+  "providerSpendIsUpperEstimate": true
+}

@@ -143,6 +143,8 @@ export class OpenAiResponsesProvider implements LlmProvider {
         }
       }
       if (calls.size > 0 && finishReason === 'stop') finishReason = 'tool_calls'
+      // 预算结算：拿到 provider 原始 usage 就按实际计；没回传时由 finally 的 release 按预留额度保守计入。
+      if (usage !== undefined) scope.settle(usage)
       yield { type: 'done', finishReason, ...(usage === undefined ? {} : { usage }) }
     } catch (error) {
       const llmError = toLlmError(error)

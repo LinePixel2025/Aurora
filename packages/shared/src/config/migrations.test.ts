@@ -8,6 +8,8 @@ import {
 import { MIGRATIONS, migrate, readVersion } from './migrations.js'
 import { createDefaultSettings } from './defaults.js'
 import { createMemoryLogger } from '../utils/logger.js'
+import { sanitizeWithDefaults } from '../utils/object.js'
+import { fieldAccepts, isDynamicPath } from './schema.js'
 
 describe('配置迁移链', () => {
   it('v50 → v51：液态玻璃独立于窗口毛玻璃，保留已有开关值', () => {
@@ -1449,6 +1451,7 @@ describe('配置迁移链', () => {
         'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
         'v52 → v53：终端 Shell：AI 命令与手动终端分别选择 PowerShell / CMD',
         'v53 → v54：任务标签页：补齐工具类型与归档展示偏好（默认全开）',
+        'v54 → v55：notifications 补轻声提醒停留时长（120s）与粒子光尘开关',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const agent = outcome.data['agent'] as Record<string, unknown>
@@ -1515,6 +1518,7 @@ describe('配置迁移链', () => {
         'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
         'v52 → v53：终端 Shell：AI 命令与手动终端分别选择 PowerShell / CMD',
         'v53 → v54：任务标签页：补齐工具类型与归档展示偏好（默认全开）',
+        'v54 → v55：notifications 补轻声提醒停留时长（120s）与粒子光尘开关',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       expect(outcome.data['center']).toEqual({
@@ -1971,6 +1975,7 @@ describe('配置迁移链', () => {
         'v51 → v52：Agent 内核加固：输出上限、MCP 权限字段与 trace 开关',
         'v52 → v53：终端 Shell：AI 命令与手动终端分别选择 PowerShell / CMD',
         'v53 → v54：任务标签页：补齐工具类型与归档展示偏好（默认全开）',
+        'v54 → v55：notifications 补轻声提醒停留时长（120s）与粒子光尘开关',
       ])
       expect(outcome.data['version']).toBe(CONFIG_VERSION)
       const provider = outcome.data['stt'] as Record<string, unknown> as Record<string, unknown>
@@ -2543,6 +2548,8 @@ describe('配置迁移链', () => {
         speak: true,
         size: 'standard',
         durationMs: 6000,
+        quietHintDurationMs: 120_000,
+        quietHintParticles: true,
         smartEnabled: false,
         smartWindow: null,
         smartDuringClass: false,
@@ -2591,6 +2598,8 @@ describe('配置迁移链', () => {
         speak: true,
         size: 'standard',
         durationMs: 6000,
+        quietHintDurationMs: 120_000,
+        quietHintParticles: true,
         smartEnabled: true,
         smartWindow: null,
         smartDuringClass: false,
@@ -3045,6 +3054,112 @@ describe('配置迁移链', () => {
           JSON.stringify(parsed.error.issues),
         ).toBe(true)
       }
+    })
+  })
+
+  describe('v54 → v55（轻声提醒展示偏好）', () => {
+    it('补默认停留时长与粒子开关，保留用户已有合法值', () => {
+      const outcome = migrate({
+        version: 54,
+        notifications: { channel: 'banner', quietHintDurationMs: 90_000 },
+      })
+      expect(outcome.data['notifications']).toMatchObject({
+        channel: 'banner',
+        quietHintDurationMs: 90_000,
+        quietHintParticles: true,
+      })
+      expect(outcome.data['version']).toBe(CONFIG_VERSION)
+    })
+
+    it('非法值回落默认；缺 notifications 组时不凭空造半截对象', () => {
+      const invalid = migrate({
+        version: 54,
+        notifications: { quietHintDurationMs: 100, quietHintParticles: 'yes' },
+      })
+      expect(invalid.data['notifications']).toMatchObject({
+        quietHintDurationMs: 120_000,
+        quietHintParticles: true,
+      })
+      const missing = migrate({ version: 54 })
+      expect(missing.data['notifications']).toBeUndefined()
+    })
+  })
+
+  describe('T01.5 权限档迁移与回退（空配置 / v0 / 当前旧版显式三档 / 缺字段 / 二次加载）', () => {
+    it('v0 空配置走完整迁移链，最终由 Schema 补齐默认权限档，且重复迁移幂等', () => {
+      const outcome = migrate({})
+      expect(outcome.applied).toHaveLength(CONFIG_VERSION)
+      expect(outcome.warnings).toEqual([])
+      const defaults = createDefaultSettings() as unknown as Record<string, unknown>
+      const sanitized = sanitizeWithDefaults(
+        outcome.data,
+        defaults,
+        fieldAccepts,
+        [],
+        '',
+        isDynamicPath,
+      )
+      const parsed = SettingsSchema.parse(sanitized)
+      // 旧配置缺 permissionMode 时由 v12→v13 补成安全默认 confirm；
+      // 新装默认仍是 auto（见 createDefaultSettings 与 schema 默认）。
+      expect(parsed.agent.permissionMode).toBe('confirm')
+      expect(createDefaultSettings().agent.permissionMode).toBe('auto')
+      // v1→v2 为旧配置补 confirmSensitiveTools: true（与 permissionMode confirm 镜像）。
+      expect(parsed.advanced.confirmSensitiveTools).toBe(true)
+      const again = migrate({ ...outcome.data, version: 0 })
+      expect(again.data).toEqual(outcome.data)
+    })
+
+    it('当前旧版（v54）显式三档原样保留，不被默认值覆盖', () => {
+      for (const mode of ['readonly', 'confirm', 'auto'] as const) {
+        const outcome = migrate({
+          version: 54,
+          agent: { permissionMode: mode, tools: { enabled: true } },
+          advanced: { confirmSensitiveTools: mode !== 'auto' },
+        })
+        expect(outcome.data['version']).toBe(CONFIG_VERSION)
+        const defaults = createDefaultSettings() as unknown as Record<string, unknown>
+        const sanitized = sanitizeWithDefaults(
+          outcome.data,
+          defaults,
+          fieldAccepts,
+          [],
+          '',
+          isDynamicPath,
+        )
+        const parsed = SettingsSchema.parse(sanitized)
+        expect(parsed.agent.permissionMode).toBe(mode)
+      }
+    })
+
+    it('缺 permissionMode 字段时按默认值补齐；显式非法值被字段级回退为默认', () => {
+      const missing = SettingsSchema.parse({
+        ...createDefaultSettings(),
+        agent: { ...createDefaultSettings().agent, permissionMode: undefined },
+      })
+      expect(missing.agent.permissionMode).toBe('auto')
+      const invalid = SettingsSchema.safeParse({
+        ...createDefaultSettings(),
+        agent: { ...createDefaultSettings().agent, permissionMode: 'unrestricted' },
+      })
+      expect(invalid.success).toBe(false)
+    })
+
+    it('二次加载同一迁移结果稳定，不因默认值合并改变用户显式选择', () => {
+      const explicit = migrate({
+        version: 54,
+        agent: { permissionMode: 'readonly', tools: { enabled: true } },
+        advanced: { confirmSensitiveTools: true },
+      })
+      const defaults = createDefaultSettings() as unknown as Record<string, unknown>
+      const once = SettingsSchema.parse(
+        sanitizeWithDefaults(explicit.data, defaults, fieldAccepts, [], '', isDynamicPath),
+      )
+      const twice = SettingsSchema.parse(
+        sanitizeWithDefaults(explicit.data, defaults, fieldAccepts, [], '', isDynamicPath),
+      )
+      expect(twice.agent.permissionMode).toBe(once.agent.permissionMode)
+      expect(twice.agent.permissionMode).toBe('readonly')
     })
   })
 })

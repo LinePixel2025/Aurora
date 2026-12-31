@@ -1,0 +1,25 @@
+{
+  "supported": false,
+  "entries": [
+    {
+      "platform": "win32",
+      "mode": "appcontainer-internal",
+      "conptySupported": true,
+      "supported": false,
+      "rounds": 0,
+      "detail": "spawn-throw: Cannot launch conpty",
+      "checkedAt": 1798457534124
+    },
+    {
+      "platform": "win32",
+      "mode": "broker-hosted-conpty",
+      "conptySupported": true,
+      "supported": false,
+      "rounds": 0,
+      "containerSid": "",
+      "detail": "create-process-failed err=87",
+      "checkedAt": 1798457535472
+    }
+  ],
+  "checkedAt": 1798457535917
+}

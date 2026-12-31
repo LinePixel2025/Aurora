@@ -49,6 +49,21 @@ export interface AppInfo {
   /** safeStorage 是否可用；false 时凭据只驻留内存 */
   cryptoAvailable: boolean
   defaultHotkey: string
+  /** 命令隔离实际状态（阶段 01 T01.6）：由主进程策略与驱动实时结果生成。 */
+  commandIsolation?: CommandIsolationInfo
+}
+
+export interface CommandIsolationInfo {
+  /** 内部受限开关当前是否开启。 */
+  restricted: boolean
+  /** 隔离驱动当前状态；受限未开启时也可能已预热为 ready。 */
+  endpointState: 'probing' | 'ready' | 'unavailable'
+  /** 隔离驱动实时是否可用（受限模式命令入口的判定依据）。 */
+  available: boolean
+  /** `run_command` 当前是否已向受限会话开放注册。 */
+  runCommandExposed: boolean
+  /** 主进程实际用于驱动该状态的说明（脱敏）。 */
+  detail: string
 }
 
 export interface OpenPathRequest {
@@ -1757,6 +1772,66 @@ export interface FileAwarenessAnalysisProgress {
   fileName: string
 }
 
+export interface ManualMemory {
+  enabled: boolean
+  markdown: string
+}
+export interface RecentActivity {
+  at: number
+  app: string
+  file?: string
+  suggestion?: string
+}
+export interface ActivityPreferences {
+  indexMinutes: number
+  switchThreshold: number
+  allowHistory: boolean
+  allowScreenshot: boolean
+}
+export interface AgentMemoryEntry {
+  keywords?: string[]
+  id: string
+  projectId?: string
+  text: string
+  at: string
+}
+export interface AgentMemorySnapshot {
+  organizeDays: number
+  organizedAt: number
+  enabled: boolean
+  entries: AgentMemoryEntry[]
+}
+export type AgentMemoryAction =
+  | { enabled: boolean }
+  | { deleteId: string }
+  | { organizeDays: number }
+  | { organizeNow: true }
+  | { editId: string; text: string }
+export interface ActivityReview {
+  steps?: { request: string; result: string }[]
+  memory?: string
+  at: number
+  model: string
+  request: string
+  response: string
+  outcome: 'silent' | 'shown' | 'discarded' | 'error'
+  reason: string
+}
+export interface BackgroundMemoryResult {
+  notes: number
+  groups: number
+}
+export interface ActivitySnapshot extends ActivityPreferences {
+  indexedAt: number
+  switches: number
+  visionReady: boolean
+  reviews: ActivityReview[]
+  reviewing: boolean
+  modelError?: string
+  enabled: boolean
+  entries: RecentActivity[]
+  unavailable: boolean
+}
 export interface FileAwarenessStatus {
   enabled: boolean
   consentAccepted: boolean
@@ -2343,12 +2418,15 @@ export interface SnapshotRestoreRequest {
 /** Job 状态（docs/06 §4.1，v15）：一次 Agent 请求就是一条 job。 */
 export type AgentJobStatus = 'queued' | 'running' | 'paused' | 'done' | 'error' | 'aborted'
 /**
- * 为什么停在 `paused`：轮次用尽 / 被用户取消。
+ * 为什么停在 `paused`：轮次用尽 / 被用户取消 / 待核对。
  *
  * v34 起少了 `'budget'`：token 预算这个上限被取消（只统计不限制，docs/06 §4.1 / §5），
  * 而轮次上限退回内核常量 `RUNAWAY_MAX_ROUNDS`（防失控，不再是用户可配的 32/128）。
+ * 阶段 03 新增 `'needs-reconcile'`：进程中断或结果未知，需要用户先核对上次操作是否生效
+ * （docs/06 §4.1.1）。旧客户端不认识该值时按已暂停降级展示。
  */
-export type JobPendingReason = 'max-rounds' | 'budget' | 'aborted'
+export type JobPendingReason =
+  'max-rounds' | 'budget' | 'aborted' | 'needs-reconcile' | 'verification'
 /** job 已完成的一步（工具调用）—— 界面画时间线用 */
 export interface JobStep {
   round: number
@@ -2367,6 +2445,8 @@ export interface AgentJob {
   sessionId: string
   requestId?: string
   status: AgentJobStatus
+  /** Resuming requires the completion port. Verification details stay in the kernel. */
+  controlled?: true
   /** `center` = 由 Aurora Center 远程会话发起（docs/12 §5）；`automation` = 自动化触发（docs/13） */
   origin: 'chat' | 'edge-bar' | 'resume' | 'center' | 'automation' | 'file-awareness'
   /** 本 job 的用户消息原文（续跑不再重复落盘，靠它还原上下文） */
@@ -3090,7 +3170,114 @@ export interface PluginOpenPanelEvent {
   panelId: string
 }
 
+/** 阶段 06 T06.6：Agent 持久后台进程的脱敏摘要（不回传命令原文、PID 或环境变量）。 */
+export interface ProcessSummaryView {
+  handle: string
+  sessionId: string
+  jobId: string
+  commandSummary: string
+  state: 'starting' | 'running' | 'stopping' | 'stopped' | 'exited' | 'failed' | 'lost'
+  readiness: 'pending' | 'ready' | 'timeout' | 'exited-before-ready' | 'unprobed'
+  startedAtMs: number
+  finishedAtMs?: number
+  exitCode: number | null
+  lastOutput: string
+  stopReason?: string
+}
+
+export type TraceStatusView = 'done' | 'paused' | 'aborted' | 'error'
+
+export interface TracePageRequest {
+  limit?: number
+  cursor?: string
+  from?: string
+  until?: string
+  status?: TraceStatusView
+}
+
+export interface TraceRecordView {
+  id: string
+  version: 1 | 2
+  requestId: string
+  sessionId: string
+  source: string
+  providerId: string
+  model: string
+  endedAt: string
+  durationMs: number
+  status: TraceStatusView
+  category?:
+    | 'permission'
+    | 'environment'
+    | 'model'
+    | 'context'
+    | 'verification'
+    | 'recovery'
+    | 'cancelled'
+    | 'unknown'
+  rounds: number
+  failedTools: number
+  compactions: number
+  retries: number
+  contextTokens?: number
+  objectiveVersion?: number
+  repairs?: number
+  unresolvedEffects?: number
+  modelWindow?: number
+  outputLimit?: number
+  modelProfileVersion?: string
+  modelFallback?: boolean
+  parentJobId?: string
+}
+
+export interface TracePageView {
+  enabled: boolean
+  records: TraceRecordView[]
+  invalidLines: number
+  skippedFiles: number
+  nextCursor?: string
+}
+
+export interface ChildTaskInput {
+  id: string
+  label: string
+  prompt: string
+  dependencies: string[]
+  agent?: string
+}
+
+export type ChildTasksRequest = { sessionId: string } & (
+  | { action: 'list' }
+  | { action: 'create'; tasks: ChildTaskInput[] }
+  | { action: 'run' | 'stop' | 'wait'; jobId: string }
+  | { action: 'accept' | 'reconcile'; jobId: string; taskId: string }
+  | { action: 'note'; jobId: string; messageId: string; text: string }
+)
+
+export interface ChildTasksView {
+  enabled: boolean
+  busy: boolean
+  jobId?: string
+  objectiveVersion?: number
+  constraints: string[]
+  tasks: Array<{
+    id: string
+    label: string
+    dependencies: string[]
+    status: 'waiting' | 'ready' | 'running' | 'needs-review' | 'completed' | 'failed' | 'cancelled'
+    access?: SubagentAccess
+    model?: { providerId: string; model: string }
+    modelFallback?: boolean
+    report?: string
+  }>
+  notice?: string
+}
+
 export interface AuroraApi {
+  trace: {
+    list(request: TracePageRequest): Promise<Result<TracePageView>>
+    exportPage(request: TracePageRequest): Promise<Result<boolean>>
+  }
   app: {
     /**
      * 当前系统是否支持 DWM 原生材质（Windows 11 22H2+）。
@@ -3296,7 +3483,14 @@ export interface AuroraApi {
     /** shell 退出推送（on/off 成对） */
     onExit(listener: (event: TerminalExitEvent) => void): () => void
   }
+  /** 阶段 06 T06.6：Agent 持久后台进程（按会话隔离的脱敏摘要 / 用户停止 / 变更推送）。 */
+  process: {
+    list(request: { sessionId: string }): Promise<Result<ProcessSummaryView[]>>
+    stop(request: { sessionId: string; handle: string }): Promise<Result<boolean>>
+    onChanged(listener: (payload: { sessionId: string }) => void): () => void
+  }
   chat: {
+    childTasks(request: ChildTasksRequest): Promise<Result<ChildTasksView>>
     /**
      * `queued: true`（docs/06 §5.3）：该会话正在跑请求，这条消息**排进了队列**而不是立即开始，
      * 会在下一次轮次边界作为一条用户消息插进那一轮。缺省 / false = 本轮立即执行。
@@ -3399,6 +3593,12 @@ export interface AuroraApi {
       limit?: number
     }): Promise<Result<AgentJob[]>>
     /** 续跑一条 `paused` 的 job（等价于带着 `resumeJobId` 再发一次）；返回新的 requestId */
+    reconcileJob(request: {
+      sessionId: string
+      jobId: string
+      stepKey?: string
+      outcome?: 'applied' | 'not-started'
+    }): Promise<Result<Array<{ key: string; tool: string; round: number }>>>
     resumeJob(request: { sessionId: string; jobId: string }): Promise<Result<{ requestId: string }>>
     /** 取消一条未结束的 job（落 `aborted`；与「停止」按钮同一语义） */
     cancelJob(request: { sessionId: string; jobId: string }): Promise<Result<boolean>>
@@ -3703,6 +3903,25 @@ export interface AuroraApi {
   }
   /** 文件自感知（v28，docs/06 §26） */
   awareness: {
+    sessions(): Promise<Result<ChatSessionSummary[]>>
+    configureActivity(patch: Partial<ActivityPreferences>): Promise<Result<ActivitySnapshot>>
+    organizeBackground(): Promise<Result<BackgroundMemoryResult>>
+    agentMemory(action?: AgentMemoryAction): Promise<Result<AgentMemorySnapshot>>
+    activity(): Promise<Result<ActivitySnapshot>>
+    setActivity(enabled: boolean): Promise<Result<ActivitySnapshot>>
+    clearActivity(): Promise<Result<ActivitySnapshot>>
+    prepareDraft(text: string): Promise<Result<boolean>>
+    onDraft(listener: (text: string) => void): () => void
+    /** 主进程向右上角轻声建议浮层推送建议文本；null 表示进入离场态。 */
+    onHint(listener: (hint: string | null) => void): () => void
+    /** 轻声建议卡片内切换原生鼠标穿透；仅在指针进入卡片矩形时为 true。 */
+    setHintInteractive(active: boolean): Promise<Result<boolean>>
+    /** 关闭当前轻声建议（走离场动画后隐藏浮层）。 */
+    dismissHint(): Promise<Result<boolean>>
+    /** 预览一条轻声建议（走真实浮层投递链路，不要求总开关开启，也不改开关状态）。 */
+    previewHint(): Promise<Result<boolean>>
+    memory(): Promise<Result<ManualMemory>>
+    saveMemory(input: ManualMemory): Promise<Result<ManualMemory>>
     status(): Promise<Result<FileAwarenessStatus>>
     records(request?: FileAwarenessListRequest): Promise<Result<FileAwarenessRecord[]>>
     notes(request?: FileAwarenessListRequest): Promise<Result<FileAwarenessNote[]>>

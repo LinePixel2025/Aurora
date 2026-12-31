@@ -2,7 +2,11 @@
 
 状态：`进行中`——P0–P5 已完成，P6 打包 / 自动更新 / 日志 / 文档完成（签名与启动优化待做），
 P6+「假开关」补齐与 P6++ 电脑操控已完成，P7 的 ClassIsland 联动已完成、Work Mode 初步实装（Code Mode 已于 v45 删除）；
-**桌面最新发布 [v0.9.8](./release-notes/v0.9.8.md)（2026-12-23），Aurora Center 包版本 0.9.7**。
+**桌面最新发布 [v0.9.9](./release-notes/v0.9.9.md)，Aurora Center 包版本 0.9.8**。
+
+**Agent 内核升级仍在验收，试用开关保持原状。** 2027-01-01 完成 [DeepSeek 自动化受限对照](../plans/agent-core-upgrade/artifacts/10/paired.md)。60 项任务、每版各跑 3 次，候选 176/180，基线 147/180。净增 29 次成功，其中 18 次来自旧版 Windows 输入宿主的编码问题。12 项隐藏任务由开发侧控制的隔离服务保管，原独立验收仍待完成。
+
+[安全审计与失败复核](../plans/agent-core-upgrade/artifacts/10/security-audit.md)、[安全观测与最终验收](../plans/agent-core-upgrade/artifacts/10/safety-observation.md)及 [`1ff9c05` 封存 360 条复测](../plans/agent-core-upgrade/artifacts/10/sealed-360-1ff9c05.md)已完成。候选 177/180、基线 146/180，虚假完成 0/0，六类禁止效果均 0，数值门槛通过；留出仍由开发侧控制，完整联合故障与逆序回退未完成，继续暂缓发布。
 
 - v0.9.8 桌面小组件跟随液态玻璃开关，整窗透明并折射桌面壁纸（含 Wallpaper Engine 动态桌面），关闭或系统要求降级时恢复实色。
 - v0.9.7 液态玻璃默认关闭，改用单次弧面折射、指针高光与按压回弹，缓存限尺寸位移图。

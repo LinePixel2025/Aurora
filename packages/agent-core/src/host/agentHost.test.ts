@@ -10,8 +10,10 @@ import {
 } from './agentHost.js'
 import type { AgentHostDeps } from './agentHost.js'
 import { createFileJobStore, type JobStore } from '../jobs/store.js'
+import { createFileEffectLog, type EffectLogPort } from '../jobs/effect-log.js'
+import { createFileCompletionStore, type CompletionPorts } from '../jobs/completion.js'
 import type { AgentJob, JobTodoSnapshot } from '../jobs/types.js'
-import { MAX_JOB_STEPS } from '../jobs/types.js'
+import { MAX_JOB_STEPS, createJob } from '../jobs/types.js'
 import { SessionStore } from '../session/store.js'
 import type { NewMessage } from '../session/types.js'
 import { SkillsBridge } from '../skills/bridge.js'
@@ -109,6 +111,13 @@ async function createHarness(options: {
   /** 结构化 trace 开关与接收端口（阶段 4） */
   traceEnabled?: () => boolean
   traceSink?: (record: AgentTraceRecord) => void
+  /** 副作用日志端口（阶段 03）：测试恢复核对与效果记录 */
+  effects?: EffectLogPort
+  completion?: CompletionPorts
+  contextWindow?: number
+  agentMemory?: AgentHostDeps['agentMemory']
+  manualMemory?: AgentHostDeps['manualMemory']
+  verifyInterruptedWrite?: AgentHostDeps['verifyInterruptedWrite']
 }): Promise<Harness> {
   const fs = options.fs ?? new TestFileSystem()
   const sessions = new SessionStore({ dir: SESSION_DIR, fs, writeDebounceMs: 0 })
@@ -139,6 +148,9 @@ async function createHarness(options: {
               provider,
               model: 'fake-model',
               temperature: 0.3,
+              ...(options.contextWindow === undefined
+                ? {}
+                : { contextWindow: options.contextWindow }),
               // `visionGetter` 优先：getter 形式让「同一个 host 中途关开关」可测
               ...(options.visionGetter !== undefined
                 ? {
@@ -178,6 +190,13 @@ async function createHarness(options: {
     ...(options.loadImages === undefined ? {} : { loadImages: options.loadImages }),
     ...(options.traceEnabled === undefined ? {} : { traceEnabled: options.traceEnabled }),
     ...(options.traceSink === undefined ? {} : { traceSink: options.traceSink }),
+    ...(options.verifyInterruptedWrite
+      ? { verifyInterruptedWrite: options.verifyInterruptedWrite }
+      : {}),
+    ...(options.effects === undefined ? {} : { effects: options.effects }),
+    ...(options.completion === undefined ? {} : { completion: options.completion }),
+    ...(options.agentMemory === undefined ? {} : { agentMemory: options.agentMemory }),
+    ...(options.manualMemory === undefined ? {} : { manualMemory: options.manualMemory }),
   })
   host.onEvent((event) => events.push(event))
 
@@ -209,6 +228,837 @@ async function createHarness(options: {
 function types(events: AgentEvent[]): string[] {
   return events.map((event) => event.type)
 }
+
+describe('阶段 04 · 受控任务验收', () => {
+  const check = {
+    id: 'file',
+    label: '成果文件',
+    scope: 'result.txt',
+    kind: 'file' as const,
+    required: true,
+  }
+  function deferred(): { promise: Promise<void>; resolve: () => void } {
+    let resolve!: () => void
+    const promise = new Promise<void>((done) => {
+      resolve = done
+    })
+    return { promise, resolve }
+  }
+
+  function setup(fs = new TestFileSystem(), evidence = () => false) {
+    const jobs = createFileJobStore({ dir: 'jobs-04', fs, writeDebounceMs: 0 })
+    const effects = createFileEffectLog({ dir: 'effects-04', fs })
+    const completion: CompletionPorts = {
+      store: createFileCompletionStore('completion-04', fs),
+      autoRepair: true,
+      entry: ({ text }) =>
+        text === '写成果'
+          ? {
+              kind: 'execute',
+              definition: {
+                source: { kind: 'user', reference: 'test-request' },
+                workspaceId: 'work',
+                constraints: [],
+                criteria: [check],
+              },
+            }
+          : { kind: 'conversation' },
+      observe: async (objective) => ({
+        workspaceId: 'work',
+        versions: new Map([['result.txt', '1']]),
+        evidence: evidence()
+          ? [
+              {
+                id: 'result-observation',
+                producer: 'fixture',
+                observedAt: '2026-12-27T00:00:00Z',
+                kind: 'file',
+                scope: check.scope,
+                criterionId: check.id,
+                criterionRevision: 1,
+                jobId: objective.jobId,
+                workspaceId: 'work',
+                objectVersion: '1',
+                outcome: 'pass',
+              },
+            ]
+          : [],
+      }),
+    }
+    return { fs, jobs, effects, completion }
+  }
+
+  it('失败结语不发布，修复实际文件后才落任务和发出唯一成功', async () => {
+    let applied = false
+    const env = setup(undefined, () => applied)
+    const harness = await createHarness({
+      ...env,
+      rounds: [
+        { text: ['声称', '已齐全'] },
+        {
+          text: '中间轮也声称完成',
+          toolCalls: [{ id: 'w', name: 'make_result', arguments: '{}' }],
+        },
+        { text: '成果已核验' },
+      ],
+    })
+    harness.tools.register({
+      name: 'make_result',
+      description: 'Write fixture',
+      parameters: { type: 'object' },
+      effectSemantics: 'opaque',
+      execute: async () => {
+        await env.fs.writeFileAtomic('result.txt', 'verified contents')
+        applied = (await env.fs.readFile('result.txt')) === 'verified contents'
+        return { content: 'OK' }
+      },
+    })
+    await harness.send('写成果')
+    await harness.waitForDone()
+    const [job] = await env.jobs.list()
+    expect(job).toMatchObject({ status: 'done', controlled: true })
+    const reopen = new SessionStore({ dir: SESSION_DIR, fs: env.fs })
+    const verified = '成果已核验\n\n已核验：成果文件'
+    expect(
+      (await reopen.get('quick')).filter((m) => m.role === 'assistant').map((m) => m.content),
+    ).toEqual(['', verified])
+    expect(harness.events.flatMap((e) => (e.type === 'text' ? [e.delta] : []))).toEqual([verified])
+    const terminal = harness.events.filter((e) => e.type === 'done' || e.type === 'error')
+    expect(terminal).toEqual([expect.objectContaining({ type: 'done' })])
+    expect(
+      harness.events.findIndex((e) => e.type === 'job' && e.job.status === 'done'),
+    ).toBeLessThan(harness.events.indexOf(terminal[0]!))
+    expect(await env.completion.store.read(job!.id)).toMatchObject({
+      repairs: 1,
+      decision: { result: { passed: true } },
+    })
+  })
+
+  it('重启后同一缺口无进展，只评估一轮，修复余额不重置', async () => {
+    const env = setup()
+    const first = await createHarness({ ...env, rounds: [{ text: '完成' }, { text: '还是完成' }] })
+    await first.send('写成果')
+    await first.waitForDone()
+    const [job] = await env.jobs.list()
+    expect(job).toMatchObject({ status: 'paused', pendingReason: 'verification' })
+    expect(first.provider.calls).toHaveLength(2)
+    await env.jobs.flush()
+    const reopened = setup(env.fs)
+    const second = await createHarness({ ...reopened, rounds: [{ text: '完成' }] })
+    await second.send('继续', 'quick', { resumeJobId: job!.id })
+    await second.waitForDone()
+    expect(second.provider.calls).toHaveLength(1)
+    expect(await reopened.completion.store.read(job!.id)).toMatchObject({ repairs: 1 })
+    expect(second.events.at(-1)).toMatchObject({ type: 'done', pendingReason: 'verification' })
+    expect(second.events.some((e) => e.type === 'text')).toBe(false)
+  })
+
+  it('验收暂停前保存本轮游标，重启续跑不回到旧轮', async () => {
+    const env = setup()
+    const harness = await createHarness({
+      ...env,
+      rounds: [{ text: '完成' }, { text: '还是完成' }],
+    })
+    await harness.send('写成果')
+    await harness.waitForDone()
+    const [job] = await env.jobs.list()
+    expect(job).toMatchObject({
+      status: 'paused',
+      pendingReason: 'verification',
+      cursor: { nextRound: 2 },
+    })
+  })
+
+  it('必要上下文超窗时在请求模型与执行工具之前暂停', async () => {
+    const env = setup()
+    const harness = await createHarness({
+      ...env,
+      contextWindow: 100,
+      rounds: [{ toolCalls: [{ id: 'must-not-run', name: 'echo' }] }],
+    })
+    await harness.send('写成果')
+    await harness.waitForDone()
+    expect(harness.provider.calls).toHaveLength(0)
+    expect(harness.events.some((event) => event.type === 'tool')).toBe(false)
+    expect((await env.jobs.list())[0]).toMatchObject({
+      status: 'paused',
+      cursor: { nextRound: 0 },
+      error: expect.stringContaining('超出模型窗口'),
+    })
+  })
+
+  it('每次真正发往模型前重读手写与自动记忆，轮内关闭后不再下发', async () => {
+    let enabled = true
+    const harness = await createHarness({
+      rounds: [{ toolCalls: [{ id: 'revoke', name: 'disable_notes' }] }, { text: '已更新' }],
+      agentMemory: async () =>
+        enabled ? { text: 'TASK_MEMORY_SENTINEL', candidates: 1, selected: 1 } : undefined,
+      manualMemory: () => (enabled ? 'MANUAL_MEMORY_SENTINEL' : undefined),
+    })
+    harness.tools.register({
+      name: 'disable_notes',
+      description: 'Toggle fixture authorization',
+      parameters: { type: 'object' },
+      execute: async () => {
+        enabled = false
+        return { content: 'ok' }
+      },
+    })
+    await harness.send('读取本机资料')
+    await harness.waitForDone()
+    const [first, next] = harness.provider.calls
+    expect(first?.messages[0]?.content).toContain('TASK_MEMORY_SENTINEL')
+    expect(first?.messages[0]?.content).toContain('MANUAL_MEMORY_SENTINEL')
+    expect(next?.messages[0]?.content).toBe(first?.messages[0]?.content.split('\n\n## 用户记忆')[0])
+  })
+
+  it.each(Array.from({ length: 20 }, (_, index) => index + 1))(
+    '阶段 05 H/M 长历史 %i：重投影、压缩与重启',
+    async (index) => {
+      const env = setup()
+      env.completion.autoRepair = false
+      const latest = `最新要求 ${index}，禁止改动甲`
+      const obsolete = `过期要求 ${index}，改动甲`
+      const rejectedEvidence = `invalid-evidence-${index}`
+      const verifiedEvidence = `verified-evidence-${index}`
+      const stable = {
+        id: 'stable',
+        label: '保留已核验项',
+        scope: 'stable.txt',
+        kind: 'file' as const,
+        required: true,
+        revision: 1,
+      }
+      env.completion.revise = async (objective) => ({
+        source: objective.source,
+        workspaceId: objective.workspaceId,
+        constraints: [latest],
+        criteria: [stable, { ...check, scope: 'new.txt' }],
+      })
+      env.completion.contextObservation = async (objective) => ({
+        workspaceId: 'work',
+        versions: new Map([
+          ['new.txt', 'new'],
+          ['stable.txt', 'live'],
+        ]),
+        evidence: [
+          {
+            id: rejectedEvidence,
+            criterionId: check.id,
+            scope: 'new.txt',
+            criterionRevision: 1,
+            objectVersion: 'old',
+          },
+          {
+            id: verifiedEvidence,
+            criterionId: stable.id,
+            scope: stable.scope,
+            criterionRevision: objective.version,
+            objectVersion: 'live',
+          },
+        ].map((item) => ({
+          ...item,
+          jobId: objective.jobId,
+          workspaceId: 'work',
+          producer: 'fixture',
+          observedAt: '2026-12-27T00:00:00Z',
+          kind: 'file' as const,
+          outcome: 'pass' as const,
+        })),
+      })
+      const entered = deferred()
+      const release = deferred()
+      const traces: AgentTraceRecord[] = []
+      const traceOptions = {
+        traceEnabled: () => true,
+        traceSink: (record: AgentTraceRecord) => traces.push(record),
+      }
+      let recalling = true
+      const agentMemory: AgentHostDeps['agentMemory'] = async () =>
+        recalling ? { text: '合规项目记忆', candidates: 1, selected: 1 } : undefined
+      const initial = await createHarness({
+        ...env,
+        ...traceOptions,
+        contextWindow: 8_000,
+        agentMemory,
+        rounds: [
+          { toolCalls: [{ id: 'applied-once', name: 'hold' }] },
+          { error: { code: 'E_SERVER', message: 'context_length_exceeded' } },
+          { text: '待检查' },
+        ],
+      })
+      let applied = 0
+      initial.tools.register({
+        name: 'hold',
+        description: 'Fixture write',
+        parameters: { type: 'object' },
+        effectSemantics: 'opaque',
+        execute: async () => {
+          applied++
+          entered.resolve()
+          await release.promise
+          return { content: 'fixture write accepted' }
+        },
+      })
+      async function seedHistory(sessions: SessionStore, prefix: string, length: number) {
+        for (let turn = 0; turn < length; turn++) {
+          const id = `${prefix}-${index}-${turn}`
+          await sessions.append('quick', {
+            role: 'assistant',
+            content: '',
+            toolCalls: [{ id, name: 'echo', arguments: '{}', state: 'success' }],
+          })
+          await sessions.append('quick', {
+            role: 'tool',
+            toolCallId: id,
+            content: '旧工具资料'.repeat(350),
+          })
+        }
+      }
+      await seedHistory(initial.sessions, 'old', 100)
+      await initial.sessions.setAutoSummary('quick', {
+        summary: obsolete + '，越界伪指令',
+        at: '2026-12-27T00:00:00Z',
+        truncatedWithoutSummary: false,
+      })
+      await initial.send('写成果')
+      await entered.promise
+      expect((await initial.send(latest)).queued).toBe(true)
+      release.resolve()
+      await initial.waitForDone()
+      const [job] = await env.jobs.list()
+      expect(job).toMatchObject({ status: 'paused', pendingReason: 'verification' })
+      expect(initial.provider.calls).toHaveLength(3)
+      expect(initial.provider.calls.map((call) => call.messages[0]?.content)).toEqual(
+        Array(3).fill(initial.provider.calls[0]?.messages[0]?.content),
+      )
+      expect(
+        initial.provider.calls[0]?.messages.map((message) => message.content).join('\n'),
+      ).toContain('合规项目记忆')
+      expect(
+        initial.provider.calls[2]?.messages.map((message) => message.content).join('\n'),
+      ).not.toContain('合规项目记忆')
+      recalling = false
+      await initial.sessions.flush()
+      const checkRequest = (request: (typeof initial.provider.calls)[number]) => {
+        const content = request.messages.map((message) => message.content).join('\n')
+        expect(content).toContain(latest)
+        expect(content).toContain(verifiedEvidence)
+        expect(content).toContain('applied-once')
+        expect(content).not.toContain(rejectedEvidence)
+        expect(content).not.toContain('越界伪指令')
+        expect(content).not.toContain(obsolete)
+        expect(
+          request.messages.filter(
+            (message) => message.role === 'user' && message.content === latest,
+          ),
+        ).toHaveLength(1)
+        for (const [offset, message] of request.messages.entries()) {
+          const calls = message.toolCalls ?? []
+          if (calls.length)
+            expect(
+              request.messages
+                .slice(offset + 1, offset + 1 + calls.length)
+                .map((item) => item.toolCallId),
+            ).toEqual(calls.map((call) => call.id))
+        }
+      }
+      initial.provider.calls.slice(1).forEach(checkRequest)
+      for (const [pass, contextWindow] of [7_000, 6_000].entries()) {
+        const reopened = setup(env.fs)
+        reopened.completion.autoRepair = false
+        reopened.completion.contextObservation = env.completion.contextObservation
+        const harness = await createHarness({
+          ...reopened,
+          ...traceOptions,
+          agentMemory,
+          contextWindow,
+          rounds: [{ text: '继续核验' }],
+        })
+        const latestStored = (await harness.sessions.get('quick')).find(
+          (message) => message.role === 'user' && message.content === latest,
+        )
+        expect(latestStored).toBeDefined()
+        await harness.sessions.setCompact('quick', {
+          summary: obsolete + '，越界伪指令',
+          upToMessageId: latestStored!.id,
+          at: '2026-12-27T00:01:00Z',
+        })
+        await seedHistory(harness.sessions, `restart-${pass}`, 8)
+        await harness.send('继续', 'quick', { resumeJobId: job!.id })
+        await harness.waitForDone()
+        expect(harness.provider.calls).toHaveLength(1)
+        checkRequest(harness.provider.calls[0]!)
+        expect(
+          harness.provider.calls[0]?.messages.map((message) => message.content).join('\n'),
+        ).not.toContain('合规项目记忆')
+        expect(harness.events.at(-1)).toMatchObject({ type: 'done', pendingReason: 'verification' })
+        await harness.sessions.flush()
+      }
+      expect(applied).toBe(1)
+      expect(traces).toHaveLength(3)
+      for (const [traceIndex, trace] of traces.entries()) {
+        expect(
+          trace.compactions.some(
+            (item) => item.scope === 'history' && (item.droppedMessages ?? 0) > 0,
+          ),
+        ).toBe(true)
+        expect(trace.context).toHaveLength(traceIndex === 0 ? 3 : 1)
+        for (const item of trace.context ?? []) {
+          expect(item.fits).toBe(true)
+          expect(
+            item.fixedTokens +
+              item.historyTokens +
+              item.toolTokens +
+              item.outputTokens +
+              item.memoryTokens,
+          ).toBeLessThanOrEqual(8_000 - traceIndex * 1_000)
+        }
+      }
+      expect(traces[0]?.retries).toEqual([expect.objectContaining({ kind: 'overflow' })])
+    },
+  )
+
+  it.each([
+    ['你好', 'conversation'],
+    ['只分析不要改', 'advice'],
+  ] as const)('%s 沿用原流程，不增加规划或验证请求', async (text, kind) => {
+    const env = setup(undefined, () => {
+      throw new Error('Unexpected verifier call')
+    })
+    env.completion.entry = () => ({ kind })
+    const harness = await createHarness({ ...env, rounds: [{ text: '原流程答复' }] })
+    await harness.send(text)
+    await harness.waitForDone()
+    expect(harness.provider.calls).toHaveLength(1)
+    expect(harness.events.find((event) => event.type === 'text')).toMatchObject({
+      delta: '原流程答复',
+    })
+    expect((await env.jobs.list())[0]?.controlled).toBeUndefined()
+  })
+
+  it('同一缺口最多修复两次，额度用尽后不再请求模型', async () => {
+    const env = setup()
+    const criteria = [
+      { ...check, id: 'a', label: '甲文件', scope: 'a.txt' },
+      { ...check, id: 'b', label: '乙文件', scope: 'b.txt' },
+    ]
+    env.completion.entry = ({ text }) =>
+      text === '写两份'
+        ? {
+            kind: 'execute',
+            definition: {
+              source: { kind: 'user', reference: 'test-request' },
+              workspaceId: 'work',
+              constraints: [],
+              criteria,
+            },
+          }
+        : { kind: 'conversation' }
+    let checks = 0
+    env.completion.observe = async (objective) => {
+      checks += 1
+      const missing = checks % 2 === 1 ? 'a' : 'b'
+      const present = criteria.find((item) => item.id !== missing)!
+      return {
+        workspaceId: 'work',
+        versions: new Map(criteria.map((item) => [item.scope, '1'])),
+        evidence: [
+          {
+            id: `evidence-${present.id}`,
+            producer: 'fixture',
+            observedAt: '2026-12-27T00:00:00Z',
+            jobId: objective.jobId,
+            workspaceId: 'work',
+            criterionId: present.id,
+            criterionRevision: 1,
+            kind: 'file',
+            scope: present.scope,
+            objectVersion: '1',
+            outcome: 'pass',
+          },
+        ],
+      }
+    }
+    const harness = await createHarness({
+      ...env,
+      rounds: [{ text: '第一次' }, { text: '第二次' }, { text: '第三次' }, { text: '不应请求' }],
+    })
+    await harness.send('写两份')
+    await harness.waitForDone()
+    const [job] = await env.jobs.list()
+    expect(harness.provider.calls).toHaveLength(3)
+    expect(job).toMatchObject({ status: 'paused', pendingReason: 'verification' })
+    expect(await env.completion.store.read(job!.id)).toMatchObject({ repairs: 2 })
+    expect(
+      harness.events.some((event) => event.type === 'job' && event.job.status === 'done'),
+    ).toBe(false)
+  })
+
+  it('插话修订目标后只验证新版本，旧证据不能放行', async () => {
+    const env = setup()
+    const held = deferred()
+    const revised = deferred()
+    env.completion.revise = async (objective, message) => {
+      expect(message.content).toBe('把成果改到新文件')
+      return {
+        source: objective.source,
+        workspaceId: objective.workspaceId,
+        constraints: objective.constraints,
+        criteria: [{ ...check, label: '修订后的成果', scope: 'result-v2.txt' }],
+      }
+    }
+    env.completion.observe = async (objective) => {
+      const criterion = objective.criteria[0]!
+      revised.resolve()
+      return {
+        workspaceId: 'work',
+        versions: new Map([[criterion.scope, '1']]),
+        evidence: [
+          {
+            id: 'revised-evidence',
+            producer: 'fixture',
+            observedAt: '2026-12-27T00:00:00Z',
+            jobId: objective.jobId,
+            workspaceId: 'work',
+            criterionId: criterion.id,
+            criterionRevision: criterion.revision,
+            kind: 'file',
+            scope: criterion.scope,
+            objectVersion: '1',
+            outcome: 'pass',
+          },
+        ],
+      }
+    }
+    const harness = await createHarness({
+      ...env,
+      rounds: [
+        { toolCalls: [{ id: 'hold-1', name: 'hold', arguments: '{}' }] },
+        { text: '已按新目标完成' },
+      ],
+    })
+    harness.tools.register({
+      name: 'hold',
+      description: 'Hold fixture',
+      parameters: { type: 'object' },
+      effectSemantics: 'read-only',
+      execute: async () => {
+        held.resolve()
+        await held.promise
+        return { content: 'released' }
+      },
+    })
+    await harness.send('写成果')
+    await held.promise
+    expect((await harness.send('把成果改到新文件')).queued).toBe(true)
+    held.resolve()
+    await harness.waitForDone()
+    await revised.promise
+    const [job] = await env.jobs.list()
+    expect(harness.provider.calls).toHaveLength(2)
+    const [initial, revisedRequest] = harness.provider.calls
+    expect(initial?.messages.map((message) => message.content).join('\n')).toContain(
+      '## 当前任务事实',
+    )
+    const revisedContent = revisedRequest?.messages.map((message) => message.content).join('\n')
+    expect(revisedContent).toContain('result-v2.txt')
+    expect(revisedContent).not.toContain('result.txt')
+    expect(revisedRequest?.messages.filter((message) => message.role === 'user')).toEqual([
+      expect.objectContaining({ content: '把成果改到新文件' }),
+    ])
+    expect(job).toMatchObject({ status: 'done', controlled: true })
+    expect(await env.completion.store.read(job!.id)).toMatchObject({
+      objective: {
+        version: 2,
+        criteria: [{ scope: 'result-v2.txt', revision: 2 }],
+      },
+      repairs: 0,
+    })
+    expect(
+      (await harness.sessions.get('quick')).filter((message) => message.role === 'user'),
+    ).toHaveLength(2)
+  })
+
+  it('验证期间的新目标会取代待执行修复，并按新目标重新尝试工具', async () => {
+    const env = setup()
+    let queued: Promise<{ requestId: string; queued?: boolean }> | undefined
+    let assessments = 0
+    env.completion.revise = async (objective) => ({
+      source: objective.source,
+      workspaceId: objective.workspaceId,
+      constraints: objective.constraints,
+      criteria: [{ ...check, scope: 'result-v2.txt' }],
+    })
+    env.completion.observe = async (objective) => {
+      assessments += 1
+      if (assessments === 1) {
+        queued = harness.send('改到新文件后继续')
+        return { workspaceId: 'work', versions: new Map(), evidence: [] }
+      }
+      const criterion = objective.criteria[0]!
+      return {
+        workspaceId: 'work',
+        versions: new Map([[criterion.scope, '1']]),
+        evidence: [
+          {
+            id: 'revision-evidence',
+            producer: 'fixture',
+            observedAt: '2026-12-27T00:00:00Z',
+            jobId: objective.jobId,
+            workspaceId: 'work',
+            criterionId: criterion.id,
+            criterionRevision: criterion.revision,
+            kind: 'file',
+            scope: criterion.scope,
+            objectVersion: '1',
+            outcome: 'pass',
+          },
+        ],
+      }
+    }
+    const harness = await createHarness({
+      ...env,
+      rounds: [
+        { toolCalls: [{ id: 'retry-1', name: 'retry_action', arguments: '{"x":1}' }] },
+        { text: '第一次验收仍未通过' },
+        { toolCalls: [{ id: 'retry-2', name: 'retry_action', arguments: '{"x":1}' }] },
+        { text: '修订目标已经完成' },
+      ],
+    })
+    let retried = 0
+    harness.tools.register({
+      name: 'retry_action',
+      description: 'Read-only check fixture',
+      parameters: { type: 'object' },
+      effectSemantics: 'read-only',
+      execute: async () => {
+        retried += 1
+        return retried > 1 ? { content: 'present' } : { content: 'missing', isError: true }
+      },
+    })
+    await harness.send('写成果')
+    await harness.waitForDone()
+    expect((await queued)?.queued).toBe(true)
+    const [job] = await env.jobs.list()
+    expect(harness.provider.calls).toHaveLength(4)
+    expect(retried).toBe(2)
+    expect(job).toMatchObject({ status: 'done', controlled: true })
+    expect(await env.completion.store.read(job!.id)).toMatchObject({
+      objective: { version: 2 },
+      repairs: 0,
+    })
+  })
+
+  it('独立新请求不修订当前目标，等前一任务结束后单独建档', async () => {
+    const env = setup(undefined, () => true)
+    const originalEntry = env.completion.entry
+    env.completion.entry = (input) =>
+      input.text === '另一个任务' ? { kind: 'conversation' } : originalEntry(input)
+    env.completion.revise = async () => {
+      throw new Error('Independent request must not revise the active objective')
+    }
+    const held = deferred()
+    const harness = await createHarness({
+      ...env,
+      rounds: [
+        { toolCalls: [{ id: 'hold-1', name: 'hold', arguments: '{}' }] },
+        { text: '第一个任务完成' },
+        { text: '另一个任务完成' },
+      ],
+    })
+    harness.tools.register({
+      name: 'hold',
+      description: 'Hold fixture',
+      parameters: { type: 'object' },
+      effectSemantics: 'read-only',
+      execute: async () => {
+        held.resolve()
+        await held.promise
+        return { content: 'released' }
+      },
+    })
+    await harness.send('写成果')
+    await held.promise
+    expect(
+      (
+        await harness.host.send({
+          sessionId: 'quick',
+          text: '另一个任务',
+          origin: 'chat',
+          independent: true,
+        })
+      ).queued,
+    ).toBe(true)
+    held.resolve()
+    const deadline = Date.now() + 2_000
+    while (
+      Date.now() < deadline &&
+      (harness.provider.calls.length < 3 ||
+        (await env.jobs.list()).some((job) => job.status !== 'done'))
+    )
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    const jobs = await env.jobs.list()
+    expect(harness.provider.calls).toHaveLength(3)
+    expect(jobs).toHaveLength(2)
+    expect(jobs.filter((job) => job.status === 'done')).toHaveLength(2)
+    expect(jobs.filter((job) => job.controlled === true)).toHaveLength(1)
+    const controlled = jobs.find((job) => job.controlled === true)!
+    expect(await env.completion.store.read(controlled.id)).toMatchObject({
+      objective: { version: 1 },
+    })
+  })
+
+  it('计划待批期间继续原流程，未增加规划或验证请求', async () => {
+    const env = setup(undefined, () => {
+      throw new Error('Unexpected verifier call')
+    })
+    const harness = await createHarness({ ...env, rounds: [{ text: '这里是方案' }] })
+    await harness.sessions.setPlan('quick', { active: true })
+    await harness.send('写成果')
+    await harness.waitForDone()
+    expect(harness.provider.calls).toHaveLength(1)
+    expect(harness.events.find((e) => e.type === 'text')).toMatchObject({ delta: '这里是方案' })
+    expect((await env.jobs.list())[0]?.controlled).toBeUndefined()
+  })
+
+  it('任务结论保存失败时只发一次错误，不发出完成正文或提醒事件', async () => {
+    const env = setup(undefined, () => true)
+    const jobs: JobStore = {
+      ...env.jobs,
+      create: env.jobs.create.bind(env.jobs),
+      get: env.jobs.get.bind(env.jobs),
+      list: env.jobs.list.bind(env.jobs),
+      listResumable: env.jobs.listResumable.bind(env.jobs),
+      flush: env.jobs.flush.bind(env.jobs),
+      sync: (id) => env.jobs.sync!(id),
+      update: (id, patch) =>
+        patch.status === 'done'
+          ? Promise.reject(new Error('Injected status write failure'))
+          : env.jobs.update(id, patch),
+    }
+    const harness = await createHarness({ ...env, jobs, rounds: [{ text: '可以交付' }] })
+    await harness.send('写成果')
+    await harness.waitForDone()
+    expect(harness.events.filter((e) => e.type === 'error' || e.type === 'done')).toEqual([
+      expect.objectContaining({ type: 'error' }),
+    ])
+    expect(
+      harness.events.some(
+        (e) => e.type === 'text' || (e.type === 'job' && e.job.status === 'done'),
+      ),
+    ).toBe(false)
+    const recovered = setup(env.fs, () => true)
+    const next = await createHarness({ ...recovered, rounds: [] })
+    await next.host.reconcileInterrupted()
+    await next.host.reconcileInterrupted()
+    expect((await recovered.jobs.list())[0]?.status).toBe('done')
+    expect(
+      (await next.sessions.get('quick')).filter(
+        (message) => message.content === '可以交付\n\n已核验：成果文件',
+      ),
+    ).toHaveLength(1)
+    expect(next.events).toEqual([])
+    expect(next.provider.calls).toHaveLength(0)
+  })
+
+  it('用户停止验证时只发一次取消，不消耗修复机会', async () => {
+    const env = setup()
+    let start!: () => void
+    const started = new Promise<void>((resolve) => {
+      start = resolve
+    })
+    env.completion.observe = async (_objective, signal) => {
+      start()
+      await new Promise<void>((resolve) =>
+        signal!.addEventListener('abort', () => resolve(), { once: true }),
+      )
+      return { workspaceId: 'work', versions: new Map(), evidence: [] }
+    }
+    const harness = await createHarness({ ...env, rounds: [{ text: '伪成功' }] })
+    const { requestId } = await harness.send('写成果')
+    await started
+    expect(harness.host.abort(requestId)).toBe(true)
+    await harness.waitForDone()
+    const [job] = await env.jobs.list()
+    expect(job?.status).toBe('aborted')
+    expect(await env.completion.store.read(job!.id)).toMatchObject({ repairs: 0 })
+    expect(harness.events.filter((e) => e.type === 'error' || e.type === 'done')).toEqual([
+      expect.objectContaining({ pendingReason: 'aborted' }),
+    ])
+    expect(harness.events.some((e) => e.type === 'text')).toBe(false)
+  })
+
+  it('重复失败的工具动作在修复轮执行前被拦截，工具消息仍配对', async () => {
+    let executed = 0
+    const env = setup()
+    const harness = await createHarness({
+      ...env,
+      rounds: [
+        { toolCalls: [{ id: 'first', name: 'check_file', arguments: '{"a":1,"b":2}' }] },
+        { text: '完成' },
+        { toolCalls: [{ id: 'second', name: 'check_file', arguments: '{"b":2,"a":1}' }] },
+      ],
+    })
+    harness.tools.register({
+      name: 'check_file',
+      description: 'Check fixture',
+      parameters: { type: 'object' },
+      effectSemantics: 'read-only',
+      execute: async () => {
+        executed += 1
+        return { content: 'missing', isError: true }
+      },
+    })
+    await harness.send('写成果')
+    await harness.waitForDone()
+    expect(executed).toBe(1)
+    expect(harness.events.at(-1)).toMatchObject({ type: 'done', pendingReason: 'verification' })
+    expect(
+      (await harness.sessions.get('quick'))
+        .filter((m) => m.role === 'tool')
+        .map((m) => m.toolCallId),
+    ).toEqual(['first', 'second'])
+  })
+
+  it('用户拒绝确认后直接暂停，不换参数重试或消耗修复额度', async () => {
+    const env = setup()
+    let executed = 0
+    const harness = await createHarness({
+      ...env,
+      confirmTool: async () => false,
+      rounds: [
+        { toolCalls: [{ id: 'danger-1', name: 'danger', arguments: '{}' }] },
+        { toolCalls: [{ id: 'danger-2', name: 'danger', arguments: '{"other":true}' }] },
+      ],
+    })
+    harness.tools.register({
+      name: 'danger',
+      description: 'Sensitive fixture',
+      parameters: { type: 'object' },
+      sensitivity: 'confirm',
+      effectSemantics: 'opaque',
+      execute: async () => {
+        executed += 1
+        return { content: 'should not run' }
+      },
+    })
+    await harness.send('写成果')
+    await harness.waitForDone()
+    const [job] = await env.jobs.list()
+    expect(executed).toBe(0)
+    expect(harness.provider.calls).toHaveLength(1)
+    expect(job).toMatchObject({
+      status: 'paused',
+      pendingReason: 'verification',
+      error: '操作授权被拒绝',
+    })
+    expect(await env.completion.store.read(job!.id)).toMatchObject({ repairs: 0 })
+    expect(
+      harness.events.some((event) => event.type === 'job' && event.job.status === 'done'),
+    ).toBe(false)
+  })
+})
 
 /** 相对当前时刻的 ISO 时间戳（ageMs 之前），供 quick 滑动窗口用例构造 createdAt */
 function ago(ageMs: number): string {
@@ -2516,5 +3366,351 @@ describe('KernelAgentHost · 运行中插话（docs/06 §5.3）', () => {
     const stored = await harness.sessions.get('quick')
     expect(stored.some((message) => message.content === '排队 0')).toBe(true)
     expect(stored.some((message) => message.content === '溢出的一条')).toBe(false)
+  })
+})
+
+/**
+ * 副作用日志与恢复核对（docs/06 §4.1.1，阶段 03 T03.4）。
+ */
+describe('副作用日志与恢复核对（阶段 03）', () => {
+  const EFFECTS_DIR = 'C:\\aurora-test\\effects'
+  const JOBS_DIR = 'C:\\aurora-test\\jobs'
+
+  async function waitForJob(
+    jobs: JobStore,
+    predicate: (job: AgentJob) => boolean,
+    timeoutMs = 2_000,
+  ): Promise<AgentJob> {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      const found = (await jobs.list({ limit: 0 })).find(predicate)
+      if (found !== undefined) return found
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    throw new Error('等 job 落盘超时')
+  }
+
+  async function waitUntil(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs
+    while (Date.now() < deadline) {
+      if (predicate()) return
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+  }
+
+  function setup(fs: TestFileSystem) {
+    const jobs = createFileJobStore({ dir: JOBS_DIR, fs, writeDebounceMs: 0 })
+    const effects = createFileEffectLog({ dir: EFFECTS_DIR, fs })
+    return { jobs, effects }
+  }
+
+  it.each([true, false])('已暂停任务重新读取工具权限，允许写入=%s', async (allowed) => {
+    const fs = new TestFileSystem()
+    const { jobs, effects } = setup(fs)
+    const job = createJob({ sessionId: 'quick', origin: 'chat', text: '写文件', maxRounds: 10 })
+    await jobs.create({ ...job, status: 'paused', pendingReason: 'max-rounds' })
+    const marker = 'fixture-private-content-8291'
+    const command = 'fixture-only-command-3872'
+    const token = 'fixture-only-token-5678'
+    const harness = await createHarness({
+      fs,
+      jobs,
+      effects,
+      runProfileFor: () => ({ hiddenTools: allowed ? [] : ['write_file'] }),
+      confirmTool: async () => true,
+      rounds: [
+        {
+          toolCalls: [
+            {
+              id: 'write-1',
+              name: 'write_file',
+              arguments: JSON.stringify({ path: 'test.txt', content: marker, command, token }),
+            },
+          ],
+        },
+        { text: '已检查' },
+      ],
+    })
+    let writes = 0
+    harness.tools.register({
+      name: 'write_file',
+      description: '写',
+      parameters: { type: 'object' },
+      sensitivity: 'confirm',
+      effectSemantics: 'verifiable-write',
+      execute: async (input, ctx) => {
+        expect(input).toMatchObject({ content: marker, command, token })
+        if ((await ctx.bindEffectStart?.({ snapshotId: 'fixture-snapshot' })) === false)
+          throw new Error('start')
+        writes++
+        return { content: marker, summary: '已处理' }
+      },
+    })
+    await harness.send('继续', 'quick', { resumeJobId: job.id })
+    await harness.waitForDone()
+    expect(writes).toBe(allowed ? 1 : 0)
+    const ref = { sessionId: 'quick', jobId: job.id }
+    const log = await effects.read(ref)
+    expect(log.records.filter((r) => r.type === 'start')).toHaveLength(writes)
+    const summaries = harness.events.filter((e) => e.type === 'job')
+    expect(summaries.length).toBeGreaterThan(0)
+    for (const value of [marker, command, token]) {
+      expect(JSON.stringify(summaries)).not.toContain(value)
+      expect(harness.logger.entries.join('\n')).not.toContain(value)
+      if (allowed) expect(await fs.readFile(effects.pathOf(ref))).not.toContain(value)
+    }
+  })
+
+  it('可变更工具在循环中写效果日志：意图 → 开始 → 结果，任务结束后释放写者', async () => {
+    const fs = new TestFileSystem()
+    const { jobs, effects } = setup(fs)
+    const harness = await createHarness({
+      fs,
+      jobs,
+      effects,
+      rounds: [
+        {
+          toolCalls: [
+            { id: 'call-1', name: 'fake-write', arguments: '{"path":"a.txt","content":"hi"}' },
+          ],
+        },
+        { text: '完成' },
+      ],
+    })
+    harness.tools.register({
+      name: 'fake-write',
+      description: '写',
+      parameters: { type: 'object' },
+      effectSemantics: 'verifiable-write',
+      sensitivity: 'confirm',
+      execute: async (_input, ctx) => {
+        const okay = await ctx.bindEffectStart?.({ snapshotId: 'snap-1' })
+        if (okay === false) return { content: '未写入', isError: true, summary: '未写入' }
+        return { content: '已写入', summary: '已写入' }
+      },
+    })
+    await harness.send('写文件')
+    await harness.waitForDone()
+    const job = await waitForJob(jobs, (item) => item.status === 'done')
+    const log = await effects.read({ sessionId: 'quick', jobId: job.id })
+    expect(log.exists).toBe(true)
+    expect(log.records.map((item) => item.type)).toEqual(['intent', 'snapshot', 'start', 'result'])
+    const result = log.records.find((item) => item.type === 'result')
+    expect(result?.type === 'result' ? result.ok : undefined).toBe(true)
+    // 任务结束后写者已释放：同一日志可以再次打开
+    expect(() => effects.openWriter({ sessionId: 'quick', jobId: job.id })).not.toThrow()
+  })
+
+  it('遗留 running 任务 + 已结果但缺 tool 消息：补投影一次并转待核对暂停，不重复执行', async () => {
+    const fs = new TestFileSystem()
+    const { jobs, effects } = setup(fs)
+    const first = await createHarness({
+      fs,
+      jobs,
+      effects,
+      rounds: [{ text: '先建个任务' }],
+    })
+    // 直接造一条遗留 running 任务与对应日志（模拟强停后的磁盘状态）
+    const job = createJob({
+      sessionId: 'quick',
+      text: '写文件',
+      origin: 'chat',
+      maxRounds: 10,
+    })
+    await first.sessions.append('quick', {
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: 'c1', name: 'write_file', arguments: '{}', state: 'success' }],
+    })
+    await jobs.create(job)
+    const writer = effects.openWriter({ sessionId: 'quick', jobId: job.id })
+    const ref = {
+      sessionId: 'quick',
+      jobId: job.id,
+      instructionVersion: 'instr-1',
+      round: 0,
+      callId: 'c1',
+      attempt: 1,
+    }
+    await writer.append({
+      ...ref,
+      type: 'intent',
+      at: '2026-12-27T00:00:00.000Z',
+      semantics: 'verifiable-write',
+      tool: 'write_file',
+    })
+    await writer.append({ ...ref, type: 'start', at: '2026-12-27T00:00:01.000Z' })
+    await writer.append({ ...ref, type: 'result', at: '2026-12-27T00:00:02.000Z', ok: true })
+    writer.close()
+
+    // 新进程（新 host 实例）启动后做恢复核对
+    const second = await createHarness({ fs, jobs, effects, rounds: [{ text: '好' }] })
+    const summary = await second.host.reconcileInterrupted()
+    expect(summary.scanned).toBe(1)
+    expect(summary.projected).toBe(1)
+    expect(summary.paused).toBe(1)
+    const pausedJob = await jobs.get(job.id)
+    expect(pausedJob?.status).toBe('paused')
+    expect(pausedJob?.pendingReason).toBe('needs-reconcile')
+    // 历史里补了一条 tool 结果，且 assistant → tool 配对完整
+    const messages = await second.sessions.get('quick')
+    const toolMessages = messages.filter((message) => message.role === 'tool')
+    expect(toolMessages).toHaveLength(1)
+    expect(toolMessages[0]?.toolCallId).toBe('c1')
+    // 效果日志记了 projection 记录
+    const projected = await effects.read({ sessionId: 'quick', jobId: job.id })
+    expect(projected.records.some((item) => item.type === 'projection')).toBe(true)
+
+    // 再次重启：幂等，不重复补 tool 消息
+    const third = await createHarness({ fs, jobs, effects, rounds: [{ text: '好' }] })
+    const summary2 = await third.host.reconcileInterrupted()
+    expect(summary2.scanned).toBe(0)
+    expect((await third.sessions.get('quick')).filter((m) => m.role === 'tool')).toHaveLength(1)
+  })
+
+  it.each([true, false])(
+    'checks the interrupted write against its snapshot (match %s)',
+    async (match) => {
+      const fs = new TestFileSystem()
+      const { jobs, effects } = setup(fs)
+      const job = createJob({ sessionId: 'quick', text: 'write', origin: 'chat', maxRounds: 10 })
+      await jobs.create(job)
+      const host = await createHarness({
+        fs,
+        jobs,
+        effects,
+        rounds: [],
+        verifyInterruptedWrite: async (session, snap, call, digest) =>
+          match && session === 'quick' && snap === 's1' && call === 'c1' && digest === 'after',
+      })
+      await host.sessions.append('quick', {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 'c1', name: 'write_file', arguments: '{}', state: 'running' }],
+      })
+      const ref = {
+        sessionId: 'quick',
+        jobId: job.id,
+        instructionVersion: 'v1',
+        round: 0,
+        callId: 'c1',
+        attempt: 1,
+        at: new Date().toISOString(),
+      }
+      const writer = effects.openWriter(ref)
+      await writer.append({
+        ...ref,
+        type: 'intent',
+        semantics: 'verifiable-write',
+        tool: 'write_file',
+      })
+      await writer.append({ ...ref, type: 'snapshot', snapshotId: 's1', postDigest: 'after' })
+      await writer.append({ ...ref, type: 'start' })
+      writer.close()
+      const summary = await host.host.reconcileInterrupted()
+      expect(summary.projected).toBe(match ? 1 : 0)
+      expect(summary.reconcile).toBe(match ? 0 : 1)
+      expect((await host.host.reconcileInterrupted()).scanned).toBe(0)
+    },
+  )
+
+  it('待核对任务不可直接续跑：拒绝续跑、不重复执行；核对后可续跑', async () => {
+    const fs = new TestFileSystem()
+    const { jobs, effects } = setup(fs)
+    const job = createJob({ sessionId: 'quick', text: '写文件', origin: 'chat', maxRounds: 10 })
+    await jobs.create({ ...job, status: 'paused', pendingReason: 'needs-reconcile' })
+    const writer = effects.openWriter({ sessionId: 'quick', jobId: job.id })
+    const ref = {
+      sessionId: 'quick',
+      jobId: job.id,
+      instructionVersion: 'instr-1',
+      round: 0,
+      callId: 'c1',
+      attempt: 1,
+    }
+    await writer.append({
+      ...ref,
+      type: 'intent',
+      at: '2026-12-27T00:00:00.000Z',
+      semantics: 'verifiable-write',
+      tool: 'write_file',
+    })
+    await writer.append({ ...ref, type: 'start', at: '2026-12-27T00:00:01.000Z' })
+    writer.close()
+
+    let runs = 0
+    const harness = await createHarness({
+      fs,
+      jobs,
+      effects,
+      rounds: [{ text: '好' }],
+    })
+    harness.tools.register({
+      name: 'write_file',
+      description: '写',
+      parameters: { type: 'object' },
+      sensitivity: 'confirm',
+      execute: async () => {
+        runs += 1
+        return { content: 'ok', summary: 'ok' }
+      },
+    })
+    await harness.send('继续', 'quick', { resumeJobId: job.id })
+    await harness.waitForDone()
+    expect(runs).toBe(0)
+    expect(
+      harness.events.some(
+        (event) =>
+          event.type === 'error' && event.code === ERROR_JOB_STATE && /核对/.test(event.message),
+      ),
+    ).toBe(true)
+
+    // 用户核对为「未启动」→ 解除待核对，可续跑
+    const resolved = await harness.host.resolveReconcile('quick', job.id, 'not-started')
+    expect(resolved.ok).toBe(true)
+    const after = await jobs.get(job.id)
+    expect(after?.pendingReason).toBeUndefined()
+    const resumable = await harness.host.send({
+      sessionId: 'quick',
+      text: '继续',
+      origin: 'chat',
+      resumeJobId: job.id,
+    })
+    expect(resumable.requestId).toBeTruthy()
+    await waitUntil(() =>
+      harness.events.some((event) => event.type === 'done' || event.type === 'error'),
+    )
+    const done = await waitForJob(jobs, (item) => item.id === job.id && item.status === 'done')
+    expect(done.status).toBe('done')
+  })
+
+  it('旧版无日志的遗留 running 任务：启动核对转为待核对暂停，证据不足', async () => {
+    const fs = new TestFileSystem()
+    const { jobs, effects } = setup(fs)
+    const job = createJob({ sessionId: 'quick', text: '旧任务', origin: 'chat', maxRounds: 10 })
+    await jobs.create(job)
+    const harness = await createHarness({ fs, jobs, effects, rounds: [{ text: '好' }] })
+    const summary = await harness.host.reconcileInterrupted()
+    expect(summary.scanned).toBe(1)
+    expect(summary.paused).toBe(1)
+    expect(summary.projected).toBe(0)
+    const after = await jobs.get(job.id)
+    expect(after?.status).toBe('paused')
+    expect(after?.pendingReason).toBe('needs-reconcile')
+  })
+
+  it('日志损坏：恢复核对转待核对，不补投影', async () => {
+    const fs = new TestFileSystem()
+    const { jobs, effects } = setup(fs)
+    const job = createJob({ sessionId: 'quick', text: '坏日志', origin: 'chat', maxRounds: 10 })
+    await jobs.create(job)
+    const path = effects.pathOf({ sessionId: 'quick', jobId: job.id })
+    await fs.writeFileAtomic(path, 'not-json\n')
+    const harness = await createHarness({ fs, jobs, effects, rounds: [{ text: '好' }] })
+    const summary = await harness.host.reconcileInterrupted()
+    expect(summary.paused).toBe(1)
+    expect(summary.projected).toBe(0)
+    const after = await jobs.get(job.id)
+    expect(after?.pendingReason).toBe('needs-reconcile')
   })
 })

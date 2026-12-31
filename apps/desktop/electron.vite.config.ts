@@ -10,11 +10,15 @@ const windowEntries = {
   chat: r('src/renderer/chat/index.html'),
   settings: r('src/renderer/settings/index.html'),
   memory: r('src/renderer/memory/index.html'),
+  'activity-review': r('src/renderer/activity-review/index.html'),
+  'agent-memory': r('src/renderer/agent-memory/index.html'),
   onboarding: r('src/renderer/onboarding/index.html'),
   automation: r('src/renderer/automation/index.html'),
   // 插件配置窗口（docs/07 §2.2.2）：设置列表的「配置」入口打开的单例窗口
   'plugin-config': r('src/renderer/plugin-config/index.html'),
   'awareness-glow': r('src/renderer/awareness-glow/index.html'),
+  // 轻声建议（右上角激光 + 极光 + 粒子，独立于侧边提示条）：内部透明浮层
+  'quiet-hint': r('src/renderer/quiet-hint/index.html'),
   // 流光提醒（docs/07 §2.2.3）：一个入口两个窗口，`?layer=glow|card` 决定画哪一层
   banner: r('src/renderer/banner/index.html'),
   // Computer Use（v39，docs/06 §28）：`?layer=overlay|hud` 决定画浮层还是 HUD
@@ -51,6 +55,16 @@ export default defineConfig({
           'extract-worker': r('src/main/extract-worker.ts'),
           'office-worker': r('src/main/office-worker.ts'),
           'plugin-host': r('src/main/plugin-host.ts'),
+          'repo-map-worker': r('src/main/repo-map-worker.ts'),
+          ...(process.env['AURORA_BUILD_EVAL_FILE_PILOT'] === '1'
+            ? { 'eval-file-pilot': r('src/main/tools/eval-file-pilot.ts') }
+            : {}),
+          ...(process.env['AURORA_BUILD_EVAL_BATCH'] === '1'
+            ? { 'eval-batch-verify': r('src/main/tools/eval-batch-verify.ts') }
+            : {}),
+          ...(process.env['AURORA_BUILD_EVAL_AUTO'] === '1'
+            ? { 'eval-auto-runner': r('src/main/tools/eval-auto-runner.ts') }
+            : {}),
         },
       },
     },

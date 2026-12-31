@@ -1,0 +1,21 @@
+using System;
+using System.Windows.Forms;
+using System.IO;
+class AuroraFixture {
+ [STAThread] static void Main() {
+  var f=new Form{Text="AuroraFixture",TopMost=true,StartPosition=FormStartPosition.Manual,Left=12,Top=12,Width=420,Height=360};
+  var t=new TextBox{Dock=DockStyle.Fill,Multiline=true};
+  var g=new Form{Text="Control",StartPosition=FormStartPosition.Manual,Left=480,Top=50};
+  var other=new TextBox{Dock=DockStyle.Fill,Multiline=true};
+  g.Controls.Add(other);
+  f.Controls.Add(t);
+  var events=@"C:\OEM\events.txt";
+  File.WriteAllText(events,"");
+  t.MouseDown+=(s,e)=>File.AppendAllText(events,"click\n");
+  t.TextChanged+=(s,e)=>{File.WriteAllText(@"C:\OEM\readback.txt",t.Text);File.AppendAllText(events,t.Text=="TEST7429"?"complete\n":"change\n");};
+  other.TextChanged+=(s,e)=>File.AppendAllText(events,"other\n");
+  other.MouseDown+=(s,e)=>File.AppendAllText(events,"other\n");
+  f.Shown+=(s,e)=>{g.Show();f.Activate();t.Focus();File.WriteAllText(@"C:\OEM\readback.txt","");};
+  Application.Run(f);
+ }
+}

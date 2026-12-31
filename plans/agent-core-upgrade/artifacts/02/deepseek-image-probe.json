@@ -1,0 +1,10 @@
+{
+  "requestedModel": "deepseek-flash",
+  "status": 200,
+  "modelMatched": true,
+  "syntheticOnly": true,
+  "imageFieldRejected": false,
+  "passed": true,
+  "input": 227,
+  "output": 6
+}

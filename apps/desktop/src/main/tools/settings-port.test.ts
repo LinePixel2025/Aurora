@@ -174,6 +174,28 @@ describe('createSettingsPort 的写入闸门（黑名单 × 顶层分组）', ()
     expect(port.writable('modes.work.guideCompleted').ok).toBe(true)
   })
 
+  it('agent.permissionMode 与免确认模式列表对 AI 只读（T01.5）', async () => {
+    const { store, port } = setup()
+    for (const path of [
+      'agent.permissionMode',
+      'agent.tools.terminal.allowPatterns',
+      'advanced.confirmSensitiveTools',
+    ]) {
+      const check = port.writable(path)
+      expect(check.ok, path).toBe(false)
+    }
+    const outcome = await port.write([
+      { path: 'agent.permissionMode', value: 'auto' },
+      { path: 'agent.tools.terminal.allowPatterns', value: ['*'] },
+      { path: 'advanced.confirmSensitiveTools', value: false },
+    ])
+    expect(outcome.ok).toBe(false)
+    expect(outcome.applied).toEqual([])
+    expect(store.get().agent.permissionMode).toBe('auto')
+    expect(store.get().agent.tools.terminal.allowPatterns).toEqual([])
+    expect(store.get().advanced.confirmSensitiveTools).toBe(false)
+  })
+
   it('用户把 readonlyPrefixes 清空也放不开 modes.work.workspaceDir（硬编码黑名单兜底，P1-01）', () => {
     // 「只从 WRITABLE_PATH_OVERRIDES 删掉」不够 —— 那样会落回「Schema 登记过即默认可写」；
     // 反向也一样：用户配置项只能在默认黑名单之上追加，清空只代表回到默认项。

@@ -23,6 +23,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 }
 
 export interface ImageDisplayPortDeps {
+  allowOutsideReads?: boolean
   /** 会话工作目录（相对路径基准；子代理由装配层剥回父会话） */
   workspaceDirOf: (sessionId: string) => string
   /** 会话边界根；为空 / 不存在时不允许任意路径 */
@@ -115,6 +116,7 @@ async function isAllowedDisplayPath(
   sessionId: string,
   deps: ImageDisplayPortDeps,
 ): Promise<boolean> {
+  if (deps.allowOutsideReads === true) return true
   const declaredBoundary = deps.boundaryRootOf(sessionId)
   if (declaredBoundary !== undefined && (await isExistingDirectory(declaredBoundary))) {
     if (await isWithin(path, declaredBoundary, sessionId)) return true

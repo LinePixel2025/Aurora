@@ -1,0 +1,22 @@
+{
+  "node": "v24.15.0",
+  "platform": "win32",
+  "os": "10.0.26300",
+  "cpu": "AMD Ryzen 9 8940HX with Radeon Graphics        ",
+  "syntheticFiles": 10000,
+  "small": {
+    "topFive": 30,
+    "total": 30,
+    "coldMs": 69,
+    "hotP95Ms": 10,
+    "incomplete": false
+  },
+  "large": {
+    "topFive": 30,
+    "total": 30,
+    "coldMs": 6972,
+    "hotP95Ms": 8,
+    "incomplete": false
+  },
+  "rssDeltaMiB": 35
+}

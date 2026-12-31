@@ -1,0 +1,36 @@
+{
+  "input": [
+    "{\"event\":\"registered\",\"data\":8}",
+    "{\"event\":\"W01\",\"data\":true}",
+    "{\"event\":\"events-before\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\"]}",
+    "{\"event\":\"W02\",\"data\":true}",
+    "{\"event\":\"stale-code\",\"data\":\"E_CU_VIEW_STALE\"}",
+    "{\"event\":\"resolution\",\"data\":[1280,800,1,1]}",
+    "{\"event\":\"W03-stale\",\"data\":true}",
+    "{\"event\":\"W03-fresh\",\"data\":true}",
+    "{\"event\":\"W04\",\"data\":true}",
+    "{\"event\":\"W05\",\"data\":true}",
+    "{\"event\":\"W08-service\",\"data\":true}",
+    "{\"event\":\"events-after\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\",\"click\"]}",
+    "{\"event\":\"W08-input\",\"data\":true}",
+    "change",
+    "change",
+    "change",
+    "change",
+    "change",
+    "change",
+    "change",
+    "complete",
+    "click"
+  ],
+  "desktop": [
+    "BEGIN",
+    "{\"id\":\"W06\",\"shown\":1,\"same\":true,\"pending\":0,\"receipts\":[{\"port\":49696,\"ok\":true},{\"port\":49697,\"ok\":false,\"reason\":\"\u77ed\u65f6\u95f4\u5185\u91cd\u590d\u7684\u63d0\u9192\u5df2\u5408\u5e76\uff08\u672a\u91cd\u590d\u663e\u793a\uff09\"}]}",
+    "{\"id\":\"W07\",\"blocked\":true,\"visible\":true,\"intact\":true,\"writes\":[],\"actions\":[],\"dispatches\":[]}",
+    "{\"started\":true,\"active\":true}",
+    "{\"switched\":true,\"minimized\":true,\"overlay\":true}",
+    "{\"dispatches\":[],\"stopped\":true,\"denied\":true,\"focused\":true,\"restored\":true,\"quick\":true,\"overlay\":false,\"active\":false}",
+    "EXIT 0"
+  ],
+  "stamps": ["e12e9f5d", "f52e9f5d"]
+}

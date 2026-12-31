@@ -18,8 +18,10 @@
  * 项目根边界（docs/06 §11.1）：六个方法都先过 `resolveWithin`（realpath 前缀校验），
  * 越界抛 `PATH_OUTSIDE_CODE`；`run_command` 的 cwd 校验复用**同一个**函数（见 `command-runner.ts`）。
  */
+import { createHash } from 'node:crypto'
 import {
   appendFile,
+  lstat,
   mkdir,
   open,
   readdir,
@@ -46,7 +48,12 @@ import {
   compileGlob,
   matchesGlob,
 } from '@aurora/agent-core'
-import type { SnapshotPort, SnapshotWriteOptions, SnapshotWriteOutcome } from '@aurora/agent-core'
+import type {
+  SnapshotPort,
+  SnapshotWriteOptions,
+  SnapshotWriteOutcome,
+  WriteTextOptions,
+} from '@aurora/agent-core'
 import type {
   DirEntry,
   FilePort,
@@ -98,6 +105,8 @@ export interface OutsideOption {
  */
 export interface WriteOption extends OutsideOption {
   snapshot?: SnapshotWriteOptions
+  /** 快照已捕获、实际写盘之前的持久确认钩子（docs/06 §4.1.1，阶段 03） */
+  beforeWrite?: WriteTextOptions['beforeWrite']
 }
 
 /**
@@ -116,6 +125,8 @@ export interface WorkspaceGuardOptions {
    * getter（会话绑定项目 > 全局当前项目）；不确定会话时传 undefined，按全局回落。
    */
   workspaceRoot?: (sessionId?: string) => string | undefined
+  /** Undefined preserves normal semantics. Null blocks a managed session with an invalid binding. */
+  strictWorkspaceRoot?: (sessionId?: string) => string | null | undefined
   /**
    * 是否启用边界校验。缺省 = `workspaceRoot()` 有值就启用；
    * 显式返回 `false` 时**完全等同于没配根**（用户在设置页关掉了「限制在项目内」）。
@@ -159,6 +170,27 @@ export async function resolveWithin(
   guard?: WorkspaceGuardOptions,
   sessionId?: string,
 ): Promise<string> {
+  const strict = guard?.strictWorkspaceRoot?.(sessionId)
+  if (strict === null) throw new Error('独立工作区绑定不可用。')
+  if (strict !== undefined) {
+    const root = await realpath(strict)
+    if (relative(strict, root) !== '') throw new Error('独立工作区的真实路径已变化。')
+    const target = resolve(root, path)
+    const rel = managedRelative(root, target)
+    let current = root
+    // realpath alone cannot distinguish a missing path from a dangling link.
+    for (const part of rel.split(sep).filter(Boolean)) {
+      current = join(current, part)
+      const info = await lstat(current).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return undefined
+        throw error
+      })
+      if (info?.isSymbolicLink()) throw createPathOutsideError(target, root)
+      if (!info) break
+    }
+    managedRelative(root, await canonicalize(target))
+    return target
+  }
   const target = resolve(path)
   if (allowOutside) return target
   const root = await resolveWorkspaceRoot(guard, sessionId)
@@ -168,6 +200,24 @@ export async function resolveWithin(
     throw createPathOutsideError(target, root)
   }
   return target
+}
+
+function managedRelative(root: string, target: string): string {
+  const rel = relative(root, target)
+  if (
+    rel === '..' ||
+    rel.startsWith(`..${sep}`) ||
+    isAbsolute(rel) ||
+    rel.split(sep).some((part) => {
+      const lower = part.toLowerCase()
+      return (
+        lower.replace(/[. ]+$/, '') === '.git' ||
+        (process.platform === 'win32' && part.includes(':'))
+      )
+    })
+  )
+    throw createPathOutsideError(target, root)
+  return rel
 }
 
 /** 越界判定：唯一的识别方式是错误上的 `code`（message 只给人看，不参与判定） */
@@ -250,6 +300,7 @@ async function canonicalize(target: string): Promise<string> {
  * 「大文件跳过」「时间护栏到点不再扫」这些行为。
  */
 export interface NodeFilePortOptions extends WorkspaceGuardOptions {
+  allowOutsideReads?: boolean
   /**
    * 写前快照端口（docs/06 §11.8，v14）：只用到 `capture` 一个方法。
    *
@@ -324,9 +375,13 @@ export function createNodeFilePort(options: NodeFilePortOptions = {}): NodeFileP
   // 未注入 logger 时为 no-op，主进程装配层会注入真实 logger（根不可用时留痕）
   const guard: WorkspaceGuardOptions = {
     workspaceRoot: options.workspaceRoot,
+    strictWorkspaceRoot: options.strictWorkspaceRoot,
     enforceWorkspace: options.enforceWorkspace,
     logger: options.logger ?? createNoopLogger(),
   }
+  const readGuard = options.allowOutsideReads
+    ? { strictWorkspaceRoot: options.strictWorkspaceRoot }
+    : guard
 
   /**
    * 写前留底（docs/06 §11.8）：把**磁盘上的当前内容**存一份，返回给工具层的结果字段。
@@ -380,7 +435,7 @@ export function createNodeFilePort(options: NodeFilePortOptions = {}): NodeFileP
       const absolutePath = await resolveWithin(
         path,
         options.allowOutside === true,
-        guard,
+        readGuard,
         options.sessionId,
       )
       try {
@@ -444,7 +499,7 @@ export function createNodeFilePort(options: NodeFilePortOptions = {}): NodeFileP
       const absolutePath = await resolveWithin(
         path,
         options?.allowOutside === true,
-        guard,
+        readGuard,
         options?.sessionId,
       )
       const limit = resolveLimit(maxBytes, MAX_EDIT_BYTES)
@@ -496,6 +551,44 @@ export function createNodeFilePort(options: NodeFilePortOptions = {}): NodeFileP
       // 写前快照（docs/06 §11.8）：**必须先留底再写**。顺序不能换 —— 换过来就是"改完才备份"，
       // 备份里已经是新内容，回滚等于没回滚。
       const snapshot = await captureSnapshot(options?.snapshot, absolutePath)
+      // 效果账本绑定（docs/06 §4.1.1，阶段 03）：**快照之后、写盘之前**持久确认
+      // 「快照 + 开始」；失败或返回 false 一律放弃写入（绝不在没有落账的情况下变更文件）。
+      if (options?.beforeWrite !== undefined) {
+        let allowed: boolean | void
+        try {
+          if (snapshot?.id) {
+            if (mode === 'overwrite')
+              snapshot.postDigest = createHash('sha256').update(content).digest('hex')
+            else {
+              try {
+                const size = (await stat(absolutePath)).size
+                if (size <= 8 * 1024 * 1024)
+                  snapshot.postDigest = createHash('sha256')
+                    .update(await readFile(absolutePath))
+                    .update(content)
+                    .digest('hex')
+              } catch (error) {
+                if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+                  snapshot.postDigest = createHash('sha256').update(content).digest('hex')
+              }
+            }
+          }
+          allowed = await options.beforeWrite(snapshot)
+        } catch (error) {
+          throw withPath(
+            `写入前记录操作失败，已放弃写入${snapshot?.id === undefined ? '' : `（已留底快照 ${snapshot.id}）`}`,
+            absolutePath,
+            error,
+          )
+        }
+        if (allowed === false) {
+          throw withPath(
+            `写入前记录操作未通过，已放弃写入${snapshot?.id === undefined ? '' : `（已留底快照 ${snapshot.id}）`}`,
+            absolutePath,
+            new Error('effect log rejected start'),
+          )
+        }
+      }
       const bytes = Buffer.byteLength(content, 'utf8')
       try {
         await mkdir(dirname(absolutePath), { recursive: true })
@@ -521,13 +614,18 @@ export function createNodeFilePort(options: NodeFilePortOptions = {}): NodeFileP
       const absolutePath = await resolveWithin(
         path,
         options?.allowOutside === true,
-        guard,
+        readGuard,
         options?.sessionId,
       )
       try {
         const dirents = await readdir(absolutePath, { withFileTypes: true })
         const entries: DirEntry[] = []
+        const managed =
+          options === undefined
+            ? false
+            : guard.strictWorkspaceRoot?.(options.sessionId) !== undefined
         for (const dirent of dirents) {
+          if (managed && (dirent.isSymbolicLink() || dirent.name.toLowerCase() === '.git')) continue
           const entryPath = join(absolutePath, dirent.name)
           // 单条 stat 失败（权限 / 竞态删除 / 断链）只跳过该条，不让整次列举失败
           let info: Stats
@@ -575,7 +673,7 @@ export function createNodeFilePort(options: NodeFilePortOptions = {}): NodeFileP
       const absoluteRoot = await resolveWithin(
         options.root,
         options.allowOutside === true,
-        guard,
+        readGuard,
         options.sessionId,
       )
       const maxResults = resolveMaxResults(options.maxResults)
@@ -630,7 +728,7 @@ export function createNodeFilePort(options: NodeFilePortOptions = {}): NodeFileP
       const absoluteRoot = await resolveWithin(
         options.root,
         options.allowOutside === true,
-        guard,
+        readGuard,
         options.sessionId,
       )
       const maxResults = resolveMaxResults(options.maxResults)

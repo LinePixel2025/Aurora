@@ -66,6 +66,14 @@ describe('TraceWriter', () => {
           code: 'E_AUTH',
           message: 'Authorization: Bearer sk-secret123456789 failed api_key=abc123',
         },
+        diagnostics: {
+          objectiveVersion: 2,
+          repairs: 1,
+          unresolvedEffects: 0,
+          modelProfileVersion: 'output-1024-v1',
+          parentJobId: 'parent-job',
+          ...{ document: 'FAKE-SECRET-DOCUMENT', stack: 'C:/private/sample.ts' },
+        },
       }),
     )
     writer.write(record({ requestId: 'req-2' }))
@@ -76,6 +84,13 @@ describe('TraceWriter', () => {
     expect(lines).toHaveLength(2)
     const first = JSON.parse(lines[0]!) as AgentTraceRecord
     expect(first.status).toBe('error')
+    expect(first.version).toBe(2)
+    expect(first.diagnostics).toMatchObject({
+      objectiveVersion: 2,
+      repairs: 1,
+      parentJobId: 'parent-job',
+    })
+    expect(lines[0]).not.toMatch(/FAKE-SECRET|private\/sample/)
     expect(first.error?.message).not.toContain('sk-secret')
     expect(first.error?.message).not.toContain('abc123')
     expect((JSON.parse(lines[1]!) as AgentTraceRecord).requestId).toBe('req-2')

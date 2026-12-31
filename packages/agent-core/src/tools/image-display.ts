@@ -32,7 +32,7 @@ export function createShowImageTool(options: ShowImageToolOptions): ToolDefiniti
     description:
       '把本机的一张图片添加到当前对话里供用户查看，适合展示最终成果或阶段性视觉结果。' +
       '通常在任务收尾时调用，一次只展示一张；generate_image 的产物会自动展示，不要对同一张图重复调用。' +
-      '本地文件必须位于当前会话的工作目录边界内，或 Aurora 自己生成的图片目录内。',
+      '可展示项目外的本地图片。',
     parameters: {
       type: 'object',
       properties: {

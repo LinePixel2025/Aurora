@@ -174,6 +174,8 @@ describe('CenterConnector · 连接状态机', () => {
       // 2026-10-18：本端支持远程图片附件（docs/12 §5）
       inputAttachments: true,
       projectManagement: true,
+      // 阶段 03 T03.6：本端支持受限远程续跑（docs/12 §6.6）
+      resumeJob: true,
     })
     expect(JSON.parse(socket.sent[1] as string).type).toBe('status')
   })
@@ -360,6 +362,116 @@ describe('CenterConnector · 命令处理', () => {
       sessionId: 'center-abc',
       text: '看看这张图',
       attachments: [{ fileId: 'f-1', name: '截图.png' }],
+    })
+  })
+
+  it('session.resumeJob：经会话桥回执带新的 agentRequestId；requestId 原样用于重发去重', async () => {
+    const harness = makeConnector()
+    const seen: Array<{ requestId: string; sessionId: string; jobId: string }> = []
+    harness.deps.sessionHandler.handleResumeJob = async (message) => {
+      seen.push(message)
+      return {
+        ok: true,
+        data: {
+          agentRequestId: 'req-resume-1',
+          sessionId: message.sessionId,
+          jobId: message.jobId,
+        },
+      }
+    }
+    harness.connector.start()
+    vi.advanceTimersByTime(1)
+    const socket = harness.lastSocket()
+    socket.emit('open')
+    socket.emit(
+      'message',
+      JSON.stringify({
+        type: 'cmd',
+        cmd: {
+          kind: 'session.resumeJob',
+          requestId: 'web-resume-1',
+          sessionId: 'center-abc',
+          jobId: 'job-1',
+        },
+      }),
+    )
+    // session.resumeJob 走统一的 `runCommand` 外层 await + 内层 await：多等两拍
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(seen).toEqual([{ requestId: 'web-resume-1', sessionId: 'center-abc', jobId: 'job-1' }])
+    expect(socket.lastMessage()).toMatchObject({
+      type: 'result',
+      requestId: 'web-resume-1',
+      ok: true,
+      data: {
+        agentRequestId: 'req-resume-1',
+        sessionId: 'center-abc',
+        jobId: 'job-1',
+      },
+    })
+  })
+
+  it('session.resumeJob：非 center- 会话被前缀闸门拒绝（E_SESSION_NOT_FOUND），不调会话桥', async () => {
+    const harness = makeConnector()
+    const handleResumeJob = vi.fn(async () => ({ ok: true }))
+    harness.deps.sessionHandler.handleResumeJob = handleResumeJob
+    harness.connector.start()
+    vi.advanceTimersByTime(1)
+    const socket = harness.lastSocket()
+    socket.emit('open')
+    socket.emit(
+      'message',
+      JSON.stringify({
+        type: 'cmd',
+        cmd: {
+          kind: 'session.resumeJob',
+          requestId: 'web-resume-2',
+          sessionId: 'quick',
+          jobId: 'job-1',
+        },
+      }),
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(handleResumeJob).not.toHaveBeenCalled()
+    expect(socket.lastMessage()).toMatchObject({
+      type: 'result',
+      requestId: 'web-resume-2',
+      ok: false,
+      error: 'E_SESSION_NOT_FOUND',
+    })
+  })
+
+  it('session.resumeJob：allowRemoteSession=false 被本地闸门拒绝（E_REMOTE_DISABLED）', async () => {
+    const harness = makeConnector({ allowRemoteSession: false })
+    const handleResumeJob = vi.fn(async () => ({ ok: true }))
+    harness.deps.sessionHandler.handleResumeJob = handleResumeJob
+    harness.connector.start()
+    vi.advanceTimersByTime(1)
+    const socket = harness.lastSocket()
+    socket.emit('open')
+    socket.emit(
+      'message',
+      JSON.stringify({
+        type: 'cmd',
+        cmd: {
+          kind: 'session.resumeJob',
+          requestId: 'web-resume-3',
+          sessionId: 'center-abc',
+          jobId: 'job-1',
+        },
+      }),
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(handleResumeJob).not.toHaveBeenCalled()
+    expect(socket.lastMessage()).toMatchObject({
+      type: 'result',
+      requestId: 'web-resume-3',
+      ok: false,
+      error: 'E_REMOTE_DISABLED',
     })
   })
 

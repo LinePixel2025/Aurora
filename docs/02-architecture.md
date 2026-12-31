@@ -48,6 +48,7 @@
 | 首次引导窗口         | WindowManager | 1                       | 向导式                                                                                                                                                  |
 | 插件配置窗口         | WindowManager | 1                       | 单例；插件配置 / 桌面小组件 / 权限 / 管理动作（`plugin-config`），关闭 = 隐藏                                                                          |
 | 流光提醒（banner-glow / banner-card） | WindowManager.showBanner | 各 1     | 两扇内部窗口：整屏穿透光带 + 可点卡片；统一走 `BannerService`，不进 `WINDOW_NAMES`、不写几何持久化                                                |
+| 轻声建议（quiet-hint） | WindowManager（由 `QuietHintSession` 驱动） | 1 | 光标所在显示器工作区右上角的透明置顶浮层：专属弥散极光（`QuietHintAurora`，四周渐隐到桌面）+ 从右上角不断浮现又渐隐的细小白色光点 + 较实的毛玻璃卡片隐现；默认鼠标穿透、仅卡片区域可交互，不可聚焦、不占任务栏；不进 `WINDOW_NAMES`、不写几何、不受侧边提示条启停约束（07「智慧感知与手动记忆」） |
 | 桌面小组件（widget） | `main/plugins/widgets.ts` | ≤ 8        | 插件贡献的无边框透明窗口；默认置顶、`focusable:false`、不占任务栏；布局写 `plugin-widget-layout.json`（不进 settings）                                  |
 | 临时对话框（dialog） | `main/plugins/dialogs.ts` | ≤ 4        | 插件经 `ctx.ui.openDialog` 唤起的可输入窗口；居中、可激活、确定/取消/超时/插件退出即销毁；不写几何、不常驻                                              |
 | 更新说明（update-notice） | WindowManager.showUpdateNotice | 1 | 发现新版本时自动弹出（每版本一次）/ 托盘重开；居中、可激活、可调尺寸、关闭即销毁；渲染 `releaseNotes`，不进 `WINDOW_NAMES`、不写几何（2026-12，07 §2.2.4） |
@@ -70,7 +71,7 @@
 - 探针失败、窗口重新可见、正在加载或 `quitting` 时一律不回收；不新增 IPC 契约，不依赖
   `window:show` 的 query 参数（由 `WindowManager.ensure` 内部恢复缓存处理）。
 
-`awareness-glow`、`banner-glow` / `banner-card`、`update-notice` 与桌面小组件是内部窗口例外：
+`awareness-glow`、`banner-glow` / `banner-card`、`quiet-hint`、`update-notice` 与桌面小组件是内部窗口例外：
 由主进程按自感知状态 / 提醒队列 / 更新状态 / 插件贡献创建，不暴露 `window:*` 操作；
 桌面小组件的 `plugins:widgetMaterial` 事件沿用原通道。`material` 恒为 none，可选 `wallpaper` 携带壁纸在窗口内的 DIP 矩形与平铺标志。动态帧按可见窗口的物理坐标包围框裁切，移动时先重定位缓存，越过预留区再更新裁片；Span 静态壁纸按各显示器物理矩形并集定位，再按目标窗口 DPI 回算，避免混合 DPI 多屏错位。采样进程异常退出后按退避间隔重启。JPEG 仅在首次加载及画面或裁片变化时发送（动态最多 192 KiB，静态最多 384 KiB）。动态帧标记 `live: true`，单独的 `live` 表示透出桌面并清除旧图，null 清除缓存。仅宿主窗口接收壁纸，插件页面只应用分档的文字样式。
 
@@ -133,6 +134,7 @@ metrics-changed` 时提示条重新贴边 + 重算 shape，其余非最大化窗
 | `host`        | 请求生命周期编排、端口消费、摘要恢复、图片双上限 LRU 与本轮图片快照                                     |
 | `trace`       | 纯内存元数据采集器；通过 `traceSink` 交给壳层，不读写文件                                              |
 | `proactive`   | 主动引导触发器注册与调度                                                                              |
+| `jobs`        | Job 展示 / 续跑游标、副作用日志（状态机与追加日志端口）与中断恢复口径（06 §4.1.1）                    |
 
 `agent-core` 不直接依赖 Electron、DOM、MCP SDK、tokenizer 或 Ajv。桌面主进程通过端口注入这些能力；
 未注入时分别使用自研 MCP 客户端、保守字符估算或跳过 schema 校验，便于纯 Node 单测和其它壳层装配。
@@ -218,6 +220,9 @@ chokidar 事件 → FileWatcher 稳定判定 → 分类队列（并发 2）
 ## 6. IPC 契约约定
 
 - 通道命名：`namespace:action`，如 `chat:send`、`settings:get`、`classify:subscribe`。
+- `app:getInfo` 兼容扩展可选字段 `commandIsolation`（`CommandIsolationInfo`：`restricted` /
+  `endpointState` / `available` / `runCommandExposed` / `detail`），不新增通道常量；值由主进程
+  当前受限开关与隔离驱动实时状态生成，供高级设置页安全区文案与 `data-isolation-state` 读取。
 - **Agent 内核加固不新增 IPC 通道**：配置继续走 `settings:*`（Schema v52），请求结果继续走
   `chat:event`，子代理快照继续走既有 `chat:event` / `chat:history` 携带的 DTO。兼容扩展包括
   `done.truncated`、`JobPendingReason='budget'`、估算用量字段、`SubagentSnapshot.evidence`
@@ -336,3 +341,50 @@ chokidar 事件 → FileWatcher 稳定判定 → 分类队列（并发 2）
 - 主进程异常统一捕获并写日志（`userData/logs/`，按天轮转）；渲染层崩溃不拖垮主进程。
 - 降级策略：LLM 不可用 → 提示条 / 交互窗显示状态提示；分类失败 → 文件移入“待分类”；MCP 连接失败 → 标记状态并跳过，不影响主流程。
 - 退出：托盘“退出”为唯一常规出口；所有窗口关闭仅隐藏。
+
+## 智慧感知与手动记忆
+
+awareness:activity / setActivity / clearActivity 查询、开关和清空本地活动。awareness:hint 只推送当前提示至右侧条。awareness:memory / saveMemory 读写手动记忆。后台分析对话复用 chat:history。
+
+awareness:sessions 仅返回最近 30 个文件分析会话的摘要，按需读取对话。
+
+awareness:prepareDraft 接收用户点选的建议，等待主界面加载后通过 awareness:draft 推送可编辑草稿。
+
+awareness:activity 快照包含当前判断状态、模型可用性与最近半小时的请求及答复，用于设置页与后台对话窗口。
+
+awareness:configureActivity 更新切换阈值、历史与截屏授权。awareness:agentMemory 查询前台记忆、启停整理或按 ID 删除。activity-review 为独立窗口，通过原有 window、awareness 和 chat:history 通道读取判断与文件分析对话。
+
+awareness:configureActivity 增加后台整理间隔（分钟）。awareness:agentMemory 支持周期（天）、立即整理、按 ID 编辑和删除，返回上次整理时间。agent-memory 独立窗口使用既有窗口 IPC。定时器由主进程持有，窗口关闭不影响运行。
+
+awareness:organizeBackground 无参数，手动整理全部已授权有效后台记忆，返回源记忆数 notes 和合并后的摘要数 groups。主进程与定时任务共用互斥保护，重复调用不会重复发起模型请求。
+
+## 中断任务核对补充
+
+桌面专用 chat:reconcileJob 仅接收会话、任务、逻辑步骤及核对结论。主进程重新验证归属及暂停状态，仅返回待核对步骤标识、工具名和轮次。Center 不提供确认能力。
+
+阶段 04 的离线装配由内核消费目标与外部验收结果。任务验证暂停沿用现有 job 和终态事件，客户端可读暂停原因。内部证据和工作区版本留在主进程与内核。
+
+## Agent 后台进程预备能力
+
+阶段 06 的句柄表位于主进程 `tools/process-service.ts`，按会话、任务和工作区持有执行宿主对象，接受注入的授权快照和时钟。T06.2 起同文件的 `PersistentProcessService` 接 `sandbox/windows-sandbox.ts` 隔离驱动与内核 `awaitProcessReadiness` 做独立就绪判定；T06.3 起每进程输出进入 `agent-core` 的 256 KiB `ProcessByteBuffer` 环形缓冲（16 KiB 单次读取上限、绝对字节游标）；T06.4 统一 `stopOnce` 幂等收尾与撤权 `reconcile()` 清树；T06.5 经 broker `write` / `closeStdin` NDJSON 命令做管道 stdin 逐次审批写入（异步 ThreadPool 写管道，拒绝/取消/密码提示写 0 字节并释放句柄），PTY 先经支持矩阵验证、未通过即拒绝且无宿主回落。
+
+工具定义在 `agent-core/src/tools/process.ts`（`process_start` / `process_write` / `process_list` / `process_read` / `process_stop`），由 `registerComputerTools` 在内部受限开关开启且隔离驱动就绪时注册（默认 `auto` 工具表不变），`task` 子代理与自动化运行档显式排除。IPC 通道为 `process:list`、`process:stop` 与成对订阅的 `process:changed` 推送，preload 同步字面量镜像；渲染层只在右栏任务面板读取当前会话进程摘要与触发停止。Agent 进程表与用户手动 `TerminalService` 无任何共享句柄或通道。
+
+## 项目地图工作进程（阶段 07）
+
+`repo_map` 通过会话项目解析器取得显式绑定根，主进程将只读查询交给独立 `utilityProcess`。
+工作进程在内存维护有界缓存，读取本地清单与源码，返回候选定位元数据。超时或进程退出时由主进程
+重建端口并降级查询，返回前再检查会话绑定。复用现有工具调用和结果通道。
+
+独立工作区使用桌面 `chat:send` 的本地 `/worktree` 命令入口。主进程管理固定 Git 子命令、工作树归属记录和绑定，
+`session-project.ts` 提供统一根。受管任务的文件路径和隔离命令均以该根校验，权限判断仍走既有策略。
+
+## 可恢复子任务记录（阶段 08）
+
+`agent-core/src/jobs/childTasks.ts` 按父会话和父任务存储带目标版本的任务图与状态事件，复用 `FileSystemPort` 原子写。节点依赖限定在同一任务图，调度从已核验状态计算就绪节点。子任务记录和现有会话工具调用快照各自读取。
+
+桌面在 `chat:childTasks` 读写当前会话的受控子任务图。主进程核对会话、独立工作区和本次任务版本，复用子代理的会话限流器与独立工作区验收端口。渲染层获取状态、实际权限、模型回退和依赖摘要。
+
+## 本地任务诊断（阶段 09）
+
+`trace:list` 从固定本机目录读取轮转记录，主进程校验范围与游标并按允许字段投影。设置窗口可将当前筛选的脱敏结果导出到用户选择的文件。诊断开关控制新采集，历史查询与恢复日志不依赖该开关。

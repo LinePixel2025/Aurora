@@ -9,12 +9,15 @@ import {
   describeError,
   isLlmError,
   matchAllowPatterns,
+  modelOutputProfile,
   type AgentProviderFactory,
   type ChatEvent,
   type ConfirmDecision,
   type LoopProvider,
+  type ModelProfileTarget,
   type ProviderConfig,
   type ProviderModelTarget,
+  type RequestBudget,
   type SessionModelOverride,
 } from '@aurora/agent-core'
 import { createLlmProvider } from './llm-provider.js'
@@ -193,6 +196,13 @@ export interface ProviderFactoryOptions {
    */
   onUsage?: (usage: TokenUsage, meta: { sessionId?: string }) => void
   /**
+   * 模型请求预算（阶段 02 T02.4）：评测 / 受控运行注入**同一个实例**，主对话、
+   * 摘要与子代理经本工厂构造的 provider 共享它，每次 HTTP 尝试前集中预留。
+   * 正常应用不注入。
+   */
+  requestBudget?: RequestBudget
+  modelProfileTarget?: () => ModelProfileTarget | undefined
+  /**
    * 该会话是否使用**严格专用模型**：显式配置但不可用时返回 undefined，
    * 不允许回落到全局档。文件自感知用它保证文件正文不会发给未选择的模型。
    */
@@ -236,7 +246,7 @@ export function createProviderFactory(
   logger: Logger,
   resolveFetch?: () => typeof fetch | undefined,
   options?: ProviderFactoryOptions,
-): AgentProviderFactory {
+) {
   /**
    * 用某个已配置条目构造 provider。
    * 返回 `undefined` 的原因都会记日志（缺 baseUrl / model / 可用 Key），
@@ -304,6 +314,15 @@ export function createProviderFactory(
     // 模型能力与思考等级按**当前生效模型**解析（v23：`llm.providers.<id>.modelParams[model]`，
     // 唯一取值口径 `resolveModelParams`；缺省按 `provider.model` 取，未命中按字段回落默认）。
     const params = resolveModelParams(effectiveConfig)
+    const outputProfile = modelOutputProfile(
+      {
+        protocol: effectiveConfig.type ?? 'openai-compat',
+        providerId,
+        model: effectiveConfig.model,
+      },
+      params.maxOutputTokens,
+      options?.modelProfileTarget?.(),
+    )
 
     // 「思考等级」按用户设置透传给内核；`auto` 约定为「不下发 reasoning_effort」，
     // 在内核边界之前就映射成 undefined —— 其它层不许再判断 `'auto'`。
@@ -314,6 +333,7 @@ export function createProviderFactory(
       apiKey,
       defaultModel: effectiveConfig.model,
       ...(fetchImplOf(resolveFetch) === undefined ? {} : { fetchImpl: fetchImplOf(resolveFetch) }),
+      ...(options?.requestBudget === undefined ? {} : { requestBudget: options.requestBudget }),
       onRetry: (info) =>
         logger.warn(info.reason === undefined ? 'LLM 请求重试' : 'LLM 请求降级重试', {
           providerId,
@@ -336,7 +356,8 @@ export function createProviderFactory(
       // 默认档是**关**（模型级表未命中时 `resolveModelParams` 回落 `false`），与 Schema 一致。
       vision: params.vision === true,
       contextWindow: params.contextWindow,
-      maxOutputTokens: params.maxOutputTokens,
+      maxOutputTokens: outputProfile?.maxOutputTokens ?? params.maxOutputTokens,
+      ...(outputProfile ? { modelProfileVersion: outputProfile.version } : {}),
       ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
     }
   }
@@ -444,11 +465,9 @@ export function createProviderFactory(
   }
 
   return {
-    create(createOptions?: {
-      allowFallback?: boolean
-      sessionId?: string
-      model?: ProviderModelTarget
-    }): ProviderConfig | undefined {
+    create(
+      createOptions?: Parameters<AgentProviderFactory['create']>[0] & { strictProvider?: boolean },
+    ): ProviderConfig | undefined {
       const llm: LlmSettings = settings.get().llm
       // 子代理的固定模型（v46，docs/06 §19.6）：**优先级最高**的显式目标。
       // 不可用（provider 已删 / model 空 / 未配 Key / 官方模型下线）时**回落**会话 / 全局档，
@@ -532,6 +551,7 @@ export function createProviderFactory(
       if (llm.active === officialProviderId) {
         const builtOfficial = buildGlobalOfficial(llm, createOptions?.sessionId)
         if (builtOfficial !== undefined) {
+          if (createOptions?.strictProvider) return builtOfficial
           const localFallback = pickFallback(llm, officialProviderId, createOptions?.sessionId)
           return localFallback === undefined
             ? builtOfficial
@@ -568,7 +588,7 @@ export function createProviderFactory(
       }
       return built
     },
-  }
+  } satisfies AgentProviderFactory
 }
 
 function firstModelOf(provider: LlmProviderConfig): string {
@@ -865,6 +885,7 @@ const LLM_ERROR_CODES = [
   'E_BAD_REQUEST',
   'E_SERVER',
   'E_ABORTED',
+  'E_BUDGET',
   'E_UNKNOWN',
 ] as const
 

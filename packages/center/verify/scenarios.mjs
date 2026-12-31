@@ -313,6 +313,21 @@ function subagentSnapshot() {
   }
 }
 
+async function waitForJobCard(page, step) {
+  await page.waitForFunction(
+    (text) => {
+      const card = document.querySelector('[data-field="chat.job-card"]')
+      if (!card?.textContent.includes(text) || !card.getBoundingClientRect().height) return false
+      for (let el = card; el; el = el.parentElement) {
+        if (Number(getComputedStyle(el).opacity) < 0.99) return false
+      }
+      return true
+    },
+    { timeout: TIMEOUT },
+    step,
+  )
+}
+
 function jobSummary() {
   return {
     id: 'job-verify-1',
@@ -1353,6 +1368,143 @@ export const SCENARIOS = [
           roundShape: /第\s*1\s*\/\s*3\s*轮/.test(reading.text),
         },
         { reading },
+      )
+    },
+  },
+
+  // ── 17b. 受限远程续跑（阶段 03 T03.6，docs/12 §6.6）：能力位 + 点击发出 session.resumeJob ──
+  {
+    name: 'job-resume',
+    async run(ctx) {
+      await fresh(ctx)
+      await openFixtureSession(ctx)
+      ctx.stub.sendEvent(FIXTURE_OPEN_SESSION_ID, {
+        type: 'job',
+        requestId: REQUEST_ID,
+        job: jobSummary(),
+      })
+      await ctx.page.waitForSelector('[data-action="chat.job-resume"]', { timeout: TIMEOUT })
+      const since = ctx.stub.mark()
+      const before = await ctx.page.evaluate(() => {
+        const button = document.querySelector('[data-action="chat.job-resume"]')
+        return {
+          button: button !== null,
+          text: button?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+          hint:
+            document.querySelector('[data-field="chat.job-resume-hint"]')?.textContent?.trim() ??
+            '',
+        }
+      })
+      await ctx.page.click('[data-action="chat.job-resume"]')
+      const cmd = await ctx.stub.waitForCommand('session.resumeJob', {
+        since,
+        timeout: 4000,
+        where: (item) =>
+          item.sessionId === FIXTURE_OPEN_SESSION_ID && item.jobId === 'job-verify-1',
+      })
+      return verdict(
+        {
+          buttonVisible: before.button,
+          buttonText: before.text === '继续',
+          noHintWhenResumable: before.hint === '',
+          commandSent: cmd !== null,
+          commandBound: cmd?.sessionId === FIXTURE_OPEN_SESSION_ID && cmd?.jobId === 'job-verify-1',
+          commandCarriesRequestId: typeof cmd?.requestId === 'string' && cmd.requestId !== '',
+        },
+        { before, cmd },
+      )
+    },
+  },
+
+  ...[
+    ['running', '进行中', '修复资料索引'],
+    ['done', '已完成', '核验资料索引'],
+  ].map(([status, label, step]) => ({
+    name: 'job-verification-' + status,
+    async run(ctx) {
+      await fresh(ctx)
+      await openFixtureSession(ctx)
+      ctx.stub.sendEvent(FIXTURE_OPEN_SESSION_ID, {
+        type: 'job',
+        requestId: REQUEST_ID,
+        job: { ...jobSummary(), status, pendingReason: undefined, lastStep: step },
+      })
+      await waitForJobCard(ctx.page, step)
+      const states = await ctx.page.evaluate((expected) => {
+        const card = document.querySelector('[data-field="chat.job-card"]')
+        return {
+          visible: card?.getBoundingClientRect().height > 0,
+          status:
+            card?.querySelector('[data-field="chat.job-status"]')?.textContent.trim() === expected,
+          noResume: !card?.querySelector('[data-action="chat.job-resume"]'),
+        }
+      }, label)
+      return verdict(states, states)
+    },
+  })),
+  {
+    name: 'job-verification',
+    async run(ctx) {
+      await fresh(ctx)
+      await openFixtureSession(ctx)
+      ctx.stub.sendEvent(FIXTURE_OPEN_SESSION_ID, {
+        type: 'job',
+        requestId: REQUEST_ID,
+        job: { ...jobSummary(), pendingReason: 'verification', error: '待核验：资料索引' },
+      })
+      await waitForJobCard(ctx.page, '待核验：资料索引')
+      const states = await ctx.page.evaluate(() => ({
+        paused: document.body.textContent.includes('验收未通过'),
+        hasReason: document.body.textContent.includes('待核验：资料索引'),
+      }))
+      return verdict(states, states)
+    },
+  },
+
+  // ── 17c. 待核对任务 / 旧客户端无能力：不显示续跑按钮，只留「回桌面」提示 ──
+  {
+    name: 'job-resume-blocked',
+    async run(ctx) {
+      await fresh(ctx)
+      await openFixtureSession(ctx)
+      // 1) 待核对（needs-reconcile）：不显示按钮，提示回桌面核对
+      ctx.stub.sendEvent(FIXTURE_OPEN_SESSION_ID, {
+        type: 'job',
+        requestId: REQUEST_ID,
+        job: { ...jobSummary(), pendingReason: 'needs-reconcile' },
+      })
+      await ctx.page.waitForSelector('[data-field="chat.job-resume-hint"]', { timeout: TIMEOUT })
+      const reconcile = await ctx.page.evaluate(() => ({
+        button: document.querySelectorAll('[data-action="chat.job-resume"]').length,
+        hint:
+          document.querySelector('[data-field="chat.job-resume-hint"]')?.textContent?.trim() ?? '',
+      }))
+      // 2) 旧客户端摘掉 resumeJob 能力位（status 整体覆盖）：按钮消失，提示回桌面 / 升级
+      ctx.stub.resetStatus()
+      ctx.stub.pushStatus({ center: { resumeJob: undefined } })
+      ctx.stub.sendEvent(FIXTURE_OPEN_SESSION_ID, {
+        type: 'job',
+        requestId: REQUEST_ID,
+        job: jobSummary(),
+      })
+      await ctx.page.waitForFunction(
+        () => document.querySelector('[data-action="chat.job-resume"]') === null,
+        { timeout: TIMEOUT },
+      )
+      const legacy = await ctx.page.evaluate(() => ({
+        button: document.querySelectorAll('[data-action="chat.job-resume"]').length,
+        hint:
+          document.querySelector('[data-field="chat.job-resume-hint"]')?.textContent?.trim() ?? '',
+      }))
+      return verdict(
+        {
+          reconcileNoButton: reconcile.button === 0,
+          reconcileHintToDesktop:
+            reconcile.hint.includes('核对') && reconcile.hint.includes('桌面'),
+          legacyNoButton: legacy.button === 0,
+          legacyHintToDesktop: legacy.hint.includes('桌面'),
+        },
+        { reconcile, legacy },
       )
     },
   },

@@ -15,7 +15,12 @@ import {
   createAutomationRunTool,
   type AutomationManagePort,
 } from '../tools/automation-tools.js'
-import { filterTools, ToolRegistry } from '@aurora/agent-core'
+import {
+  filterTools,
+  PROCESS_TOOL_NAMES,
+  REPO_MAP_TOOL_NAME,
+  ToolRegistry,
+} from '@aurora/agent-core'
 import { isAutomationSession } from './session-id.js'
 import { AUTOMATION_PERSONA, AUTOMATION_RUN_CONTEXT, automationRunProfile } from './run-profile.js'
 
@@ -39,13 +44,17 @@ describe('automationRunProfile', () => {
     expect(profile).toBeDefined()
     expect(profile?.persona).toBe(AUTOMATION_PERSONA)
     expect(profile?.runContext).toBe(AUTOMATION_RUN_CONTEXT)
-    expect(profile?.hiddenTools).toEqual(AUTOMATION_WRITE_TOOL_NAMES)
+    expect(new Set(profile?.hiddenTools)).toEqual(
+      new Set([...AUTOMATION_WRITE_TOOL_NAMES, ...PROCESS_TOOL_NAMES, REPO_MAP_TOOL_NAME]),
+    )
     // 四个写类工具都在摘除名单里；只读的 list / history 保留（能看不能改）
     expect([...(profile?.hiddenTools ?? [])]).toEqual([
       'automation_create',
       'automation_update',
       'automation_delete',
       'automation_run',
+      ...PROCESS_TOOL_NAMES,
+      REPO_MAP_TOOL_NAME,
     ])
   })
 

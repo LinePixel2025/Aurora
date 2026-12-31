@@ -23,6 +23,10 @@ export const IPC = {
     exportRedacted: 'settings:exportRedacted',
     changed: 'settings:changed',
   },
+  trace: {
+    list: 'trace:list',
+    exportPage: 'trace:exportPage',
+  },
   mode: {
     list: 'mode:list',
     set: 'mode:set',
@@ -121,6 +125,12 @@ export const IPC = {
     /** shell 退出推送：{ terminalId, exitCode } */
     exit: 'terminal:exit',
   },
+  /** 阶段 06 T06.6：Agent 持久后台进程摘要 / 用户停止 / 变更推送（on/off 成对）。 */
+  process: {
+    list: 'process:list',
+    stop: 'process:stop',
+    changed: 'process:changed',
+  },
   window: {
     show: 'window:show',
     hide: 'window:hide',
@@ -162,6 +172,7 @@ export const IPC = {
     draft: 'subagents:draft',
   },
   chat: {
+    childTasks: 'chat:childTasks',
     send: 'chat:send',
     abort: 'chat:abort',
     history: 'chat:history',
@@ -217,6 +228,7 @@ export const IPC = {
     turnChanges: 'chat:turnChanges',
     /** Job（任务）列表 / 续跑 / 取消（v15，docs/06 §4.1） */
     jobs: 'chat:jobs',
+    reconcileJob: 'chat:reconcileJob',
     resumeJob: 'chat:resumeJob',
     cancelJob: 'chat:cancelJob',
     /**
@@ -398,6 +410,21 @@ export const IPC = {
   },
   /** 文件自感知（v28，docs/06 §26） */
   awareness: {
+    sessions: 'awareness:sessions',
+    configureActivity: 'awareness:configureActivity',
+    organizeBackground: 'awareness:organizeBackground',
+    agentMemory: 'awareness:agentMemory',
+    activity: 'awareness:activity',
+    setActivity: 'awareness:setActivity',
+    clearActivity: 'awareness:clearActivity',
+    hint: 'awareness:hint',
+    hintInteractive: 'awareness:hintInteractive',
+    dismissHint: 'awareness:dismissHint',
+    previewHint: 'awareness:previewHint',
+    prepareDraft: 'awareness:prepareDraft',
+    draft: 'awareness:draft',
+    memory: 'awareness:memory',
+    saveMemory: 'awareness:saveMemory',
     status: 'awareness:status',
     records: 'awareness:records',
     notes: 'awareness:notes',

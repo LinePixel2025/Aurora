@@ -82,6 +82,10 @@ export function pendingReasonLabel(reason: string): string {
       return '已达轮次上限'
     case 'aborted':
       return '已被取消'
+    case 'needs-reconcile':
+      return '需先核对上次操作'
+    case 'verification':
+      return '验收未通过'
     default:
       return reason
   }

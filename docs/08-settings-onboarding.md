@@ -2,11 +2,11 @@
 
 状态：`已定稿`（v1 基线）
 
-## 1. 配置 Schema（config.json，v54）
+## 1. 配置 Schema（config.json，v55）
 
 ```jsonc
 {
-  "version": 54,
+  "version": 55,
   "general": {
     "language": "zh-CN",
     "launchAtLogin": false,
@@ -348,6 +348,8 @@
     "speak": true, // v38：语音朗读总闸（仍需 tts 已配置）
     "size": "standard", // v38：compact / standard / large —— 按显示器宽度比例取卡宽并流体放大字号（2026-11-01 放大）
     "durationMs": 6000, // v38：停留时长（2000–30000）
+    "quietHintDurationMs": 120000, // v55：轻声提醒停留时长（15000–600000，悬停暂停计时）
+    "quietHintParticles": true, // v55：轻声提醒的柔光粒子光尘开关
     "smartEnabled": false, // v40：智慧提醒总开关（免打扰期先攒后汇总）
     "smartDelayMinutes": 0, // v44：期结束后延迟 N 分钟再汇总（0–120，0 = 立即）
     "taskDoneEnabled": true, // v41：Agent 正常收敛后的「任务完成」提醒
@@ -741,12 +743,17 @@
   provider + model，严格使用该选择，不可用时暂停而不是回落。整组在 `SETTINGS_READONLY_PREFIXES` 里：
   它同时改变文件读取范围、数据出网与后台任务，AI 不得自行开启或放宽。
   内嵌图片是否真正读取由有效后台模型的 `vision` 决定；运行状态会如实显示「已开启 / 仅分析文字」。
-- `notifications`（**v37 新增，v38 / v40 / v41 / v42 / v44 扩展**，见 07 §4）：提醒通道与细节。
+- `notifications`（**v37 新增，v38 / v40 / v41 / v42 / v44 / v55 扩展**，见 07 §4）：提醒通道与细节。
   `channel`：`system`（默认，系统通知中心）/ `banner`（流光提醒）/ `both`（两条都发）/
   `off`（不打扰，只记日志）；`sound` / `volume` / `speak` / `size` / `durationMs`（v38）：
   流光提醒的提示音、音量（0–100）、语音朗读、卡片大小（`compact` / `standard` / `large`：
   按显示器宽度比例取卡宽 + 流体字号，2026-11-01 起整体放大、v40 起三档视觉差异拉开；
   取值与默认值未变）与停留时长（2–30s）。
+  `quietHintDurationMs`（**v55**，默认 120000，15–600 秒）是轻声建议浮层的停留时长，悬停时暂停、
+  移开后重新计满；`quietHintParticles`（**v55**，默认 `true`）控制轻声建议的柔光粒子光尘。
+  两者只控制轻声建议的展示，不改变触发模型与数据源；轻声建议总开关仍是 `PersonalContext`
+  的 `personal.json.agentSuggestions`（与智慧感知页同一开关，经 `awareness:setActivity` 修改，
+  不另建第二份配置）。两字段均为扁平叶子，被 `notifications.*` 通配覆盖。
   `customSoundPath`（**v42**）：自定义提示音文件的绝对路径，空串 = 默认提示音
   （2026-11-14 起对齐 Windows 11 风格的两音下行合成音，见 07 §2.2.3 R4）。
   播放时主进程只读**设置里这条路径**（`notifications:readSound`，不接受渲染层传路径）：
@@ -890,7 +897,7 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
 - 读取：`get()` 返回**深拷贝**（调用方可安全改写，用于设置页 / 迁移等低频路径）；
   `snapshot()` 返回**只读的当前快照**，供 agent loop 的每轮 getter（v34 起只有
   `maxParallelCalls` 一项）热路径使用，避免每轮深拷贝整份配置。两者只差拷贝成本，语义都是"当前值"。
-- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 54`：
+- 迁移：`version` 字段 + `migrations` 链式执行。当前 `CONFIG_VERSION = 55`：
   `v0 → v1`（补齐 version、扁平字段归一、`llm.apiKey → apiKeyEnc`）、
   `v1 → v2`（补齐 `modes.classroom.classification` 与 `advanced.confirmSensitiveTools`）、
   `v2 → v3`（补齐 `modes.classroom.schedule.classisland`）、
@@ -1053,11 +1060,14 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
   缺失或非法时全部回落 `true`，已有合法值原样保留；`general.chat` 缺失时不凭空造半截对象，
   交给默认配置兜底。升级后保持“终端、子代理、浏览器、MCP、电脑操作、Office、文件、其他与归档”
   全部展示。
-  五十四条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
+  `v54 → v55`（**轻声提醒展示偏好**）：为已有 `notifications` 补 `quietHintDurationMs: 120000`
+  与 `quietHintParticles: true`；缺失或非法值回落默认，已有合法值原样保留。缺失 `notifications`
+  组时不凭空造半截对象，交给 Schema 默认兜底。
+  五十五条迁移都**幂等且不覆盖用户已写入的值**（`v17 → v18` 例外：它**刻意**改写旧默认哨兵，
   方向是放宽；`v25 → v26` 同样刻意改写，但**只往上抬**；`v33 → v34` 则是刻意**删字段**），
   重复执行结果一致 ——
   `pnpm verify` 的迁移条数断言
-  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **54** 条。
+  （`v0 → 当前版本的迁移条数 === CONFIG_VERSION`）随之变为 **55** 条。
 - 凭据：`apiKeyEnc` / `envEnc` / `headersEnc` 用 **safeStorage** 加密后落盘；日志、错误上报、配置导出时一律脱敏（`***`）。
 
 ## 3. 首次安装引导流程
@@ -1244,20 +1254,24 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
     与普通会话走同一批量归档 / 删除路径）、
     `modes` 模式（**自动化总开关区组（v19，`automations.enabled`，不跟模式门控）** + 模式卡 +
     ClassRoom 区组 + Work 区组，见 §7）、
-    **`notifications` 提醒（v37 新增，v38 / v40 / v41 / v42 / v44 扩展；2026-10-25 聚合定时提醒与勿扰时段）**：
-    自上而下六个区组 —— ①「默认提醒方式」四选一；②「流光提醒」细节
+    **`notifications` 提醒（v37 新增，v38 / v40 / v41 / v42 / v44 / v55 扩展；2026-10-25 聚合定时提醒与勿扰时段）**：
+    自上而下七个区组 —— ①「默认提醒方式」四选一；②「流光提醒」细节
     （提示音 / 自定义音效（v42：选择文件 / 恢复默认）/ 音量 / 朗读 / 弹窗大小 / 停留时长，
     非流光通道时置灰）；
-    ③「智慧提醒」（v40：总开关 / 免打扰时段 / 上课期间 / Agent 总结；
+    ③「轻声提醒」（v55：右上角轻声建议总开关（与「智慧感知」页同一 `agentSuggestions` 状态）/
+    停留时长 `quietHintDurationMs`（预设 30 秒 / 1 分钟 / 2 分钟 / 5 分钟 + 15–600 秒滑杆）/
+    粒子光尘 `quietHintParticles` / 「预览效果」按钮；标题下展示后台模型与数据范围提示，
+    不受默认提醒通道置灰影响，也不产生提示音或朗读）；
+    ④「智慧提醒」（v40：总开关 / 免打扰时段 / 上课期间 / Agent 总结；
     v44：「结束后延迟投递」滑杆 0–120 分钟，0 显示「立即」，总开关关闭时置灰）；
-    ④**「任务完成提醒」**（v41：`taskDoneEnabled` 总开关 +
+    ⑤**「任务完成提醒」**（v41：`taskDoneEnabled` 总开关 +
     `taskDoneBackgroundOnly`「仅主界面不在前台时提醒」，总开关关闭时后者置灰）；
-    ⑤**「定时提醒」**：自动化总开关（`automations.enabled`，常显）+ 课前提醒三件套
+    ⑥**「定时提醒」**：自动化总开关（`automations.enabled`，常显）+ 课前提醒三件套
     （`modes.classroom.preClassReminder` / `preClassLeadMinutes` / `preClassOpenFolder`，
     与「模式」页 / 主界面自动化页**同一字段**，写盘回传完整 `modes` 子树；
     门控同 §6.1 —— 非 ClassRoom 模式或课表无节次时控件不进 DOM，换成
     `data-empty="modes.classroom.preClassReminder"` 说明）；
-    ⑥**「勿扰时段」**（`advanced.quietHours.start` / `.end`，与「通用」页同一字段与保存语义，
+    ⑦**「勿扰时段」**（`advanced.quietHours.start` / `.end`，与「通用」页同一字段与保存语义，
     留空 = 不启用，只填开始按默认「07:00」补全；起止用时间轮盘，见 07 §2.5）；
     页尾「发送测试提醒」按钮
     （细节见 07 §2.2.3 / §4）。锚点 `notifications.channel.<key>` /
@@ -1265,8 +1279,11 @@ provider id（`llm.providers.<id>` / `tts.providers.<id>` / `stt.providers.<id>`
     `.duration.<ms>` /
     `notifications.taskDoneEnabled` / `.taskDoneBackgroundOnly` /
     `notifications.smartDelayMinutes` /
+    `notifications.quietHint.enabled` / `.durationMs`（含 `notifications.duration.<ms>` 预设）/
+    `.particles` / `.preview` /
     `notifications.test`，截图场景 `settings-notifications.png`（通道）、
     `settings-notifications-style.png`（细节区，拍前把通道切到流光以显示可用态）、
+    `settings-notifications-hint.png`（轻声提醒区组）与
     `settings-notifications-smart.png`（智慧提醒区组）与
     `settings-notifications-schedule.png`（定时提醒 + 勿扰区组，课前提醒按
     「三控件或 data-empty 二选一」断言）；任务完成区组的默认值 / 置灰由
@@ -1618,3 +1635,23 @@ plugins: {
   只写上述布局文件，不新增权限 / 插件 API。
 - 设置重置不会卸载插件；`plugins.enabled` 回到默认 `true`，已安装插件与信任状态保留。
 - 设置页 UI 见 [07 §8](./07-ui-spec.md)。
+
+## 智慧感知与手动记忆
+
+智慧感知和手动记忆独立于 config.json。userData 下的 personal.json 保存本地活动和记忆启用偏好，默认均关闭。MEMORY.md 为 UTF-8 纯文本，最多 8000 个 UTF-16 码元，保存空白清空。启用后正文会随普通会话发送至当前模型。
+
+轻声建议以 personal.json 的 agentSuggestions 单独授权，旧版本地 activity 不自动升级。开启后近期操作、未完成工作及启用的记忆会发送至所选后台模型，可能产生用量。轻声建议通过独立的右上角专属极光浮层展示，不依赖 `general.edgeBar.enabled` 或提示条当前可见性，也不新增 config.json 字段。
+
+personal.json 另存 switchThreshold（1–50，默认 5）、allowHistory、allowScreenshot、agentMemory（均默认关闭）。前台任务完成后提炼使用该任务的会话模型，后台仅用所选后台模型。新增窗口名称不改变 config.json 字段或版本。
+
+personal.json 增加 indexMinutes（1–1440，默认 30）、organizeDays（1–365，默认 15）、indexedAt 和 organizedAt（上次成功时间，毫秒）。缺失时按默认值处理，首次启用时整理一次。前台周期随 Agent 记忆启停，使用当前主模型，全局、各项目独立整理。后台随轻声建议或已授权文件分析启停，仅使用显式选定的后台模型，不回退到主模型。
+
+### Agent 升级的离线验证边界
+
+权限档与命令执行环境分别判断。本轮保持 v55 和现有默认值，设置收紧后旧工具引用也须重新判定。未通过正反例的受限执行环境不向用户开放。
+
+### 权限档与执行环境（阶段 01）
+
+- 配置仍为 v55，`agent.permissionMode` 默认 `auto`、`advanced.confirmSensitiveTools` 默认 `false`；没有新增配置字段或迁移。旧配置缺 `permissionMode` 时由既有 `v12 → v13` 迁移补 `confirm`，用户显式三档原样保留，二次加载稳定。
+- `agent.permissionMode`、`agent.tools.terminal.allowPatterns`、`advanced.confirmSensitiveTools` 仍在 `SETTINGS_READONLY_PREFIXES`，`set_setting` 一律拒绝，无法通过工具放宽。受限执行开关是测试环境变量，不进设置页，也不作为用户可配置默认值。
+- 设置页安全区说明直接读取 `app:getInfo` 的 `commandIsolation`（由主进程当前受限开关与实际隔离驱动状态生成，不由渲染层猜测），`data-isolation-state` 属性标识当前状态以便探针核对两端一致。四种口径各一句：驱动未就绪且受限未开时说明保持现有权限档与未自动启用；驱动就绪且受限未开时说明驱动可用但默认未启用；受限已开且驱动就绪时说明命令在私有隔离副本运行且写盘与外部工具仍禁用；受限已开但驱动不可用时明确“命令隔离驱动不可用，受限命令保持拒绝”。`pnpm verify` 与冒烟仍需在交付前执行。

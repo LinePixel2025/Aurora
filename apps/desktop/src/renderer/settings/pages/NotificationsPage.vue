@@ -27,8 +27,13 @@ import PreferenceSwitch from '../components/PreferenceSwitch.vue'
  * 写盘注意：`settings:update` 是**顶层浅合并**，`modes` / `advanced` 必须回传完整子树
  * （丢子树 = 静默丢字段，同主界面自动化页 `BUILTIN_SETTING_KEYS` 的口径）。
  */
-import { computed, ref } from 'vue'
-import type { BannerCardSize, NotificationTestResult, ReminderChannel } from '@aurora/shared'
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import type {
+  ActivitySnapshot,
+  BannerCardSize,
+  NotificationTestResult,
+  ReminderChannel,
+} from '@aurora/shared'
 import PreferenceButton from '../components/PreferenceButton.vue'
 import AppToast from '../../shared/components/AppToast.vue'
 import PreferenceRow from '../components/PreferenceRow.vue'
@@ -86,6 +91,13 @@ const DURATIONS: ReadonlyArray<{ value: number; label: string }> = [
   { value: 4000, label: '4 秒' },
   { value: 6000, label: '6 秒' },
   { value: 10000, label: '10 秒' },
+]
+
+const QUIET_HINT_DURATIONS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 30_000, label: '30 秒' },
+  { value: 60_000, label: '1 分钟' },
+  { value: 120_000, label: '2 分钟' },
+  { value: 300_000, label: '5 分钟' },
 ]
 
 const notifications = computed(() => settingsStore.settings?.notifications ?? null)
@@ -160,6 +172,95 @@ async function save(patch: Partial<NonNullable<typeof notifications.value>>): Pr
   error.value = null
   message.value = '已保存，下一条提醒立即按新设置生效'
 }
+
+// ───────────────────────── 轻声提醒（与「智慧感知」页同一 agentSuggestions 开关） ─────────────────────────
+
+const quietHintActivity = shallowRef<ActivitySnapshot | null>(null)
+const quietHintSaving = ref(false)
+const previewingHint = ref(false)
+const quietHintEnabled = computed(() => quietHintActivity.value?.enabled ?? false)
+const quietHintDurationMs = computed(() => notifications.value?.quietHintDurationMs ?? 120_000)
+const quietHintParticles = computed(() => notifications.value?.quietHintParticles ?? true)
+const quietHintModelError = computed(() => quietHintActivity.value?.modelError ?? '')
+const quietHintModelLabel = computed(() => {
+  const current = settingsStore.settings
+  const background = current?.fileAwareness.backgroundModel
+  if (background !== undefined && background.providerId.trim() !== '') {
+    return `${background.providerId} / ${background.model}`
+  }
+  return current?.llm.active ? `${current.llm.active}（全局模型）` : '未配置'
+})
+
+let quietHintStatusTimer: ReturnType<typeof setInterval> | undefined
+
+async function refreshQuietHintActivity(): Promise<void> {
+  try {
+    const result = await window.aurora.awareness.activity()
+    if (result.ok) quietHintActivity.value = result.value
+  } catch {
+    // 状态读取失败不阻塞提醒页其它配置
+  }
+}
+
+async function saveQuietHintEnabled(enabled: boolean): Promise<void> {
+  if (quietHintSaving.value) return
+  error.value = null
+  if (enabled && quietHintModelError.value !== '') {
+    error.value = `${quietHintModelError.value}（可在「智慧感知」页设置）`
+    return
+  }
+  quietHintSaving.value = true
+  try {
+    const result = await window.aurora.awareness.setActivity(enabled)
+    if (!result.ok) {
+      error.value = result.message
+      return
+    }
+    quietHintActivity.value = result.value
+    message.value = enabled ? '轻声提醒已开启（与智慧感知页同步）' : '轻声提醒已关闭'
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    quietHintSaving.value = false
+  }
+}
+
+async function previewQuietHint(): Promise<void> {
+  if (previewingHint.value) return
+  previewingHint.value = true
+  error.value = null
+  try {
+    const result = await window.aurora.awareness.previewHint()
+    if (!result.ok || !result.value) {
+      error.value = result.ok ? '轻声提醒预览未能显示' : result.message
+      return
+    }
+    message.value = '已在右上角显示示例轻声提醒（不会改动开关状态）'
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    previewingHint.value = false
+  }
+}
+
+function formatQuietHintDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 60) return `${seconds} 秒`
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  return rest === 0 ? `${minutes} 分钟` : `${minutes} 分 ${rest} 秒`
+}
+
+onMounted(() => {
+  void refreshQuietHintActivity()
+  quietHintStatusTimer = setInterval(() => {
+    if (!document.hidden) void refreshQuietHintActivity()
+  }, 5000)
+})
+
+onUnmounted(() => {
+  if (quietHintStatusTimer !== undefined) clearInterval(quietHintStatusTimer)
+})
 
 // ───────────────────────── 定时提醒（自动化总开关 + 课前提醒三件套） ─────────────────────────
 
@@ -495,6 +596,98 @@ function describeTest(result: NotificationTestResult): string {
       </PreferenceRow>
     </section>
 
+    <section class="section-card" data-field="notifications.hint">
+      <div class="channel-heading">
+        <h2 class="section-title">
+          轻声提醒<PreferenceHelp
+            label="轻声提醒"
+            text="独立于默认提醒方式，在屏幕右上角浮出，无提示音。"
+          />
+        </h2>
+        <PreferenceButton
+          size="sm"
+          variant="ghost"
+          :disabled="previewingHint"
+          data-field="notifications.quietHint.preview"
+          @click="previewQuietHint"
+        >
+          {{ previewingHint ? '显示中…' : '预览效果' }}
+        </PreferenceButton>
+      </div>
+      <p class="section-desc">
+        应用、文件名、未完工作及启用的记忆会发给后台模型，相关行为可能存为记忆。
+      </p>
+
+      <PreferenceRow
+        data-field="notifications.quietHint.enabled"
+        label="开启轻声提醒"
+        hint="与智慧感知页同一开关；关闭后不再浮出"
+      >
+        <PreferenceSwitch
+          :checked="quietHintEnabled"
+          :disabled="quietHintActivity === null || quietHintSaving"
+          @change="saveQuietHintEnabled(($event.target as HTMLInputElement).checked)"
+        />
+      </PreferenceRow>
+
+      <PreferenceRow
+        as="div"
+        data-field="notifications.quietHint.durationMs"
+        label="停留时长"
+        hint="移开鼠标后重新计满，最短 15 秒"
+      >
+        <div class="duration-row quiet-hint-duration-row">
+          <div class="pref-segments" role="group" aria-label="轻声提醒停留时长">
+            <button
+              v-for="item in QUIET_HINT_DURATIONS"
+              :key="item.value"
+              type="button"
+              class="seg-option"
+              :class="{ active: quietHintDurationMs === item.value }"
+              :aria-pressed="quietHintDurationMs === item.value"
+              :data-field="`notifications.quietHint.duration.${item.value}`"
+              @click="save({ quietHintDurationMs: item.value })"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+          <input
+            class="duration-range"
+            type="range"
+            min="15000"
+            max="600000"
+            step="15000"
+            aria-label="轻声提醒停留时长滑杆"
+            :value="quietHintDurationMs"
+            @change="
+              save({ quietHintDurationMs: Number(($event.target as HTMLInputElement).value) })
+            "
+          />
+          <span class="tiny muted mono duration-value quiet-hint-duration-value">
+            {{ formatQuietHintDuration(quietHintDurationMs) }}
+          </span>
+        </div>
+      </PreferenceRow>
+
+      <PreferenceRow
+        data-field="notifications.quietHint.particles"
+        label="粒子光尘"
+        hint="白色小光点从右上角浮现渐隐，关闭可隐藏"
+      >
+        <PreferenceSwitch
+          :checked="quietHintParticles"
+          @change="save({ quietHintParticles: ($event.target as HTMLInputElement).checked })"
+        />
+      </PreferenceRow>
+
+      <p v-if="quietHintModelError" class="quiet-hint-note is-warning">
+        {{ quietHintModelError }}（可在「智慧感知」页设置）
+      </p>
+      <p v-else class="quiet-hint-note" data-field="notifications.quietHint.material">
+        后台模型 · {{ quietHintModelLabel }} · 应用与文件名会发给模型
+      </p>
+    </section>
+
     <section
       class="section-card"
       :class="{ dormant: !smartEnabled }"
@@ -787,5 +980,24 @@ function describeTest(result: NotificationTestResult): string {
 .duration-range {
   width: 160px;
   accent-color: var(--aurora-blue);
+}
+
+.quiet-hint-duration-row {
+  justify-content: flex-end;
+}
+
+.quiet-hint-duration-value {
+  min-width: 62px;
+}
+
+.quiet-hint-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.quiet-hint-note.is-warning {
+  color: var(--status-error);
 }
 </style>

@@ -124,6 +124,7 @@ pnpm package          # 构建 + electron-builder NSIS 安装包
   （134 checks，仅
   `chat-model-picker` 红；**两个 Computer Use 内部窗口必须显式列进 `AURORA_CAPTURE_WINDOWS`** ——
   按 `target.name` 精确过滤，漏了它们只会得到 111 条，看起来「少了两张」）
+  （若只验轻声建议右上角激光极光浮层：`AURORA_CAPTURE_WINDOWS='quiet-hint'` 2 checks 全绿，`prepare` 走 `QuietHintSession.show()`）
   + `AURORA_CAPTURE_ONLY='onboarding'`（6 checks 全绿）+ `AURORA_CAPTURE_WINDOWS='memory,awareness-glow'`
   （3 checks 全绿）；这是 capture 环境问题，不是子代理改动的回归。
   **2026-11-10 新增插件临时对话框**：`plugin-dialog`（声明式，真实键入 + 确定）与

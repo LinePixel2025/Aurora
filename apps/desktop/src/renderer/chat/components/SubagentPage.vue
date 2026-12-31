@@ -27,9 +27,11 @@ import {
 } from '@aurora/shared/browser'
 import SubagentTrace from '../../shared/components/SubagentTrace.vue'
 import SubagentConversation from '../../shared/components/SubagentConversation.vue'
+import SubagentQueue from './SubagentQueue.vue'
 
 const props = defineProps<{
   runs: SubagentRun[]
+  sessionId: string
   /** 所属会话标题（页面副标题，让用户知道在看哪个会话的子代理） */
   sessionTitle: string
 }>()
@@ -42,6 +44,7 @@ const emit = defineEmits<{
 
 /** 已展开「对话」的运行（默认收起：轨迹与报告才是主体） */
 const openedRuns = ref<string[]>([])
+const hasQueue = ref(false)
 
 function runKey(run: SubagentRun): string {
   return run.callId === '' ? run.taskId : run.callId
@@ -121,6 +124,7 @@ function statusLabel(status: SubagentRun['status']): string {
     </header>
 
     <div class="page-body">
+      <SubagentQueue :session-id="props.sessionId" @presence="hasQueue = $event" />
       <!-- 概览条：一眼看清本会话派了多少、还在跑几个、总共调了多少次工具 -->
       <div v-if="props.runs.length > 0" class="summary" data-field="chat.subagent-summary">
         <span class="tiny"
@@ -217,7 +221,7 @@ function statusLabel(status: SubagentRun['status']): string {
         </Transition>
       </article>
 
-      <div v-if="props.runs.length === 0" class="page-empty anim-rise">
+      <div v-if="props.runs.length === 0 && !hasQueue" class="page-empty anim-rise">
         <span class="empty-orb" aria-hidden="true" />
         <p class="empty-title">还没有子代理运行</p>
         <p class="tiny muted">

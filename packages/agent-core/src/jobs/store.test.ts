@@ -663,3 +663,61 @@ describe('FileJobStore · origin 白名单（P1-10）', () => {
     expect(harness.logger.entries.some((entry) => entry.includes('形状非法'))).toBe(true)
   })
 })
+
+/**
+ * 暂停原因同步（阶段 03 T03.5）：`needs-reconcile` 必须落盘再读仍可见，
+ * 否则恢复出来的「待核对」会变成无原因的暂停（或更糟：被当成可续跑）。
+ */
+describe('FileJobStore · 暂停原因（阶段 03）', () => {
+  const SHARED_PENDING: Record<NonNullable<AgentJob['pendingReason']>, true> = {
+    'max-rounds': true,
+    budget: true,
+    aborted: true,
+    'needs-reconcile': true,
+    verification: true,
+  }
+
+  it('shared 联合类型的每个 pendingReason 都能落盘再读回（含 needs-reconcile）', async () => {
+    const reasons = Object.keys(SHARED_PENDING) as NonNullable<AgentJob['pendingReason']>[]
+    expect([...reasons].sort()).toEqual(
+      ['aborted', 'budget', 'max-rounds', 'needs-reconcile', 'verification'].sort(),
+    )
+    for (const reason of reasons) {
+      const harness = createHarness()
+      await harness.store.create(
+        makeJob({ id: `job-${reason}`, sessionId: 's1', status: 'paused', pendingReason: reason }),
+      )
+      await harness.store.flush()
+      const restarted = harness.reopen()
+      const job = requireJob(await restarted.get(`job-${reason}`))
+      expect(job.status).toBe('paused')
+      expect(job.pendingReason).toBe(reason)
+      restarted.dispose()
+    }
+  })
+
+  it('待核对任务仍出现在 listResumable 里，但状态是 paused + needs-reconcile（由宿主拦截续跑）', async () => {
+    const harness = createHarness()
+    await harness.store.create(
+      makeJob({ id: 'job-reconcile', status: 'paused', pendingReason: 'needs-reconcile' }),
+    )
+    await harness.store.flush()
+    const restarted = harness.reopen()
+    const resumable = await restarted.listResumable()
+    expect(resumable.map((job) => job.id)).toEqual(['job-reconcile'])
+    expect(resumable[0]?.pendingReason).toBe('needs-reconcile')
+    restarted.dispose()
+  })
+
+  it('未知暂停原因按非法值丢弃（不把未知原因当已核对 / 成功）', async () => {
+    const harness = createHarness()
+    const raw = {
+      ...makeJob({ id: 'job-unknown', status: 'paused' }),
+      pendingReason: 'future-reason',
+    }
+    mountJobs(harness, 's1', [raw as unknown as AgentJob])
+    const job = requireJob(await harness.store.get('job-unknown'))
+    expect(job.status).toBe('paused')
+    expect(job.pendingReason).toBeUndefined()
+  })
+})

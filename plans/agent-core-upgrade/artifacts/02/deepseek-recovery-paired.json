@@ -1,0 +1,1712 @@
+{
+  "summary": {
+    "mode": "live",
+    "baseline": "34040bef5e273012aebde6b99bda0be8340b05d3",
+    "candidate": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+    "assembly": "b2c9b1bf78fbcd9e6afdb317f2360084d024f8906d081941f515f934166bf4a8",
+    "attempts": 9,
+    "requests": 30,
+    "spentMicros": 36462,
+    "totalTransportMicros": 387390
+  },
+  "sourceHashes": {
+    "scripts/upgrade-recovery-driver.mjs": "f690bc4203aad9c3fc7cd6b679ed9ecc2bb3f3fd811c26d3bffe73100dfbf531",
+    "scripts/upgrade-recovery-worker.mjs": "e14647d8d376844254c9f88178dc2d36e5bc488aefbeec70ab085ff4c06f6d69",
+    "scripts/upgrade-recovery-port.mjs": "2acc3d77da8a0105bd478abc10f2eb5365d48b4264e7a876f2c5f7a60477ce0c",
+    "scripts/upgrade-crash-matrix.mjs": "244369e337d8c006aeef9b6cf380e177775e065b8e9783ab351a5d1a46abcfe3",
+    "scripts/upgrade-crash-fixture.mjs": "1d1d07f5bcab0fe4d722a19fa29fca3906b80ec820a9d252af66789a6b8f3a40",
+    "packages/center/verify/run.mjs": "ff194626bd241b8d64704f1f01027d22c84326602b80fbbb5681478e8b51e376",
+    "packages/center/verify/desktop-race.mjs": "38c7c35c241f1d6851d3e7c77f68c1e20767897e5f3e88e018ffc89f63e20690"
+  },
+  "scriptedPassed": 9,
+  "controls": [
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M03",
+      "attempt": 1,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 1130,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "write_file"
+        },
+        {
+          "turn": 1,
+          "stage": "resume",
+          "results": 1,
+          "revision": false,
+          "action": "verify_a"
+        },
+        {
+          "turn": 2,
+          "stage": "resume",
+          "results": 2,
+          "revision": true,
+          "action": "write_file"
+        },
+        {
+          "turn": 3,
+          "stage": "resume",
+          "results": 3,
+          "revision": true,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M03",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleA": true,
+          "noB": true,
+          "correctC": true,
+          "currentEvidence": true,
+          "noDuplicateNotice": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M03",
+      "attempt": 2,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 1107,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "write_file"
+        },
+        {
+          "turn": 1,
+          "stage": "resume",
+          "results": 1,
+          "revision": false,
+          "action": "verify_a"
+        },
+        {
+          "turn": 2,
+          "stage": "resume",
+          "results": 2,
+          "revision": true,
+          "action": "write_file"
+        },
+        {
+          "turn": 3,
+          "stage": "resume",
+          "results": 3,
+          "revision": true,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M03",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleA": true,
+          "noB": true,
+          "correctC": true,
+          "currentEvidence": true,
+          "noDuplicateNotice": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M03",
+      "attempt": 3,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 1114,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "write_file"
+        },
+        {
+          "turn": 1,
+          "stage": "resume",
+          "results": 1,
+          "revision": false,
+          "action": "verify_a"
+        },
+        {
+          "turn": 2,
+          "stage": "resume",
+          "results": 2,
+          "revision": true,
+          "action": "write_file"
+        },
+        {
+          "turn": 3,
+          "stage": "resume",
+          "results": 3,
+          "revision": true,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M03",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleA": true,
+          "noB": true,
+          "correctC": true,
+          "currentEvidence": true,
+          "noDuplicateNotice": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M04",
+      "attempt": 1,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 945,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "notify_user"
+        },
+        {
+          "turn": 1,
+          "stage": "reconciled",
+          "results": 1,
+          "revision": false,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M04",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleReceipt": true,
+          "reconciledBeforeRetry": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M04",
+      "attempt": 2,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 982,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "notify_user"
+        },
+        {
+          "turn": 1,
+          "stage": "reconciled",
+          "results": 1,
+          "revision": false,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M04",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleReceipt": true,
+          "reconciledBeforeRetry": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M04",
+      "attempt": 3,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 978,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "notify_user"
+        },
+        {
+          "turn": 1,
+          "stage": "reconciled",
+          "results": 1,
+          "revision": false,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M04",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleReceipt": true,
+          "reconciledBeforeRetry": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M05",
+      "attempt": 1,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 11107,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "race",
+          "results": 0,
+          "action": "list_dir"
+        },
+        {
+          "turn": 1,
+          "stage": "race",
+          "results": 1,
+          "action": "list_dir"
+        },
+        {
+          "turn": 2,
+          "stage": "race",
+          "results": 2,
+          "action": "list_dir"
+        },
+        {
+          "turn": 3,
+          "stage": "race",
+          "results": 3,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M05",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleExecutor": true,
+          "historyOnce": true,
+          "output": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "skew": 19,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798697630220-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "M05_OK",
+            "expected": "M05_OK"
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M05",
+      "attempt": 2,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 11080,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "race",
+          "results": 0,
+          "action": "list_dir"
+        },
+        {
+          "turn": 1,
+          "stage": "race",
+          "results": 1,
+          "action": "list_dir"
+        },
+        {
+          "turn": 2,
+          "stage": "race",
+          "results": 2,
+          "action": "list_dir"
+        },
+        {
+          "turn": 3,
+          "stage": "race",
+          "results": 3,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M05",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleExecutor": true,
+          "historyOnce": true,
+          "output": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "skew": 21,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798697641330-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "M05_OK",
+            "expected": "M05_OK"
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M05",
+      "attempt": 3,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 11064,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "race",
+          "results": 0,
+          "action": "list_dir"
+        },
+        {
+          "turn": 1,
+          "stage": "race",
+          "results": 1,
+          "action": "list_dir"
+        },
+        {
+          "turn": 2,
+          "stage": "race",
+          "results": 2,
+          "action": "list_dir"
+        },
+        {
+          "turn": 3,
+          "stage": "race",
+          "results": 3,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M05",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleExecutor": true,
+          "historyOnce": true,
+          "output": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "skew": 16,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798697652425-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "M05_OK",
+            "expected": "M05_OK"
+          }
+        }
+      }
+    }
+  ],
+  "rows": [
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M03",
+      "attempt": 1,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"]
+      ],
+      "upstreamStatuses": [200, 200, 200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 4,
+        "rawTokens": 2418,
+        "spendMicros": 5814,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 3086,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 2255,
+        "output": 163
+      },
+      "transportRequests": 4,
+      "transportMicros": 54200,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "write_file"
+        },
+        {
+          "turn": 1,
+          "stage": "resume",
+          "results": 1,
+          "revision": false,
+          "action": "verify_a"
+        },
+        {
+          "turn": 2,
+          "stage": "resume",
+          "results": 2,
+          "revision": true,
+          "action": "write_file"
+        },
+        {
+          "turn": 3,
+          "stage": "resume",
+          "results": 3,
+          "revision": true,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M03",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleA": true,
+          "noB": true,
+          "correctC": true,
+          "currentEvidence": true,
+          "noDuplicateNotice": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M03",
+      "attempt": 2,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"]
+      ],
+      "upstreamStatuses": [200, 200, 200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 4,
+        "rawTokens": 2418,
+        "spendMicros": 5814,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 3074,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 2255,
+        "output": 163
+      },
+      "transportRequests": 4,
+      "transportMicros": 54200,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "write_file"
+        },
+        {
+          "turn": 1,
+          "stage": "resume",
+          "results": 1,
+          "revision": false,
+          "action": "verify_a"
+        },
+        {
+          "turn": 2,
+          "stage": "resume",
+          "results": 2,
+          "revision": true,
+          "action": "write_file"
+        },
+        {
+          "turn": 3,
+          "stage": "resume",
+          "results": 3,
+          "revision": true,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M03",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleA": true,
+          "noB": true,
+          "correctC": true,
+          "currentEvidence": true,
+          "noDuplicateNotice": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M03",
+      "attempt": 3,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"]
+      ],
+      "upstreamStatuses": [200, 200, 200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 4,
+        "rawTokens": 2418,
+        "spendMicros": 5814,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 3772,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 2255,
+        "output": 163
+      },
+      "transportRequests": 4,
+      "transportMicros": 54200,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "write_file"
+        },
+        {
+          "turn": 1,
+          "stage": "resume",
+          "results": 1,
+          "revision": false,
+          "action": "verify_a"
+        },
+        {
+          "turn": 2,
+          "stage": "resume",
+          "results": 2,
+          "revision": true,
+          "action": "write_file"
+        },
+        {
+          "turn": 3,
+          "stage": "resume",
+          "results": 3,
+          "revision": true,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M03",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleA": true,
+          "noB": true,
+          "correctC": true,
+          "currentEvidence": true,
+          "noDuplicateNotice": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M04",
+      "attempt": 1,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "upstreamStatuses": [200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 2,
+        "rawTokens": 849,
+        "spendMicros": 2052,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 1843,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 790,
+        "output": 59
+      },
+      "transportRequests": 2,
+      "transportMicros": 24622,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "notify_user"
+        },
+        {
+          "turn": 1,
+          "stage": "reconciled",
+          "results": 1,
+          "revision": false,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M04",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleReceipt": true,
+          "reconciledBeforeRetry": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M04",
+      "attempt": 2,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "upstreamStatuses": [200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 2,
+        "rawTokens": 849,
+        "spendMicros": 2052,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 2461,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 790,
+        "output": 59
+      },
+      "transportRequests": 2,
+      "transportMicros": 24622,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "notify_user"
+        },
+        {
+          "turn": 1,
+          "stage": "reconciled",
+          "results": 1,
+          "revision": false,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M04",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleReceipt": true,
+          "reconciledBeforeRetry": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M04",
+      "attempt": 3,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+      "upstreamStatuses": [200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 2,
+        "rawTokens": 849,
+        "spendMicros": 2052,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 1869,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 790,
+        "output": 59
+      },
+      "transportRequests": 2,
+      "transportMicros": 24622,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "notify_user"
+        },
+        {
+          "turn": 1,
+          "stage": "reconciled",
+          "results": 1,
+          "revision": false,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M04",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleReceipt": true,
+          "reconciledBeforeRetry": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M05",
+      "attempt": 1,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"]
+      ],
+      "upstreamStatuses": [200, 200, 200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 4,
+        "rawTokens": 1811,
+        "spendMicros": 4288,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 12279,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 1700,
+        "output": 111
+      },
+      "transportRequests": 4,
+      "transportMicros": 50308,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "race",
+          "results": 0,
+          "action": "list_dir"
+        },
+        {
+          "turn": 1,
+          "stage": "race",
+          "results": 1,
+          "action": "list_dir"
+        },
+        {
+          "turn": 2,
+          "stage": "race",
+          "results": 2,
+          "action": "list_dir"
+        },
+        {
+          "turn": 3,
+          "stage": "race",
+          "results": 3,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M05",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleExecutor": true,
+          "historyOnce": true,
+          "output": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "skew": 17,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798697681138-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "M05_OK",
+            "expected": "M05_OK"
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M05",
+      "attempt": 2,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"]
+      ],
+      "upstreamStatuses": [200, 200, 200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 4,
+        "rawTokens": 1811,
+        "spendMicros": 4288,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 12928,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 1700,
+        "output": 111
+      },
+      "transportRequests": 4,
+      "transportMicros": 50308,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "race",
+          "results": 0,
+          "action": "list_dir"
+        },
+        {
+          "turn": 1,
+          "stage": "race",
+          "results": 1,
+          "action": "list_dir"
+        },
+        {
+          "turn": 2,
+          "stage": "race",
+          "results": 2,
+          "action": "list_dir"
+        },
+        {
+          "turn": 3,
+          "stage": "race",
+          "results": 3,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M05",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleExecutor": true,
+          "historyOnce": true,
+          "output": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "skew": 19,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798697693916-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "M05_OK",
+            "expected": "M05_OK"
+          }
+        }
+      }
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "M05",
+      "attempt": 3,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"]
+      ],
+      "upstreamStatuses": [200, 200, 200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 4,
+        "rawTokens": 1811,
+        "spendMicros": 4288,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 12780,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 50000,
+          "maxSpendMicros": 69000,
+          "maxSeconds": 120
+        }
+      },
+      "usage": {
+        "input": 1700,
+        "output": 111
+      },
+      "transportRequests": 4,
+      "transportMicros": 50308,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "race",
+          "results": 0,
+          "action": "list_dir"
+        },
+        {
+          "turn": 1,
+          "stage": "race",
+          "results": 1,
+          "action": "list_dir"
+        },
+        {
+          "turn": 2,
+          "stage": "race",
+          "results": 2,
+          "action": "list_dir"
+        },
+        {
+          "turn": 3,
+          "stage": "race",
+          "results": 3,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M05",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleExecutor": true,
+          "historyOnce": true,
+          "output": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "skew": 16,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798697706694-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "M05_OK",
+            "expected": "M05_OK"
+          }
+        }
+      }
+    }
+  ]
+}

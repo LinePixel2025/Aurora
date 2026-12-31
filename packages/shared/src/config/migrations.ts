@@ -1807,6 +1807,38 @@ const migrateV53ToV54: Migration = {
   },
 }
 
+/**
+ * v54 → v55：轻声提醒的停留时长与粒子光尘偏好（挂在 notifications 扁平叶子下）。
+ * 已有合法值保留，缺失 / 非法值补默认；缺失 notifications 组交给 Schema 默认兜底。
+ */
+const migrateV54ToV55: Migration = {
+  from: 54,
+  to: 55,
+  describe: 'notifications 补轻声提醒停留时长（120s）与粒子光尘开关',
+  transform(raw) {
+    const next: Record<string, unknown> = { ...raw }
+    const notifications = asRecord(raw['notifications'])
+    if (notifications !== undefined) {
+      const duration = notifications['quietHintDurationMs']
+      const particles = notifications['quietHintParticles']
+      next['notifications'] = {
+        ...notifications,
+        quietHintDurationMs:
+          typeof duration === 'number' &&
+          Number.isInteger(duration) &&
+          duration >= 15_000 &&
+          duration <= 600_000
+            ? duration
+            : DEFAULT_NOTIFICATIONS.quietHintDurationMs,
+        quietHintParticles:
+          typeof particles === 'boolean' ? particles : DEFAULT_NOTIFICATIONS.quietHintParticles,
+      }
+    }
+    next['version'] = 55
+    return next
+  },
+}
+
 export const MIGRATIONS: Migration[] = [
   migrateV0ToV1,
   migrateV1ToV2,
@@ -1862,6 +1894,7 @@ export const MIGRATIONS: Migration[] = [
   migrateV51ToV52,
   migrateV52ToV53,
   migrateV53ToV54,
+  migrateV54ToV55,
 ]
 
 export interface MigrationOutcome {

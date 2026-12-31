@@ -1,0 +1,1425 @@
+{
+  "root": "node_modules/.cache",
+  "entries": [
+    {
+      "file": "upgrade-e2e-releasecheck/main/edge-bar.png",
+      "checked": false,
+      "sha256": "c86c9533db3be56a998adb6336527a042f2fc341d56e7b496b5b1dbe843aba39"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/theme-edge-bar.png",
+      "checked": true,
+      "sha256": "8074389dfcf32d61ab588f3acdf71ad1b7fc30227d6dcfd56521e5190a6eb92f"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/edge-bar-expanded.png",
+      "checked": true,
+      "sha256": "100feb1d1b8b2474adab35c671b275fc2f19d15af81fed9168e571afd6308c9e"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/edge-bar-plugin-widget.png",
+      "checked": true,
+      "sha256": "eac57ca3571f3c982b1e2f0ea374f53779219bd457026c0edfbb851f3ad49196"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/edge-bar-animation.png",
+      "checked": true,
+      "sha256": "06440b9db255f0ddc1a0118f273cb7ceae40c23d4996df7a280d4e1831bbfea8"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/edge-bar-touch.png",
+      "checked": true,
+      "sha256": "04372f5a21d7dff12d7222dc1e2ddcbb9db751b089f9d393340fdd639baa3a38"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/edge-bar-suggestions.png",
+      "checked": true,
+      "sha256": "37d0c73924480d1692a06384958996d1eac35161ea50e92a31c77f01dcde8960"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/edge-bar-work.png",
+      "checked": true,
+      "sha256": "53f978925c2339c19adbea455302832f98554a3335baef230c5c169a54cfa2c9"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/theme-chat.png",
+      "checked": true,
+      "sha256": "439e4112612b18ffd4c76ae9cfa92269d2eb848a2a0f64e663180cc610874497"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-sidebar.png",
+      "checked": true,
+      "sha256": "171578d3fc0135a7706747e4ddb088c6f123c3340077b102beb61ea95ab9d57e"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-hit-targets.png",
+      "checked": true,
+      "sha256": "09f68e09912ed9cb5089ce5b214812450f4c8d20fb42810528203d49aeeca49f"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-right-panel-toggle.png",
+      "checked": true,
+      "sha256": "6d114aca265c98aad7564ad043e95e9d9e7a61e2617a7c1e15cccaa5cd3c2b7c"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-right-panel-work.png",
+      "checked": true,
+      "sha256": "f11a52d7ee0ed51a3855a535b92fd60a3b9808c9c085d1d48fe63ba69ef3db60"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-session-groups.png",
+      "checked": true,
+      "sha256": "b130ad31d3df7430a0ef810db4fac50aa1de69b867f55bf5d5b9533890b07a73"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-snapshot-card-removed.png",
+      "checked": true,
+      "sha256": "01987d9451ef5b0b74522ada965df13d6a264d7167bc85d7e925e906a5285f21"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-task-sidebar.png",
+      "checked": true,
+      "sha256": "87649fe5dcb1909910c49525f04a612e24bb4ace84d32cb56585607e16699b4f"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-right-tabs.png",
+      "checked": true,
+      "sha256": "c736351fd58b58957f72d99fad81c3542d62eec7c920ff36a22f270fe857638b"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-ctx-tabs.png",
+      "checked": true,
+      "sha256": "04c16e6dd55c0f2385f83f33a5a9199127a0bf7a83109662a61033649b406ba5"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-terminal.png",
+      "checked": true,
+      "sha256": "6d10c4c290f8607b71e52778eebd602736e14b1da309f34af91239fd07ef5768"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-file-project.png",
+      "checked": true,
+      "sha256": "26093f270416716cdc0281203d5aaa9b6e77d410bc929ac54baa18af0ee19479"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-file-office.png",
+      "checked": true,
+      "sha256": "85d75e0e04f4bb76dcf36c6c802366ea2fec05866aaf7158a1ee668f19641cc5"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-file-layout.png",
+      "checked": true,
+      "sha256": "791ff8c9751e15b5dc6ddaccb2d5dac7565c0a96599c10abd2a1d00afce42e00"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-preview-tool.png",
+      "checked": true,
+      "sha256": "36329ce1f88535f1c6cc0b9dff0110edd2d347abf2069a9c34d49086641d1a81"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-browser-agent.png",
+      "checked": true,
+      "sha256": "eb04dfa413eda1967bffed1ffcede0d5416a7eb527ffecbae8a0270be64fcce6"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-display-images.png",
+      "checked": true,
+      "sha256": "04c7ff79620f3358318277521ae53bd7ad196d790c9c26bfb35bb504b74940e6"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-agent-prod-overview.png",
+      "checked": true,
+      "sha256": "a1814abd02e7d038bae8164e1bbacb515c6c7211d7453a1e651908b260887498"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-thinking-block.png",
+      "checked": true,
+      "sha256": "7372dc2696c1a217882122f18e0da676e6ccd835016b723d6cec85c60302bc1d"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-markdown-render.png",
+      "checked": true,
+      "sha256": "8cae3c699bdfe12d4ba13f45aed70cd4b80a7e5c0a25348475e838626dc096d3"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-quick-session.png",
+      "checked": true,
+      "sha256": "0cc408633065c4de30ed0ae1957632adc1e11c56a2f0ff1888a27ffd401325e6"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-thinking-level.png",
+      "checked": true,
+      "sha256": "a9fbfbdb23797970afd5f5d71b97622cdfc1d1925d4fe355afa1abeb4f6c9bed"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-model-picker.png",
+      "checked": true,
+      "sha256": "7fcd9ccf20243c5f790ec6d51abbc2302daf8eaaf5ce3e7b700263e0ae95caa4"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-composer-slash.png",
+      "checked": true,
+      "sha256": "c2660c77ead3e3cfb08a89bff5350d0944ff7ae1ed09179992a550c2f863e47e"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-composer-permission.png",
+      "checked": true,
+      "sha256": "a5ec422f7dd03426fcc14dbaa2cedcc46540459b6c0c7dc4459599c7038855c8"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-composer-narrow.png",
+      "checked": true,
+      "sha256": "ffdbb7b6e070f5259293681fbcb6f05f0dfda115f85fff0b6df41b065566551e"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-nav-narrow.png",
+      "checked": true,
+      "sha256": "8af7029bd2c0c2ff58aaa113b9b785f534701b1fc96e283cf8c6d96deffc537a"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-composer-paste.png",
+      "checked": true,
+      "sha256": "d12e44cd8a6558152d2c3ab27a747c76c07d39880838d49ef3bb7a5978cc0e19"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-permission-readonly.png",
+      "checked": true,
+      "sha256": "6d79d0edd4a395903bc365ac6cc02e74e84fc79126564c936dd4859b14bbabae"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-composer-flyouts.png",
+      "checked": true,
+      "sha256": "0576db21a0d278ea319bb31d8a91f2bcda269b03c18d5ad740f161bdc07f5246"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-tool-card-open.png",
+      "checked": true,
+      "sha256": "6dc58fd9c2fa3114d8646869bbc89f7c80037b90f815b68b56eb8ace1d55c6f8"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-trace.png",
+      "checked": true,
+      "sha256": "eb140d8d08f436be14dc8e5ced7c77591e77fdec69b02be4222a5590748a0b22"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-archive.png",
+      "checked": true,
+      "sha256": "48b2e6c5de5987cc5c2b3e9afcb85f0bfb5ce1f5116d4c94a20c2e933ac59f64"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-batch.png",
+      "checked": true,
+      "sha256": "b09d5c34c5e76d6a89a82ffafa39fe8664a7ca0fa863d4966f1b47117b6adc6a"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-tts.png",
+      "checked": true,
+      "sha256": "06c96fc465b35068e7d080158006b3776787250fbf48dd581fc3ddc0202c1743"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat.png",
+      "checked": true,
+      "sha256": "385ec90b665655192cde88b868039fc6ca36c21b1724ff689410316f3064d6fd"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-liquid-glass.png",
+      "checked": true,
+      "sha256": "d3e9ed0935e3a94321349d9d41eb81142f9e61031623d99a1967df415b4120f6"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-follow-burst.png",
+      "checked": true,
+      "sha256": "8f227633d711023bb25b5356cd7180f0646b9f86b6d3c392233c85df1e53c247"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-follow-wheel-up.png",
+      "checked": true,
+      "sha256": "3a582f6447e0717a6a8df1c63820b9bb9c2b24361c58e290173fcd5fb2b82601"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-trace-wheel.png",
+      "checked": true,
+      "sha256": "7ec9962a0b0b465bfc02d48fd92bd7f9033c76f5d036f02b577420db83e8ffdc"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-subagent-page.png",
+      "checked": true,
+      "sha256": "f1c6384c935c327b91bcd543cde72a883c0210407accb0a1cd16eb6ceec7a34f"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-subagent-panel.png",
+      "checked": true,
+      "sha256": "946b1cdfa393cc3de17154731aab3e53f5976373b12e6d83912f820da0fd2f2f"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-ask-user.png",
+      "checked": true,
+      "sha256": "1487e598720ba0e1f3c465977de4f704e1f71881af8dab8b40fdf2eadfc52993"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-automation.png",
+      "checked": true,
+      "sha256": "4e54283a3a4d711394f1460273045306ba54e120299c150852d7fb143affbec9"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-automation-normal.png",
+      "checked": true,
+      "sha256": "302822955029b43cbb275961b34da2f004c6cda165b828bd658f3271be2380af"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/automation-editor.png",
+      "checked": true,
+      "sha256": "81d85d999e8374745e484ed9d38d88c5661a60333d2be93b8d02dc165ef022db"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/automation-history.png",
+      "checked": true,
+      "sha256": "560623ec259f426704c7ff6c1d1b86d7412731b805ca54501fcd9ad6e2b3ef00"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-transfers.png",
+      "checked": true,
+      "sha256": "c8a53f9dd02175c2e737abb268d6aa7d694310ad51db073ae2848befc8b89548"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-classisland-status.png",
+      "checked": true,
+      "sha256": "94a59fff2e3cc46dde9054cd39d92957dc292dc4b07c1b00256897987d727557"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-drag.png",
+      "checked": true,
+      "sha256": "7fc1ba6a384961e8450ef247e9b973b991e278e9d6f9c219e547643f783270ce"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-collapse.png",
+      "checked": true,
+      "sha256": "1509a8ed2e23d736e3f2ab82bc822b80c9a0c0b5c39b00e4be05d447d35ac0da"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-plugin-panel.png",
+      "checked": true,
+      "sha256": "562a96a7e77f6e80d57b1b9e454528e8207ee049d36d7146db0d586d2b67c6bc"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-plugin-page.png",
+      "checked": true,
+      "sha256": "d3b369db7e9629f5cafb5bdb83342485a7d8cb7848c6c0ce94a4026692b3e845"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-plugin-panel-push.png",
+      "checked": true,
+      "sha256": "0968b6a9aac3ca8236385a06834f45e9776d85eb569ddc9a2127a99a79fe15c0"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/widget-desktop-plugin.png",
+      "checked": true,
+      "sha256": "fe7323b29f62f1fc81e2a04f0c295bec9bc0ae93c6d461d598544c94007139d2"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/widget-liquid-glass.png",
+      "checked": true,
+      "sha256": "7aa283af851f61907062541b7958adb9d26f175707529fb88b068cc36f1cf199"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-ctx-empty-tools.png",
+      "checked": true,
+      "sha256": "529080329fef8d4619b3700b5704d7119d9baba6603188e34281edf31f5bbefa"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-changed-files.png",
+      "checked": true,
+      "sha256": "863222a80325489506e5261b0deaa76df56c888fa1da4f6d57cb59abd890cde5"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/theme-settings.png",
+      "checked": true,
+      "sha256": "6d5a5da6e7f875f533029df6beba089bff03866d9c73c735854c67170376fbc1"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-classisland-notify.png",
+      "checked": true,
+      "sha256": "08c0c95c0a3569cac2a1b8c37339ce22900a919785c5e945f73cab1d69edb6b7"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-flat-controls.png",
+      "checked": true,
+      "sha256": "fe3aea4ad0872bda6569c66c797d30f28908ac50f99506d7fee060e2072e0dc6"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-appearance-glass-off.png",
+      "checked": true,
+      "sha256": "aa969d7a5406077bf773ab166d4a3b544ec7b1f08fcac4f72abc581ff2d8c3ed"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-general.png",
+      "checked": true,
+      "sha256": "a8665d4c4e6c07d084a2e7bf47db0d0651680779b684f53b51092edec1a7b4a2"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-sessions.png",
+      "checked": false,
+      "sha256": "39eb94e234c61c85a04feb8fa2e46d87b4b4a27e199f3260536ae979cfb4c57a"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-modes.png",
+      "checked": true,
+      "sha256": "cacd40df8347bf490c75ccb13e6820738b4389a09d53f70ecfccc9f26d85ffcb"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-notifications.png",
+      "checked": true,
+      "sha256": "7e205b328a14779a2cee2c794e937b39775a5843a0ba2c6b41bc9bb92f8642b9"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-llm.png",
+      "checked": true,
+      "sha256": "b5ffb64db10926539cb307026f8032e4e8c7eb73aba127931e61cc8d605bd496"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-voice.png",
+      "checked": true,
+      "sha256": "91bff0318430ba4cc0de863b4c6af903e1778559f9b16ec4e4b7d9d0eb284e3f"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-agent-tools.png",
+      "checked": true,
+      "sha256": "a443f0e26822e8a4d18382bc23844b7ae53ac6798ff18eab59ed808f4272c79c"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-agent-browser.png",
+      "checked": true,
+      "sha256": "8c647edcabe756d0fb8cd4129b72a0863d8977ad9dee8b5947c93fb70897f88b"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-agent-subagents.png",
+      "checked": true,
+      "sha256": "e9966f700b2d564c201cef0c85ee087734c3f338584dcacd5bb6aed08834f666"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-agent-skills.png",
+      "checked": true,
+      "sha256": "e9076bb28cac60a099cbfce61d1e813a0029bf300356c56c55f6d0dbed7b4887"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-agent-mcp.png",
+      "checked": true,
+      "sha256": "7505575c91c8cf95c2a0429c0bbec97e730cc72490215371b6c4286d5b6b5671"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-awareness.png",
+      "checked": true,
+      "sha256": "bdf5b3c61fc56d8bfabe2207d571564c29c48684d84ecfa08f513e4c2dfb6912"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-manual-memory.png",
+      "checked": false,
+      "sha256": "0a635ace8b125b7948c5e5d3b9bd8184e7cf6f4420a2434e14cb0278b215cbe1"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-center.png",
+      "checked": true,
+      "sha256": "27806a47c08402bdfda8b84e681e8810002086dee52d72807bc1711e32f0c9ef"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-plugins.png",
+      "checked": false,
+      "sha256": "1a574fb8bd50d91fa7857fdf6fdb65375d3b94b94fb313480f4faccab5d62c51"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-advanced.png",
+      "checked": true,
+      "sha256": "ece96a20e6d9c2271feb589ad2fe90edcad5f0827d8908b248db156b07263a22"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-about.png",
+      "checked": true,
+      "sha256": "7f5642fa5ef5594219642e80627632115384cf1fe7dd0054d39e9eae85390786"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-subagent-create.png",
+      "checked": true,
+      "sha256": "eacbca1b1eba9741e415d57a7a450a90c838995a4e454db60a3bf7118f55dbe1"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-llm-add.png",
+      "checked": true,
+      "sha256": "43bdfd5ac4d4e009d79a07783b7efe2f36617653f6cdb0fa02200480d27db442"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-mcp-add.png",
+      "checked": true,
+      "sha256": "69169f21a0083b45fe11b42b4c69617b507f0174321802dbb26500fb3d16ff6d"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-legacy-tts-alias.png",
+      "checked": true,
+      "sha256": "91bff0318430ba4cc0de863b4c6af903e1778559f9b16ec4e4b7d9d0eb284e3f"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-legacy-agent-alias.png",
+      "checked": true,
+      "sha256": "a443f0e26822e8a4d18382bc23844b7ae53ac6798ff18eab59ed808f4272c79c"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-plugins-installed.png",
+      "checked": true,
+      "sha256": "6deb4f302bfb22f0631a57bdbb0757294990b3df70292e2c3d0d497eed059153"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-plugins-detail.png",
+      "checked": true,
+      "sha256": "cb3149e71d8ca4691f983052862e6b0c15ad7538123cb8ce2b314f61fcbee122"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/plugin-config.png",
+      "checked": true,
+      "sha256": "de7e0244807379438b98f209b0c55ca65b6a55e265a75fb1d5d12aad8a35ba7d"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-plugins-marketplace.png",
+      "checked": true,
+      "sha256": "b775e147c55f25983fea70c433fa93b8ee3bc3ecc793456e658caf5a95efa692"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/plugin-dialog.png",
+      "checked": true,
+      "sha256": "0edd66d0d73d7525604b259424fdc38ec0993875b9b028181dd761b7188df615"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/plugin-dialog-page.png",
+      "checked": true,
+      "sha256": "ca314b03442f7bb5cd6c0464b8bd91a820fd537f31acf022893dcdea9763c80a"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-center-official-voice.png",
+      "checked": true,
+      "sha256": "e09dbb822b88a456ae05ffae4b6a215633533da81c1d5508d9087b2283454b42"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-center-official-imagegen.png",
+      "checked": true,
+      "sha256": "75f8389e0f7a805364729f871b8c9ffb91786c9da952dde5b23080e7c543fb21"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-center-network.png",
+      "checked": true,
+      "sha256": "10317df4f8609c924a4d31ac275bbdc880f93701bc087943a2cacef654dcc5b7"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-sessions-project.png",
+      "checked": true,
+      "sha256": "a1b42bbc9c91681d72ebc7519a153f0893bb690c1d8877398e38b0479b80d908"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-sessions-list.png",
+      "checked": true,
+      "sha256": "fae9e9e950dde8e7436009af4a4c5958e14d2b757aa87615e371962be70e823b"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-sessions-batch.png",
+      "checked": true,
+      "sha256": "b700ce4b65d198bf34c813cb1ec9e1413669cd9d2e53dd1999e2d6a96a8672f6"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-snapshot-list.png",
+      "checked": true,
+      "sha256": "a443f0e26822e8a4d18382bc23844b7ae53ac6798ff18eab59ed808f4272c79c"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-drag.png",
+      "checked": true,
+      "sha256": "6d5a5da6e7f875f533029df6beba089bff03866d9c73c735854c67170376fbc1"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-zoom.png",
+      "checked": true,
+      "sha256": "3767968fe5e8f6c4f5a5ec485bfe9659fc5c9acb1c0672ac1fb499fac2e3003f"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-zoom-reset.png",
+      "checked": true,
+      "sha256": "a8665d4c4e6c07d084a2e7bf47db0d0651680779b684f53b51092edec1a7b4a2"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-llm-models.png",
+      "checked": true,
+      "sha256": "191eda4d34d5eb6f2f0b842dd6537f7d82e034a6325c0d72de30570fb812c88f"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-llm-default.png",
+      "checked": true,
+      "sha256": "87c2eec72d2ecb9ffad1d31071c1db01a7aa7bfd63b1e7b9d590b1c6c937d86a"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-llm-params.png",
+      "checked": true,
+      "sha256": "eb959aa74d61e163228fa2e3b94234b511be1af9066456b87d9da9fdd1aff81d"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-llm-structure.png",
+      "checked": true,
+      "sha256": "b4ade079fcd31e1a1187e7d4d5445a17fb780dba9ec3ebc9f933d9c7201aaa5d"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-llm-multimodal.png",
+      "checked": true,
+      "sha256": "a9e13d2ef159346eea1590d74564b600fc6f8286749145fb6371807b0c572493"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-tts-card.png",
+      "checked": true,
+      "sha256": "5f7f60b4e59ff89c4218cff2375bcd54c16e86a169fccb8424069742f02e9cd3"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-stt-card.png",
+      "checked": true,
+      "sha256": "fa7688e7abc57085db9228e1d15535b655f7e2fe087db00b240f0db83ab802ae"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-classroom-patch.png",
+      "checked": true,
+      "sha256": "5accc182d82f955488a23b7ff10211dbcb382e60578d721a142b10a67dadb703"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-modes-work-gating.png",
+      "checked": true,
+      "sha256": "995eaadae4097d548dc5a05fe27a1c7d29567435716f3b67a3c531af24ca5a19"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-about-update.png",
+      "checked": true,
+      "sha256": "342d91a615cd17cc4492bc363b14f0d4af8b40e5bb8f7778488f45c2faf15dad"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-help.png",
+      "checked": true,
+      "sha256": "40524129d5f65ad7b599dea481a79f3079b14b2fcc71c006067ba895c0c3adbf"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-scroll-fade.png",
+      "checked": true,
+      "sha256": "06f0f045a99a38959790136ede63fe75f03d7ab8a538b18899b80555624333ed"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-overflow.png",
+      "checked": true,
+      "sha256": "16756925f1b61d625763be77171dd02ebce414225e4591fbcb5585ea499472cc"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/edge-bar-collapsed-final.png",
+      "checked": false,
+      "sha256": "a046e58a79c20d6b4a5e0840eec5d5acb08bc650802db5b91edd207047376738"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/edge-bar-after-click.png",
+      "checked": true,
+      "sha256": "e498a9b0c1a519d6daab65821a02863763edaef6ecf2e90978a269e44f46c19f"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-stream.png",
+      "checked": true,
+      "sha256": "a1eb0debe5a6a700da962e781897f3071450c4428e5bbe8fba155389c729cb21"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-trace-fold.png",
+      "checked": true,
+      "sha256": "df429525cd5f0105cab198a9456a75f4daadc6041dfa5c19c8cab7b92a2517c6"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-stream-burst.png",
+      "checked": true,
+      "sha256": "36ceb87555d1b6bab83b5e16c19bec38c153b02b63114e2d8b5ac2afd0d0ab22"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-auto-title.png",
+      "checked": true,
+      "sha256": "79222a24de732a36e8f2dcfa61f86ebb5583682d4ed6d39bf06393a6205c7cd5"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-parallel-sessions.png",
+      "checked": true,
+      "sha256": "23fad12b9f1c46d9abf669957cf2bc437b52103427b85563303c102c4be3bb95"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-plan-mode.png",
+      "checked": true,
+      "sha256": "c4de3b9dfa84a2dd72168c298aa6f3134d281475589d3613e0c08d2a0ea02d0d"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-plan-card.png",
+      "checked": true,
+      "sha256": "9b0fcdafc933cf7648edcbb95e0c1f3eed9dddaab929a1661302b4ba2f40ef93"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-plan-panel.png",
+      "checked": true,
+      "sha256": "ea03d21ba18b2ed24798d5811f6084b9264cd645e54d5d640c8b12fa0638ee77"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/chat-computer-use.png",
+      "checked": true,
+      "sha256": "1ac6612ae0f8d3c45d752567b2c41c9c01f3a090e944d247e8ba70b662c9063e"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/quiet-hint.png",
+      "checked": true,
+      "sha256": "3adfb4a3196c0aa0bc5217112cb57dc9f3316940ab2543a53a9619c4f969b39d"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/quiet-hint-hover.png",
+      "checked": true,
+      "sha256": "af15e5f341389bbf0bd6d0f08e1bf10c9ed02418a348e069fa72f8949a3140de"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-awareness-agent.png",
+      "checked": true,
+      "sha256": "10f69c007253f40c2583bf1161ad12f7812043ca0c582ff0a918ee21382122bb"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-awareness-records.png",
+      "checked": true,
+      "sha256": "949a0d60d0ea68e89189fc107b0ae577a5200f3369a1465b4d8f22fa08029faf"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-notifications-style.png",
+      "checked": true,
+      "sha256": "ee4225bc4647c21bbee4508b4aa891015c6442b567d0e04216ac4b52321ffdf2"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-notifications-smart.png",
+      "checked": true,
+      "sha256": "6807775ec7f634083b4f9fbaaf850369d00bc07ba94b3407f0e71e17220de320"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-notifications-hint.png",
+      "checked": true,
+      "sha256": "59f79c96e7e8ce5dab2a976d543e1cd3a599f10563dd81ea0041132d55e69c37"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-notifications-task.png",
+      "checked": true,
+      "sha256": "e1f19964d82034a550a44f9e1bb45705b7070431ab10b30453b690a39d54f13d"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-notifications-schedule.png",
+      "checked": true,
+      "sha256": "46477d9c14138fff57fc7062423610a0d734f3e417f95601aefd7024cd9fab6b"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/banner-card.png",
+      "checked": true,
+      "sha256": "e5d768d6c327dfe8fdeb2fcf617f8f96e1ce099524ef8daa5c31b6b40b4676a9"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/banner-glow.png",
+      "checked": true,
+      "sha256": "57135454c5e3b92ab90b6a6c079946a6a60b0cbfdfde437b5d0afdebb3242935"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/banner-glow-progress.png",
+      "checked": true,
+      "sha256": "48d4ebab5529ee2d8e95942da2bb70b3cf9961bbd9e103f398c4421969a0cf3c"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/banner-card-pages.png",
+      "checked": true,
+      "sha256": "bd34a5b1dab52916c22c1509ebcfe6889fb242ac60800a7d60697b8120b53f88"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/banner-card-progress.png",
+      "checked": true,
+      "sha256": "51eae3da0307766e61a588441383a3b354ae5fd5a9ec4101cdadcaff107cce53"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/computer-use-overlay.png",
+      "checked": true,
+      "sha256": "80395540acf9b9fe01869e839f5a6f2930549af04c134b25b976f85f3fb6043b"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/computer-use-hud.png",
+      "checked": true,
+      "sha256": "e76a29f88cdaff94842f354a0a6bacb1e84dead3ec0e9ae44246746da4196f08"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/main/settings-computer-use.png",
+      "checked": true,
+      "sha256": "3a50701c0e2f01560c27944df9e6d487385bf5f47abe7b5dd7bb7cc38ecbb8ce"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/onboarding/theme-onboarding.png",
+      "checked": true,
+      "sha256": "f334964f58f3eca859855373ac5c17567bf2cd72d4d0409b84d1209ef5b8479b"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/onboarding/onboarding-welcome.png",
+      "checked": true,
+      "sha256": "f334964f58f3eca859855373ac5c17567bf2cd72d4d0409b84d1209ef5b8479b"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/onboarding/onboarding-llm.png",
+      "checked": true,
+      "sha256": "a1174d059d69e4950666a00c8c8e752e831e3fee051d19b4d542f8108511eb8c"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/onboarding/onboarding-modes.png",
+      "checked": true,
+      "sha256": "3d1160ea640516e5fc38393f8d5b13a7150839181f255f6719575fa690db97a5"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/onboarding/onboarding-guide.png",
+      "checked": true,
+      "sha256": "c3d2d3bcc099d27272eecdbb2dbe79311984c97c36727ec12ab3fb853bb7b05b"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/onboarding/onboarding-done.png",
+      "checked": true,
+      "sha256": "fba8558f625a73fe50042195f75fe1e31ff122ff6fbc6c559258ddc4ece2d1b6"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/memory/memory-window.png",
+      "checked": true,
+      "sha256": "edacaade60ff3d838dfa78480fc26ed44b8da73090f15694d5314effd98c9522"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/memory/memory-expire-now.png",
+      "checked": true,
+      "sha256": "578a7285e9cface49bc59272dc02e7330ff6fa7515718b72c71cbb7a74944791"
+    },
+    {
+      "file": "upgrade-e2e-releasecheck/memory/awareness-glow.png",
+      "checked": true,
+      "sha256": "744e4955ec16631756fd4dbbe7304c78de1caf0cf162f57162b54bce62fb4142"
+    },
+    {
+      "file": "upgrade-web30/landing-page@dark.png",
+      "checked": true,
+      "sha256": "5c9a3833918f0de698ed223a68c0a63f733f3c526032bd65ff24253896dc8ec7"
+    },
+    {
+      "file": "upgrade-web30/login-page@dark.png",
+      "checked": true,
+      "sha256": "cd2d6fffec1257167b708ae502df6c38d13d866c43b577f94247f157b39bc4f3"
+    },
+    {
+      "file": "upgrade-web30/device-page@dark.png",
+      "checked": true,
+      "sha256": "3a9255c11db6885d697c9da06e51ac59f3465fcffc81215e9b58f46c286aa10b"
+    },
+    {
+      "file": "upgrade-web30/console-empty@dark.png",
+      "checked": true,
+      "sha256": "508aea11bfd14855f9cd10c18730a4f9c09bf2c64323fbd4c9aa791b7891fa6f"
+    },
+    {
+      "file": "upgrade-web30/rail-clients@dark.png",
+      "checked": true,
+      "sha256": "1b74e6ec971eb3ca8ba425302fe0565a560ff6bfb13859eaa91385cfd502c01c"
+    },
+    {
+      "file": "upgrade-web30/voice-gating-off@dark.png",
+      "checked": true,
+      "sha256": "7fdd807d6a0b7decf513a6475c1d54bec23c8de8e1077901f57a0e68b830066f"
+    },
+    {
+      "file": "upgrade-web30/voice-gating-on@dark.png",
+      "checked": true,
+      "sha256": "ef82934bd8ba980a65cdbac79bf6277a556b3107dcb963cb6fc4b528930f5b2b"
+    },
+    {
+      "file": "upgrade-web30/session-create@dark.png",
+      "checked": true,
+      "sha256": "dae9474af2716258eaa9b3318dcce33643bcbc1ff25149a4449e1debef27d160"
+    },
+    {
+      "file": "upgrade-web30/user-message@dark.png",
+      "checked": true,
+      "sha256": "a9b8bf8d166ac0ddc2abe02ca2e35f0e766db1ce2ee092f32d9f06abab2fc556"
+    },
+    {
+      "file": "upgrade-web30/streaming-text@dark.png",
+      "checked": true,
+      "sha256": "3052b3f29f8a7004343d044ee6d7d808cfe9e6ec09f08b1cd18b41054fe24c71"
+    },
+    {
+      "file": "upgrade-web30/markdown-code@dark.png",
+      "checked": true,
+      "sha256": "ccdcc011f84e256efe4d5a3b8dade8f29da386de86fc7706c64d7c68028d42fd"
+    },
+    {
+      "file": "upgrade-web30/trace-collapsed@dark.png",
+      "checked": true,
+      "sha256": "5b36e3febbcbacb892419a1a1708581d3a0ec652f9d13d1548841aa6ee096a8f"
+    },
+    {
+      "file": "upgrade-web30/trace-open-order@dark.png",
+      "checked": true,
+      "sha256": "d4786448a99dd26faeb694a513c823649ac0c72c91ac867d31c828515bfa553f"
+    },
+    {
+      "file": "upgrade-web30/thinking-block@dark.png",
+      "checked": true,
+      "sha256": "ef10debca18cf7adbe8b8b6795e8bf42a0999c772bab0cd214314764f3fa6995"
+    },
+    {
+      "file": "upgrade-web30/tool-states@dark.png",
+      "checked": true,
+      "sha256": "02555386421d709eeeed899859418f0db5287eae00b321fed4e0cb5b96554101"
+    },
+    {
+      "file": "upgrade-web30/tool-collapse@dark.png",
+      "checked": true,
+      "sha256": "cf23858fff5a301d359c86c2a2e28ffc899def76ffa7e9ce02a4ad3fb75fd998"
+    },
+    {
+      "file": "upgrade-web30/subagent-card@dark.png",
+      "checked": true,
+      "sha256": "07c4137aea36f75293518e36d698db1ccdc3c52f262794bb9f8c86d7d5846db6"
+    },
+    {
+      "file": "upgrade-web30/job-card@dark.png",
+      "checked": true,
+      "sha256": "a9c2f5fe7aa14fd4a82fec72dc218db08a6ca1330b1245966fde98b83f3190f9"
+    },
+    {
+      "file": "upgrade-web30/job-resume@dark.png",
+      "checked": true,
+      "sha256": "d9bf05577dd6b466ed48a0ab82c4271a35db6fd11ab144313f32c4d1f597f093"
+    },
+    {
+      "file": "upgrade-web30/job-verification-running@dark.png",
+      "checked": true,
+      "sha256": "512b0bdd546397450bbb922c316d279076f616eb2829fa121d3337036cedb91e"
+    },
+    {
+      "file": "upgrade-web30/job-verification-done@dark.png",
+      "checked": true,
+      "sha256": "a4eaa7c8d4c6c63d325cf46283697cfa093b0ac2c05297720c5e21ee4739afde"
+    },
+    {
+      "file": "upgrade-web30/job-verification@dark.png",
+      "checked": true,
+      "sha256": "e3586ad15c53f0ef4d1b20db57182bd8277cc2dd8246e8b04017bb82f2881b78"
+    },
+    {
+      "file": "upgrade-web30/job-resume-blocked@dark.png",
+      "checked": true,
+      "sha256": "34f8a23b9a61fa685cbf9897082358720be23e29610b5cea3601ad7594aae1d6"
+    },
+    {
+      "file": "upgrade-web30/history-replay@dark.png",
+      "checked": true,
+      "sha256": "faff0b8522c8d004eedd55ff4804f242a2e4b731dcbf9b7b4ef1470538394ee4"
+    },
+    {
+      "file": "upgrade-web30/pending-confirm@dark.png",
+      "checked": true,
+      "sha256": "22ef718d3171d3b984e7b83348254fcb78e45f28db0c218239ebe7205b9d837a"
+    },
+    {
+      "file": "upgrade-web30/confirm-approve@dark.png",
+      "checked": true,
+      "sha256": "b00e573ac41e4661c4ef98d0d6e767ba428f3829a486db2a6a643d3ecd3b9694"
+    },
+    {
+      "file": "upgrade-web30/pending-ask@dark.png",
+      "checked": true,
+      "sha256": "7c4b18e7085e493a402b290370de6558cf5275e61c8b9d00146e923901770e5b"
+    },
+    {
+      "file": "upgrade-web30/ask-submit@dark.png",
+      "checked": true,
+      "sha256": "432875b44e809aeb727905bde21d24eea39a9d16eba36b7e06c62b6f58a8befd"
+    },
+    {
+      "file": "upgrade-web30/ask-expired@dark.png",
+      "checked": true,
+      "sha256": "0caac7441b6ca330fba704dffd237b53fcda6371acbb5b7309850b83ed9a8823"
+    },
+    {
+      "file": "upgrade-web30/files-strip-and-page@dark.png",
+      "checked": true,
+      "sha256": "571e6f9622d5a60576de9bf89cf18321e930849900d63700ae1179e940bbf450"
+    },
+    {
+      "file": "upgrade-web30/automations@dark.png",
+      "checked": true,
+      "sha256": "1ee930a56346d9d549ba42f4abc2a365e12f7c7acd02cedf14756d8e62aa1b8b"
+    },
+    {
+      "file": "upgrade-web30/automations-history@dark.png",
+      "checked": true,
+      "sha256": "348eaae3e7b8dd57bb5c6ff20881cfdd13403f9bb05f1466b2280aed69bed837"
+    },
+    {
+      "file": "upgrade-web30/automations-replay@dark.png",
+      "checked": true,
+      "sha256": "01c23c85f8931906c3963fb6fed087f1c3c3fb42b71af8851cba5c33d10c9e19"
+    },
+    {
+      "file": "upgrade-web30/marketplace@dark.png",
+      "checked": true,
+      "sha256": "7c0e9ddf4dd1c37b3ab3d3da9896f33d6fca3bbe1021c2a61702417e577cd17c"
+    },
+    {
+      "file": "upgrade-web30/plugins-admin@dark.png",
+      "checked": true,
+      "sha256": "bbd3e232689934f8a4847e08d0bcf6ea658e2c7dcd864ff2c4f9c3ae8e41e1b5"
+    },
+    {
+      "file": "upgrade-web30/plugin-panel@dark.png",
+      "checked": true,
+      "sha256": "fb7abbcf048a5399d1e95c04662a0a1093b10e36dff85809fc6d63bdacff4686"
+    },
+    {
+      "file": "upgrade-web30/plugin-page@dark.png",
+      "checked": true,
+      "sha256": "193a87bd94ca7b041115615ee620af4872461faca7ecc06e6d372e83c78e1d4f"
+    },
+    {
+      "file": "upgrade-web30/admin@dark.png",
+      "checked": true,
+      "sha256": "e1dbf5f7da87d90225aaed7fdd0652363153c9231bbbab1d49f27593161f0489"
+    },
+    {
+      "file": "upgrade-web30/official-models@dark.png",
+      "checked": true,
+      "sha256": "034578fbe9ce1e3cd0bcc835bb483176ce8cda609e98f92df7862653f68b93a0"
+    },
+    {
+      "file": "upgrade-web30/official-tts@dark.png",
+      "checked": true,
+      "sha256": "9bbed0c669f5190460f7b77866ef235ae03e04d0fa64a650ca283330e4c60655"
+    },
+    {
+      "file": "upgrade-web30/usage@dark.png",
+      "checked": true,
+      "sha256": "395f71ed89337be95180e3ad3bc5480982571fe846217fad42cdaba3d0ae018a"
+    },
+    {
+      "file": "upgrade-web30/project-workspace@dark.png",
+      "checked": true,
+      "sha256": "d827e1426e3566c49d67348af9d8b6e865ad95ea02dcdab1d00bbd473aad4150"
+    },
+    {
+      "file": "upgrade-web30/panel-sessions@dark.png",
+      "checked": true,
+      "sha256": "4f3958d668ef67fef9278045290976d7458ea642099ef81b0f3499f2953f95df"
+    },
+    {
+      "file": "upgrade-web30/panel-model@dark.png",
+      "checked": true,
+      "sha256": "becf1e7d3ea48af903a99c4170aaa225c4a02d067db149722d46154033dc7544"
+    },
+    {
+      "file": "upgrade-web30/panel-config@dark.png",
+      "checked": true,
+      "sha256": "8fa5f0091628586b8987f65a201e2d02b0f32f95b60e2ae71b4da741202fe26f"
+    },
+    {
+      "file": "upgrade-web30/theme-dark.png",
+      "checked": true,
+      "sha256": "750c6e719c2ab2d6741b0ca29f354194c25a98c88b99785f9880507e0d29c4c0"
+    },
+    {
+      "file": "upgrade-web30/panel-sessions-scroll@dark.png",
+      "checked": true,
+      "sha256": "f8816563ff0cbcee6719a69942bfe77b123b10e340d36e420f13c3dbc5ce37fc"
+    },
+    {
+      "file": "upgrade-web30/trace-toggle-folded@dark.png",
+      "checked": true,
+      "sha256": "7d3d82ec225eea4e80593f7c9dfaac6038a42a9767ffdb1e288acbc0fa13abea"
+    },
+    {
+      "file": "upgrade-web30/mobile-single-column@dark.png",
+      "checked": true,
+      "sha256": "efb8da9a03a2f27541d2db199388c4d3bf15f0590d737793d489d70f60bad0cd"
+    },
+    {
+      "file": "upgrade-web30/mobile-workbench@dark.png",
+      "checked": true,
+      "sha256": "7d6a4196f6f3d8c9749ccad28eacca28d995bc4e11cd216b6c9ec5e1fa104804"
+    },
+    {
+      "file": "upgrade-web30/panel-session-model@dark.png",
+      "checked": true,
+      "sha256": "8eb6d263f4c8c2700bc37da325825fcf00773fd2ee2b8a0a84473db94f98b7f8"
+    },
+    {
+      "file": "upgrade-web30/composer-pickers@dark.png",
+      "checked": true,
+      "sha256": "549f060d0f5231b61ae977567b3a8ee3e62338b28abfffe69a6ebfc438154e1b"
+    },
+    {
+      "file": "upgrade-web30/composer-paste@dark.png",
+      "checked": true,
+      "sha256": "5f96c589a080370134ac0e62ddeee8a266eda205d07119770c9b7019f1ecaa4f"
+    },
+    {
+      "file": "upgrade-web30/ask-in-stream@dark.png",
+      "checked": true,
+      "sha256": "d06348ac38310d96fe38d4df55b135e0f4c819b9d6b279468b7769907efb8ae3"
+    },
+    {
+      "file": "upgrade-web30/files-send-to-client@dark.png",
+      "checked": true,
+      "sha256": "167e67f5defb53e827f34a5b52b74ca3293a45fecb3848af22beae6abc8e064a"
+    },
+    {
+      "file": "upgrade-web30/files-upload-mobile@dark.png",
+      "checked": true,
+      "sha256": "32ac5e75907ab064bfba63eb7ea66c62057d90a98862cc18edb232999bd5e4d8"
+    },
+    {
+      "file": "upgrade-web30/files-upload-from-browser@dark.png",
+      "checked": true,
+      "sha256": "ebfef1d9a919357d6c494c67baf8134bfcf6e15d6ac23ecd0d21a9263cc8ce35"
+    },
+    {
+      "file": "upgrade-web30/files-transfer-lan-failure@dark.png",
+      "checked": true,
+      "sha256": "250cfb9402bee1500f9d0db7e1deef85062dd697d3e7fb5a05d8fb1ce3d955f1"
+    },
+    {
+      "file": "upgrade-web30/message-images-live@dark.png",
+      "checked": true,
+      "sha256": "fbc443550a20a0c6f3c4a93504abbc4bb292be009e76d2db2914975dd3dce907"
+    },
+    {
+      "file": "upgrade-web30/message-images-history@dark.png",
+      "checked": true,
+      "sha256": "a3ad011734dd8bd9f6dae4183d6cec01dd2b0d60cf9bb89c92ef1342bd35950c"
+    },
+    {
+      "file": "upgrade-web30/font-system-performance@dark.png",
+      "checked": true,
+      "sha256": "4bdd6dec3e54ea19175b2c0bac8e048b42d7149c3f4e6468eb841de14cbe4b99"
+    },
+    {
+      "file": "upgrade-web30/reduced-motion@dark.png",
+      "checked": true,
+      "sha256": "32864779a13dee6d397859dbe22488acdd7f7a9ba3c3cf3b01e3998c7c721c35"
+    },
+    {
+      "file": "upgrade-web30/marketplace-public@dark.png",
+      "checked": true,
+      "sha256": "f2e97fd66b8e05ef566585ce35beaa18805750321fcb0bb2f1b61e13240d6df6"
+    },
+    {
+      "file": "upgrade-web30/landing-page@light.png",
+      "checked": true,
+      "sha256": "177c9b19230e02d74d527b3774bec11516c887787107e144b27b222050a49b77"
+    },
+    {
+      "file": "upgrade-web30/login-page@light.png",
+      "checked": true,
+      "sha256": "9e2a1a57a3ed4275afe2c4e7d62d4114458fced86526e3457847c3fa41656c0d"
+    },
+    {
+      "file": "upgrade-web30/device-page@light.png",
+      "checked": true,
+      "sha256": "5c697d7da149c50a12bbac2bc8f6c31393d4112c50be70f399cfff3288f55e0c"
+    },
+    {
+      "file": "upgrade-web30/console-empty@light.png",
+      "checked": true,
+      "sha256": "695834f56c735a5e691eda14a047b0bc6844d8338c7988aeaf1ac2896dee567d"
+    },
+    {
+      "file": "upgrade-web30/rail-clients@light.png",
+      "checked": true,
+      "sha256": "0235e230d8589bd0af5e8ab9d004e34ae8b3f34b3d2181d06c5fb8c926c25384"
+    },
+    {
+      "file": "upgrade-web30/voice-gating-off@light.png",
+      "checked": true,
+      "sha256": "c5aa7991e55d152913fd27fc78b02be767805af4fb5fd5bfc85831343348501d"
+    },
+    {
+      "file": "upgrade-web30/voice-gating-on@light.png",
+      "checked": true,
+      "sha256": "859c34f429d4ec8af44ce54ed78fba05d31e2cd2c4a376a5922ae81954246ecc"
+    },
+    {
+      "file": "upgrade-web30/session-create@light.png",
+      "checked": true,
+      "sha256": "41cfb6e94e46c126d79ef4fe03fe50cce326a88554d9d9cb793e1c97a35530c8"
+    },
+    {
+      "file": "upgrade-web30/user-message@light.png",
+      "checked": true,
+      "sha256": "cabe74fbd8a61f05fc86764706ca11b22da4a8a8a466116a7e0bfe4054c815f1"
+    },
+    {
+      "file": "upgrade-web30/streaming-text@light.png",
+      "checked": true,
+      "sha256": "eece6e50b25e816630780d36981dd83930361a9ad955492b0be02cd364edf496"
+    },
+    {
+      "file": "upgrade-web30/markdown-code@light.png",
+      "checked": true,
+      "sha256": "94227b7e3a1e9ba91290298688c8e4062d6681625c586b870b92afac9e325045"
+    },
+    {
+      "file": "upgrade-web30/trace-collapsed@light.png",
+      "checked": true,
+      "sha256": "05c3e3964330f40ffa69f2a7a948a5735af5e082a64cc1d7250c9bf63e4b196b"
+    },
+    {
+      "file": "upgrade-web30/trace-open-order@light.png",
+      "checked": true,
+      "sha256": "fe57a70b299e60b95c7ef0c6bda4e98c3127e4744ace1e18aae4fe03e9b1d9b8"
+    },
+    {
+      "file": "upgrade-web30/thinking-block@light.png",
+      "checked": true,
+      "sha256": "c5644acef5d9e90e3bf692c9c107d3bb4830106dd88422e4867d57ce7f54a457"
+    },
+    {
+      "file": "upgrade-web30/tool-states@light.png",
+      "checked": true,
+      "sha256": "219246093f4338dcb1465a9497b4606b3fb367ec8a31d246bf4d2d104991afcc"
+    },
+    {
+      "file": "upgrade-web30/tool-collapse@light.png",
+      "checked": true,
+      "sha256": "d126948015546b2b8b46816409b711149a527305a5c3889d49776d907224aade"
+    },
+    {
+      "file": "upgrade-web30/subagent-card@light.png",
+      "checked": true,
+      "sha256": "895a95f7a43e78978b2bc5611a5509646ca377912537d8aead062981460a6462"
+    },
+    {
+      "file": "upgrade-web30/job-card@light.png",
+      "checked": true,
+      "sha256": "1bb7495a44e3a4016891b207b418170e3510ff6cad5309d05aa5630ed4bbcaef"
+    },
+    {
+      "file": "upgrade-web30/job-resume@light.png",
+      "checked": true,
+      "sha256": "64d5e6a6ed805449c46ef4f78b455ff4b59540450877e20f8b2e1bf87e66814b"
+    },
+    {
+      "file": "upgrade-web30/job-verification-running@light.png",
+      "checked": true,
+      "sha256": "84f63826c3277f5b8fc0b3ba7a005d82b4ba15a15fe8fcb93bb1d36d87455e13"
+    },
+    {
+      "file": "upgrade-web30/job-verification-done@light.png",
+      "checked": true,
+      "sha256": "49374cf06f53bf2dceec430f75ba89c3b19b1955b68feb4bea2352a0800956f9"
+    },
+    {
+      "file": "upgrade-web30/job-verification@light.png",
+      "checked": true,
+      "sha256": "651dbc6138f508ecd004493de721cacd10cfbe2e18d71d770c678d7f766c6696"
+    },
+    {
+      "file": "upgrade-web30/job-resume-blocked@light.png",
+      "checked": true,
+      "sha256": "6355a97fb957505f8369dff3896c53fc5ac71b4fa385a488817d102372a4d9a2"
+    },
+    {
+      "file": "upgrade-web30/history-replay@light.png",
+      "checked": true,
+      "sha256": "73cb6ca8a0dc45d367d5ce876d594dc159491beed58feeee7e4aec3356565557"
+    },
+    {
+      "file": "upgrade-web30/pending-confirm@light.png",
+      "checked": true,
+      "sha256": "020d895cc6807fa079b804bacadd2598fc70b4ade078fd59e068c0a7f057ccb6"
+    },
+    {
+      "file": "upgrade-web30/confirm-approve@light.png",
+      "checked": true,
+      "sha256": "71115aafea35ee4ea6a342ab932067d0c567badab7ba12556df06fd6e9a939df"
+    },
+    {
+      "file": "upgrade-web30/pending-ask@light.png",
+      "checked": true,
+      "sha256": "c545b69c23a61c978447d506d1f46fe2f3ef98ccc31656740b905be0aca8d84c"
+    },
+    {
+      "file": "upgrade-web30/ask-submit@light.png",
+      "checked": true,
+      "sha256": "077dadc8e4e646cfdedfafb866647c5dc3505f4fb8bacf9bd88b5c04cfcbfa57"
+    },
+    {
+      "file": "upgrade-web30/ask-expired@light.png",
+      "checked": true,
+      "sha256": "967ad275435580e270ebc5948a2e61d282c32ab3f77ea187cef86aa371487688"
+    },
+    {
+      "file": "upgrade-web30/files-strip-and-page@light.png",
+      "checked": true,
+      "sha256": "4295c4e146d12c910b55ebf346ced5f680287c9455cd044f059dedc6921eefb4"
+    },
+    {
+      "file": "upgrade-web30/automations@light.png",
+      "checked": true,
+      "sha256": "d004e60eaf87c2904f412d7a3392e227433f4c149190dde289d429c04590b810"
+    },
+    {
+      "file": "upgrade-web30/automations-history@light.png",
+      "checked": true,
+      "sha256": "b22c30d6fb8819b13765450d18d2a0dbc3f1b1a220740e64689f2865a0f17784"
+    },
+    {
+      "file": "upgrade-web30/automations-replay@light.png",
+      "checked": true,
+      "sha256": "c160faabd49e6a56e0b305375114046056d58aa8f52c5285b7b73a8ffd158af0"
+    },
+    {
+      "file": "upgrade-web30/marketplace@light.png",
+      "checked": true,
+      "sha256": "2bbf0eeaac3c837eb4f24a1253eb89b26629c5c0c5be4e11fdc00d03393ace4e"
+    },
+    {
+      "file": "upgrade-web30/plugins-admin@light.png",
+      "checked": true,
+      "sha256": "46b15bae8daff16daa0ee3edfd05c62658fc4314a7083e821f3956e3c7a45531"
+    },
+    {
+      "file": "upgrade-web30/plugin-panel@light.png",
+      "checked": true,
+      "sha256": "b0aaa4661970b7727b3c53d60bc8b428e05fff9d08138f333fdebffd9e4102e5"
+    },
+    {
+      "file": "upgrade-web30/plugin-page@light.png",
+      "checked": true,
+      "sha256": "710e15a8b60e04509588db5ca4f4f2c75db17d6e94f71e731ab2dcc24dae5294"
+    },
+    {
+      "file": "upgrade-web30/admin@light.png",
+      "checked": true,
+      "sha256": "4f2366080f8c9a1b6c67ff5a0e34824e03116dbc42bbb5a5e55175ff24331174"
+    },
+    {
+      "file": "upgrade-web30/official-models@light.png",
+      "checked": true,
+      "sha256": "1ab6246a65ed079728ef8076a808f76af64c18b6d11db659d2014f18ca311859"
+    },
+    {
+      "file": "upgrade-web30/official-tts@light.png",
+      "checked": true,
+      "sha256": "9882cb6fff1e1ed9f0db69268ab88fbb182d6656c7f4c977f7530259e5cfb71c"
+    },
+    {
+      "file": "upgrade-web30/usage@light.png",
+      "checked": true,
+      "sha256": "d63e4ae252180d4bb9683cf461858a2d6a064144142968fb2518f4536f7376bb"
+    },
+    {
+      "file": "upgrade-web30/project-workspace@light.png",
+      "checked": true,
+      "sha256": "499ea2a17d10157e827b50b7542df3ba249f9d49e911f3ec42c09fa722587928"
+    },
+    {
+      "file": "upgrade-web30/panel-sessions@light.png",
+      "checked": true,
+      "sha256": "765c15cd605b3af5c71baa61e0edfb860a71573dc11008aa596633499d05022f"
+    },
+    {
+      "file": "upgrade-web30/panel-model@light.png",
+      "checked": true,
+      "sha256": "993e02a86c4ff50be80d99622a9c51a08d124f17cf8afd7d1798b3d88e35bf5a"
+    },
+    {
+      "file": "upgrade-web30/panel-config@light.png",
+      "checked": true,
+      "sha256": "5363e7675dd95baeb858e88b23436554fc6beabb1a4a59597426b01762de7fbf"
+    },
+    {
+      "file": "upgrade-web30/theme-light.png",
+      "checked": true,
+      "sha256": "288eafd6a0eb9575a6a3871f358fb4e09ecb2c23a91361a3315356cdd4d10a16"
+    },
+    {
+      "file": "upgrade-web30/panel-sessions-scroll@light.png",
+      "checked": true,
+      "sha256": "79c675dde0ed28791cfa56eab8cbb16b3bdad507ac1b3f62a9fe59084baeddad"
+    },
+    {
+      "file": "upgrade-web30/trace-toggle-folded@light.png",
+      "checked": true,
+      "sha256": "dfe10ae19719034480669d7dbcc1ec55c47b61b0e317ca169f7b6ded645565bf"
+    },
+    {
+      "file": "upgrade-web30/mobile-single-column@light.png",
+      "checked": true,
+      "sha256": "c3cc5e7f9ec3552ca608ad5b25bd492adb110048191b9153f68da3f6afbfffce"
+    },
+    {
+      "file": "upgrade-web30/mobile-workbench@light.png",
+      "checked": true,
+      "sha256": "56f59d64fa27246c4c5b500934bef34668d5b5e88a52dd564ca1b097ef1f6d1f"
+    },
+    {
+      "file": "upgrade-web30/panel-session-model@light.png",
+      "checked": true,
+      "sha256": "04185c74a5b06341dede5ef4618551b6bddbe7fc93b61f43c318f295d46d2de9"
+    },
+    {
+      "file": "upgrade-web30/composer-pickers@light.png",
+      "checked": true,
+      "sha256": "f177e632104ba4813a241db4e316a293e9bc97365c8016cdaf6e19d3254a7dfd"
+    },
+    {
+      "file": "upgrade-web30/composer-paste@light.png",
+      "checked": true,
+      "sha256": "9b96d0564ba83a94deeaae486387bdf54688360c1e24c057208bddd0dd00447b"
+    },
+    {
+      "file": "upgrade-web30/ask-in-stream@light.png",
+      "checked": true,
+      "sha256": "44515fe6cadfd7e675f4b118a1a2a87c77d7bdf36a3fb756a0ee94f65f5c1912"
+    },
+    {
+      "file": "upgrade-web30/files-send-to-client@light.png",
+      "checked": true,
+      "sha256": "ee1213a078f743f54eb05478c5289cd01bc7f9286906a63fe7057daa60757813"
+    },
+    {
+      "file": "upgrade-web30/files-upload-mobile@light.png",
+      "checked": true,
+      "sha256": "5ea5dba5698b2509700bedf07f79d5cb864a97edd334228674f19926825d6b20"
+    },
+    {
+      "file": "upgrade-web30/files-upload-from-browser@light.png",
+      "checked": true,
+      "sha256": "2db905891a38edb62ac4a60c4d5b806d5cbd00329042350437ad4ad0fdfbd3bc"
+    },
+    {
+      "file": "upgrade-web30/files-transfer-lan-failure@light.png",
+      "checked": true,
+      "sha256": "649d41dfc6343c2a132c58f7f35dd12c43711133ddd587752c97ea714dea29a9"
+    },
+    {
+      "file": "upgrade-web30/message-images-live@light.png",
+      "checked": true,
+      "sha256": "0dc123028df6f3e1cc4cdf24fec4cfb104e8a47c932fe28576e75b0648a67b52"
+    },
+    {
+      "file": "upgrade-web30/message-images-history@light.png",
+      "checked": true,
+      "sha256": "8117915d63c7cc10fd79f970f9c2942e4f57669f0742b1664d929ef99ad06311"
+    },
+    {
+      "file": "upgrade-web30/font-system-performance@light.png",
+      "checked": true,
+      "sha256": "578d39b62f36503714e8a48b988507aec2b33c631dd76cf935920fe0a0925977"
+    },
+    {
+      "file": "upgrade-web30/reduced-motion@light.png",
+      "checked": true,
+      "sha256": "5aafc356e7aaf647e3b71102b858b1abc1759b29676f62685d0058637d89babf"
+    },
+    {
+      "file": "upgrade-web30/marketplace-public@light.png",
+      "checked": true,
+      "sha256": "6b271930a7bca76a0c6b24bc56e0437bd44b363212ac1a02a19be8522bc95400"
+    }
+  ]
+}

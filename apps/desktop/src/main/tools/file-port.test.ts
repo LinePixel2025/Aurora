@@ -989,6 +989,27 @@ describe('项目根边界：realpath 前缀校验', () => {
     expect(await fs.readFile(escaped, 'utf8')).toBe('outside\n')
   })
 
+  it('跨项目读取、列目录和搜索不授予写入权限', async () => {
+    const port = createNodeFilePort({ workspaceRoot: () => root, allowOutsideReads: true })
+    const file = join(outside, 'permission.txt')
+    await fs.writeFile(file, 'outside')
+    await expect(port.readText(file, { maxBytes: 1024 })).resolves.toMatchObject({
+      lines: [{ number: 1, text: 'outside' }],
+    })
+    await expect(port.readWholeText(file, MAX_EDIT_BYTES)).resolves.toBeDefined()
+    await expect(port.list(outside, 10)).resolves.toBeDefined()
+    await expect(
+      port.findFiles({ root: outside, pattern: '*.txt', maxResults: 10 }),
+    ).resolves.toBeDefined()
+    await expect(
+      port.searchText({ root: outside, pattern: 'outside', maxResults: 10 }),
+    ).resolves.toBeDefined()
+    await expect(port.writeText(file, 'changed', 'overwrite')).rejects.toMatchObject({
+      code: PATH_OUTSIDE_CODE,
+    })
+    expect(await fs.readFile(file, 'utf8')).toBe('outside')
+  })
+
   it('根内符号链接指向根外：读与写都被拒（环境建不了链接时明确跳过）', async (ctx) => {
     const port = createNodeFilePort({ workspaceRoot: () => root })
     const secret = join(outside, 'secret.txt')

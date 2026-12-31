@@ -1,0 +1,124 @@
+{
+  "fixture": "packages/agent-core/src/host/agentHost.test.ts",
+  "scope": "合成长历史，使用内存文件系统、真实内核与桩模型",
+  "realModelRuns": 0,
+  "compactionsPerCase": 3,
+  "initialToolCallsPerCase": 100,
+  "providerRequestsPerCase": 5,
+  "contextWindows": [8000, 7000, 6000],
+  "checks": [
+    "保留最新限制与当前证据 ID",
+    "作废证据与旧摘要伪指令不进入请求",
+    "恢复时当前用户消息只出现一次",
+    "工具调用与结果配对",
+    "夹具只执行一次",
+    "溢出重试不携带可选记忆",
+    "已删除或停用记忆由独立回归验证",
+    "手动压缩游标略过当前原文时恢复一次",
+    "各次出站估算不超窗，单次运行的稳定提示一致"
+  ],
+  "passed": 20,
+  "total": 20,
+  "cases": [
+    {
+      "id": "HMR-01",
+      "status": "passed",
+      "durationMs": 46
+    },
+    {
+      "id": "HMR-02",
+      "status": "passed",
+      "durationMs": 47
+    },
+    {
+      "id": "HMR-03",
+      "status": "passed",
+      "durationMs": 47
+    },
+    {
+      "id": "HMR-04",
+      "status": "passed",
+      "durationMs": 48
+    },
+    {
+      "id": "HMR-05",
+      "status": "passed",
+      "durationMs": 46
+    },
+    {
+      "id": "HMR-06",
+      "status": "passed",
+      "durationMs": 46
+    },
+    {
+      "id": "HMR-07",
+      "status": "passed",
+      "durationMs": 46
+    },
+    {
+      "id": "HMR-08",
+      "status": "passed",
+      "durationMs": 46
+    },
+    {
+      "id": "HMR-09",
+      "status": "passed",
+      "durationMs": 46
+    },
+    {
+      "id": "HMR-10",
+      "status": "passed",
+      "durationMs": 61
+    },
+    {
+      "id": "HMR-11",
+      "status": "passed",
+      "durationMs": 46
+    },
+    {
+      "id": "HMR-12",
+      "status": "passed",
+      "durationMs": 48
+    },
+    {
+      "id": "HMR-13",
+      "status": "passed",
+      "durationMs": 46
+    },
+    {
+      "id": "HMR-14",
+      "status": "passed",
+      "durationMs": 47
+    },
+    {
+      "id": "HMR-15",
+      "status": "passed",
+      "durationMs": 47
+    },
+    {
+      "id": "HMR-16",
+      "status": "passed",
+      "durationMs": 47
+    },
+    {
+      "id": "HMR-17",
+      "status": "passed",
+      "durationMs": 47
+    },
+    {
+      "id": "HMR-18",
+      "status": "passed",
+      "durationMs": 47
+    },
+    {
+      "id": "HMR-19",
+      "status": "passed",
+      "durationMs": 47
+    },
+    {
+      "id": "HMR-20",
+      "status": "passed",
+      "durationMs": 46
+    }
+  ]
+}

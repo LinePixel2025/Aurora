@@ -4,10 +4,10 @@
  *
  * 上方列出暂停项与运行中的工具任务；工具结算后自动从运行区消失，归档到下方「已归档」。
  * 点击任一任务可在原位展开详情，终端任务显示命令、工作目录、Shell 与输出摘要。
- * 数据只从当前会话消息里的 AgentToolCall 投影，不另建任务账本或新 IPC。
+ * 数据只从当前会话消息里的 AgentToolCall 投影，核对操作经主进程验证。
  */
-import { computed, ref } from 'vue'
-import type { AgentJob, TaskSidebarPreferences } from '@aurora/shared'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { AgentJob, ProcessSummaryView, TaskSidebarPreferences } from '@aurora/shared'
 import type { ChatMessage } from '../../shared/composables/chatRuntime.js'
 import {
   ChevronRight,
@@ -24,6 +24,8 @@ import {
 } from '../../shared/sessionTasks.js'
 
 const props = defineProps<{
+  /** 当前会话 id（阶段 06 T06.6：读取/停止归属于本会话的 Agent 持久后台进程）。 */
+  sessionId?: string
   messages: readonly ChatMessage[]
   jobs: readonly AgentJob[]
   streaming: boolean
@@ -62,6 +64,36 @@ function jobTitle(job: AgentJob): string {
   return text || '暂停的任务'
 }
 
+/** 待核对（docs/06 §4.1.1，阶段 03）：先看上次操作是否生效，不能直接续跑 */
+const review = ref<{
+  id: string
+  steps: Array<{ key: string; round: number; tool: string }>
+  error?: string
+}>()
+const reviewing = ref(false)
+async function reconcile(job: AgentJob, outcome?: 'applied' | 'not-started', stepKey?: string) {
+  if (reviewing.value) return
+  reviewing.value = true
+  try {
+    const result = await window.aurora.chat.reconcileJob({
+      sessionId: job.sessionId,
+      jobId: job.id,
+      ...(outcome ? { outcome } : {}),
+      ...(stepKey ? { stepKey } : {}),
+    })
+    review.value = result.ok
+      ? { id: job.id, steps: result.value }
+      : { id: job.id, steps: [], error: result.message }
+  } catch {
+    review.value = { id: job.id, steps: [], error: '读取失败，请重试' }
+  } finally {
+    reviewing.value = false
+  }
+}
+function needsReconcile(job: AgentJob): boolean {
+  return job.pendingReason === 'needs-reconcile'
+}
+
 function recordOf(input: unknown): Record<string, unknown> {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) return {}
   return input as Record<string, unknown>
@@ -95,6 +127,77 @@ function outputOf(task: SidebarTask): string {
   if (summary !== undefined && summary !== '') return summary
   return stateLabel(task.state)
 }
+
+// ── 阶段 06 T06.6：Agent 持久后台进程（仅内部受限开关 + 隔离驱动就绪时主进程有记录）──
+const backgroundProcesses = ref<ProcessSummaryView[]>([])
+let offProcessChanged: (() => void) | undefined
+let processRefreshSeq = 0
+
+async function refreshProcesses(): Promise<void> {
+  const sessionId = props.sessionId
+  if (!sessionId) {
+    backgroundProcesses.value = []
+    return
+  }
+  const seq = ++processRefreshSeq
+  try {
+    const result = await window.aurora.process.list({ sessionId })
+    if (seq !== processRefreshSeq) return
+    backgroundProcesses.value = result.ok ? result.value : []
+  } catch {
+    backgroundProcesses.value = []
+  }
+}
+
+async function stopBackgroundProcess(handle: string): Promise<void> {
+  if (!props.sessionId) return
+  try {
+    await window.aurora.process.stop({ sessionId: props.sessionId, handle })
+  } finally {
+    await refreshProcesses()
+  }
+}
+
+function processStateLabel(p: ProcessSummaryView): string {
+  if (p.state === 'starting') return '启动中'
+  if (p.state === 'running') return '运行中'
+  if (p.state === 'stopping') return '停止中'
+  if (p.state === 'stopped') return '已停止'
+  if (p.state === 'exited') return '已退出'
+  if (p.state === 'failed') return '失败'
+  return '已丢失'
+}
+
+function processReadinessLabel(p: ProcessSummaryView): string {
+  if (p.readiness === 'ready') return '已就绪'
+  if (p.readiness === 'timeout') return '就绪超时'
+  if (p.readiness === 'exited-before-ready') return '就绪前退出'
+  if (p.readiness === 'pending') return '就绪探测中'
+  return '未做就绪探针'
+}
+
+function isProcessActive(p: ProcessSummaryView): boolean {
+  return p.state === 'starting' || p.state === 'running' || p.state === 'stopping'
+}
+
+onMounted(() => {
+  void refreshProcesses()
+  offProcessChanged = window.aurora.process.onChanged((payload) => {
+    if (payload.sessionId === props.sessionId) void refreshProcesses()
+  })
+})
+
+watch(
+  () => props.sessionId,
+  () => {
+    void refreshProcesses()
+  },
+)
+
+onBeforeUnmount(() => {
+  offProcessChanged?.()
+  offProcessChanged = undefined
+})
 </script>
 
 <template>
@@ -107,6 +210,50 @@ function outputOf(task: SidebarTask): string {
     </header>
 
     <div class="task-panel-scroll">
+      <!-- 阶段 06 T06.6：Agent 持久后台进程，运行状态与就绪状态分开显示 -->
+      <section
+        v-if="backgroundProcesses.length > 0"
+        class="task-section"
+        data-field="chat.bg-processes"
+      >
+        <h3 class="task-section-title">
+          <span>后台进程</span>
+          <span class="task-section-count">{{ backgroundProcesses.length }}</span>
+        </h3>
+        <ul class="task-list">
+          <li
+            v-for="p in backgroundProcesses"
+            :key="p.handle"
+            class="bg-process"
+            data-field="chat.bg-process"
+            :data-state="p.state"
+            :data-readiness="p.readiness"
+            :data-handle="p.handle"
+          >
+            <div class="bg-process-head">
+              <span class="bg-process-command" :title="p.commandSummary">
+                {{ p.commandSummary }}
+              </span>
+              <span class="bg-process-state">
+                {{ processStateLabel(p) }} · {{ processReadinessLabel(p) }}
+              </span>
+            </div>
+            <p class="bg-process-output">{{ p.lastOutput || '（暂无输出）' }}</p>
+            <div v-if="isProcessActive(p)" class="task-actions">
+              <button
+                type="button"
+                class="task-action"
+                data-field="chat.bg-process-stop"
+                :disabled="p.state === 'stopping'"
+                @click="stopBackgroundProcess(p.handle)"
+              >
+                停止
+              </button>
+            </div>
+          </li>
+        </ul>
+      </section>
+
       <section
         v-if="running.length > 0 || paused.length > 0"
         class="task-section"
@@ -123,10 +270,60 @@ function outputOf(task: SidebarTask): string {
                 aria-hidden="true"
               />
               <span class="task-title" :title="job.text">{{ jobTitle(job) }}</span>
-              <span class="task-paused-note">已暂停</span>
+              <span class="task-paused-note">{{ needsReconcile(job) ? '需核对' : '已暂停' }}</span>
             </div>
+            <p v-if="needsReconcile(job)" class="task-paused-hint">
+              请先检查实际结果，无法判断时保留暂停。
+            </p>
+            <template v-if="needsReconcile(job) && review?.id === job.id">
+              <p v-if="review.error" class="task-paused-hint">{{ review.error }}</p>
+              <div v-for="(step, index) in review.steps" :key="step.key" class="task-paused-hint">
+                第 {{ step.round + 1 }} 轮 · {{ index + 1 }} · {{ step.tool }}
+                <div class="task-actions">
+                  <button
+                    class="task-action"
+                    :disabled="reviewing"
+                    @click="reconcile(job, 'applied', step.key)"
+                  >
+                    已生效
+                  </button>
+                  <button
+                    class="task-action"
+                    :disabled="reviewing"
+                    @click="reconcile(job, 'not-started', step.key)"
+                  >
+                    未执行
+                  </button>
+                </div>
+              </div>
+              <button
+                v-if="!review.error && !review.steps.length"
+                class="task-action"
+                :disabled="reviewing"
+                @click="reconcile(job, 'applied')"
+              >
+                无未决操作，解除暂停限制
+              </button>
+            </template>
+            <p
+              v-if="job.pendingReason === 'verification'"
+              class="task-verification"
+              data-field="chat.task-verification"
+            >
+              {{ job.error || '验收未通过，已暂停' }}
+            </p>
             <div class="task-actions">
               <button
+                v-if="needsReconcile(job)"
+                class="task-action primary"
+                data-field="chat.task-reconcile"
+                :disabled="reviewing"
+                @click="reconcile(job)"
+              >
+                核对操作
+              </button>
+              <button
+                v-if="!needsReconcile(job)"
                 type="button"
                 class="task-action primary"
                 data-field="chat.task-resume"
@@ -456,6 +653,20 @@ function outputOf(task: SidebarTask): string {
   font-size: var(--text-xs);
 }
 
+.task-paused-hint {
+  margin: 5px 0 0 23px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+.task-verification {
+  margin: 0 8px 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
 .task-actions {
   display: flex;
   gap: 4px;
@@ -552,6 +763,50 @@ function outputOf(task: SidebarTask): string {
   to {
     transform: rotate(360deg);
   }
+}
+
+.bg-process {
+  padding: 7px 8px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--fill-2);
+}
+
+.bg-process + .bg-process {
+  margin-top: 4px;
+}
+
+.bg-process-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bg-process-command {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bg-process-state {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: var(--num-tabular);
+}
+
+.bg-process-output {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

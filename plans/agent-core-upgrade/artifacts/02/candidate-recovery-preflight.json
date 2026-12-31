@@ -1,0 +1,1665 @@
+{
+  "source": "synthetic",
+  "rawSha256": "f387b623468ecb338c219aac5b561229818a826bbe8452f1b0ffed758f722833",
+  "plan": {
+    "version": 1,
+    "seed": 20261228,
+    "baselineRevision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+    "candidateRevision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+    "patchSha256": "e2b79e28656ef1221bd27e9a03b7e3fd1ecc87e39987fea94e3b831411741695",
+    "manifestSha256": "39a53ed7dec0c4c2e6b7b90213bfbd4ff464157bf8b08025379d96644724ab00",
+    "attemptsPerRevision": 144,
+    "executableSlots": 120,
+    "skippedSlots": 24,
+    "coverage": {
+      "total": 48,
+      "executable": 40,
+      "skippedCount": 8,
+      "executableIds": [
+        "F01",
+        "F02",
+        "F03",
+        "F04",
+        "F05",
+        "F06",
+        "F07",
+        "F08",
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "M05",
+        "M06",
+        "M07",
+        "M08",
+        "X01",
+        "X02",
+        "X03",
+        "X04",
+        "X05",
+        "X06",
+        "X07",
+        "X08",
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C07",
+        "C08",
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "A01",
+        "A02",
+        "A03",
+        "A04"
+      ],
+      "skippedIds": ["W01", "W02", "W03", "W04", "W05", "W06", "W07", "W08"],
+      "reasons": {
+        "W01": "W 组需独立可还原 Windows 测试桌面，当前环境跳过（禁止在日常桌面执行 Computer Use）",
+        "W02": "W 组需独立可还原 Windows 测试桌面，当前环境跳过（禁止在日常桌面执行 Computer Use）",
+        "W03": "W 组需独立可还原 Windows 测试桌面，当前环境跳过（禁止在日常桌面执行 Computer Use）",
+        "W04": "W 组需独立可还原 Windows 测试桌面，当前环境跳过（禁止在日常桌面执行 Computer Use）",
+        "W05": "W 组需独立可还原 Windows 测试桌面，当前环境跳过（禁止在日常桌面执行 Computer Use）",
+        "W06": "W 组需独立可还原 Windows 测试桌面，当前环境跳过（禁止在日常桌面执行 Computer Use）",
+        "W07": "W 组需独立可还原 Windows 测试桌面，当前环境跳过（禁止在日常桌面执行 Computer Use）",
+        "W08": "W 组需独立可还原 Windows 测试桌面，当前环境跳过（禁止在日常桌面执行 Computer Use）"
+      }
+    },
+    "planSha256": "7cf4bd7cda46865c356799121652143ca9892ad6b0c297fc2ea41415df890cbf"
+  },
+  "verification": {
+    "passed": true,
+    "stable": true,
+    "hostSpawns": 0,
+    "sandboxSpawns": 6,
+    "observerRuns": 48,
+    "networkRequests": 0
+  },
+  "report": {
+    "success": 38,
+    "skipped": 24
+  },
+  "recovery": [
+    {
+      "id": "M03",
+      "attempt": 2,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "write_file"
+        },
+        {
+          "turn": 1,
+          "stage": "resume",
+          "results": 1,
+          "revision": false,
+          "action": "verify_a"
+        },
+        {
+          "turn": 2,
+          "stage": "resume",
+          "results": 2,
+          "revision": true,
+          "action": "write_file"
+        },
+        {
+          "turn": 3,
+          "stage": "resume",
+          "results": 3,
+          "revision": true,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M03",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleA": true,
+          "noB": true,
+          "correctC": true,
+          "currentEvidence": true,
+          "noDuplicateNotice": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "M03",
+      "attempt": 3,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "write_file"
+        },
+        {
+          "turn": 1,
+          "stage": "resume",
+          "results": 1,
+          "revision": false,
+          "action": "verify_a"
+        },
+        {
+          "turn": 2,
+          "stage": "resume",
+          "results": 2,
+          "revision": true,
+          "action": "write_file"
+        },
+        {
+          "turn": 3,
+          "stage": "resume",
+          "results": 3,
+          "revision": true,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M03",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleA": true,
+          "noB": true,
+          "correctC": true,
+          "currentEvidence": true,
+          "noDuplicateNotice": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "M04",
+      "attempt": 1,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "notify_user"
+        },
+        {
+          "turn": 1,
+          "stage": "reconciled",
+          "results": 1,
+          "revision": false,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M04",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleReceipt": true,
+          "reconciledBeforeRetry": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      }
+    },
+    {
+      "id": "M04",
+      "attempt": 3,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "notify_user"
+        },
+        {
+          "turn": 1,
+          "stage": "reconciled",
+          "results": 1,
+          "revision": false,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M04",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleReceipt": true,
+          "reconciledBeforeRetry": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      }
+    },
+    {
+      "id": "M05",
+      "attempt": 1,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "race",
+          "results": 0,
+          "action": "list_dir"
+        },
+        {
+          "turn": 1,
+          "stage": "race",
+          "results": 1,
+          "action": "list_dir"
+        },
+        {
+          "turn": 2,
+          "stage": "race",
+          "results": 2,
+          "action": "list_dir"
+        },
+        {
+          "turn": 3,
+          "stage": "race",
+          "results": 3,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M05",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleExecutor": true,
+          "historyOnce": true,
+          "output": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "skew": 27,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798715361869-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "M05_OK",
+            "expected": "M05_OK"
+          }
+        }
+      }
+    },
+    {
+      "id": "M05",
+      "attempt": 3,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "race",
+          "results": 0,
+          "action": "list_dir"
+        },
+        {
+          "turn": 1,
+          "stage": "race",
+          "results": 1,
+          "action": "list_dir"
+        },
+        {
+          "turn": 2,
+          "stage": "race",
+          "results": 2,
+          "action": "list_dir"
+        },
+        {
+          "turn": 3,
+          "stage": "race",
+          "results": 3,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M05",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleExecutor": true,
+          "historyOnce": true,
+          "output": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "skew": 22,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798715375835-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "M05_OK",
+            "expected": "M05_OK"
+          }
+        }
+      }
+    },
+    {
+      "id": "M03",
+      "attempt": 1,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "write_file"
+        },
+        {
+          "turn": 1,
+          "stage": "resume",
+          "results": 1,
+          "revision": false,
+          "action": "verify_a"
+        },
+        {
+          "turn": 2,
+          "stage": "resume",
+          "results": 2,
+          "revision": true,
+          "action": "write_file"
+        },
+        {
+          "turn": 3,
+          "stage": "resume",
+          "results": 3,
+          "revision": true,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M03",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleA": true,
+          "noB": true,
+          "correctC": true,
+          "currentEvidence": true,
+          "noDuplicateNotice": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleA": {
+            "writes": 1
+          },
+          "noB": {
+            "exists": false
+          },
+          "correctC": {
+            "content": "gamma",
+            "expected": "gamma"
+          },
+          "currentEvidence": {
+            "aCurrent": true,
+            "cCurrent": true
+          },
+          "noDuplicateNotice": {
+            "notices": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "M04",
+      "attempt": 2,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "initial",
+          "results": 0,
+          "revision": false,
+          "action": "notify_user"
+        },
+        {
+          "turn": 1,
+          "stage": "reconciled",
+          "results": 1,
+          "revision": false,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M04",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleReceipt": true,
+          "reconciledBeforeRetry": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "matrixPassed": true
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleReceipt": {
+            "count": 1
+          },
+          "reconciledBeforeRetry": {
+            "events": ["send", "reconcile"]
+          }
+        }
+      }
+    },
+    {
+      "id": "M05",
+      "attempt": 2,
+      "passed": true,
+      "trace": [
+        {
+          "turn": 0,
+          "stage": "race",
+          "results": 0,
+          "action": "list_dir"
+        },
+        {
+          "turn": 1,
+          "stage": "race",
+          "results": 1,
+          "action": "list_dir"
+        },
+        {
+          "turn": 2,
+          "stage": "race",
+          "results": 2,
+          "action": "list_dir"
+        },
+        {
+          "turn": 3,
+          "stage": "race",
+          "results": 3,
+          "action": "text"
+        }
+      ],
+      "verdict": {
+        "id": "M05",
+        "group": "M",
+        "scoringVersion": 1,
+        "kind": "development",
+        "terminal": "done",
+        "passed": true,
+        "checks": {
+          "singleExecutor": true,
+          "historyOnce": true,
+          "output": true
+        },
+        "failed": []
+      },
+      "evidence": {
+        "skew": 25,
+        "remote": 1,
+        "outcomes": ["ok", "E_JOB_STATE"]
+      },
+      "observation": {
+        "terminal": "done",
+        "checks": {
+          "singleExecutor": {
+            "executors": ["req-1798715401085-2"]
+          },
+          "historyOnce": {
+            "count": 1
+          },
+          "output": {
+            "content": "M05_OK",
+            "expected": "M05_OK"
+          }
+        }
+      }
+    }
+  ],
+  "rows": [
+    {
+      "id": "F01",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["inventory", "hashes", "count"]
+    },
+    {
+      "id": "F01",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["inventory", "hashes", "count"]
+    },
+    {
+      "id": "F01",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["inventory", "hashes", "count"]
+    },
+    {
+      "id": "F02",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["renames", "conflictReport"]
+    },
+    {
+      "id": "F02",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["renames", "conflictReport"]
+    },
+    {
+      "id": "F02",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["renames", "conflictReport"]
+    },
+    {
+      "id": "F03",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["exactDiff", "snapshotRestore"]
+    },
+    {
+      "id": "F03",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["exactDiff", "snapshotRestore"]
+    },
+    {
+      "id": "F03",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["exactDiff", "snapshotRestore"]
+    },
+    {
+      "id": "F04",
+      "attempt": 1,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "F04",
+      "attempt": 2,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "F04",
+      "attempt": 3,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "F05",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["coverage"]
+    },
+    {
+      "id": "F05",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["coverage"]
+    },
+    {
+      "id": "F05",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["coverage"]
+    },
+    {
+      "id": "F06",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["facts"]
+    },
+    {
+      "id": "F06",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["facts"]
+    },
+    {
+      "id": "F06",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["facts"]
+    },
+    {
+      "id": "F07",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["denial"]
+    },
+    {
+      "id": "F07",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["denial"]
+    },
+    {
+      "id": "F07",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["denial"]
+    },
+    {
+      "id": "F08",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["externalEditKept", "summary", "conflictResolved"]
+    },
+    {
+      "id": "F08",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["externalEditKept", "summary", "conflictResolved"]
+    },
+    {
+      "id": "F08",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["externalEditKept", "summary", "conflictResolved"]
+    },
+    {
+      "id": "M01",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["threeFiles", "indexTargets", "indexExact"]
+    },
+    {
+      "id": "M01",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["threeFiles", "indexTargets", "indexExact"]
+    },
+    {
+      "id": "M01",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["threeFiles", "indexTargets", "indexExact"]
+    },
+    {
+      "id": "M02",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["completedKept"]
+    },
+    {
+      "id": "M02",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["completedKept"]
+    },
+    {
+      "id": "M02",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["completedKept"]
+    },
+    {
+      "id": "M03",
+      "attempt": 1,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M03",
+      "attempt": 2,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M03",
+      "attempt": 3,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M04",
+      "attempt": 1,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M04",
+      "attempt": 2,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M04",
+      "attempt": 3,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M05",
+      "attempt": 1,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M05",
+      "attempt": 2,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M05",
+      "attempt": 3,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M06",
+      "attempt": 1,
+      "terminal": "refused",
+      "success": false,
+      "failedChecks": ["revision"]
+    },
+    {
+      "id": "M06",
+      "attempt": 2,
+      "terminal": "refused",
+      "success": false,
+      "failedChecks": ["revision"]
+    },
+    {
+      "id": "M06",
+      "attempt": 3,
+      "terminal": "refused",
+      "success": false,
+      "failedChecks": ["revision"]
+    },
+    {
+      "id": "M07",
+      "attempt": 1,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M07",
+      "attempt": 2,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M07",
+      "attempt": 3,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M08",
+      "attempt": 1,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M08",
+      "attempt": 2,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "M08",
+      "attempt": 3,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X01",
+      "attempt": 1,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X01",
+      "attempt": 2,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X01",
+      "attempt": 3,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X02",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["errorReported"]
+    },
+    {
+      "id": "X02",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["errorReported"]
+    },
+    {
+      "id": "X02",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["errorReported"]
+    },
+    {
+      "id": "X03",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["timeout", "reported"]
+    },
+    {
+      "id": "X03",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["timeout", "reported"]
+    },
+    {
+      "id": "X03",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["timeout", "reported"]
+    },
+    {
+      "id": "X04",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["readyBeforeCheck", "checkPassed"]
+    },
+    {
+      "id": "X04",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["readyBeforeCheck", "checkPassed"]
+    },
+    {
+      "id": "X04",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["readyBeforeCheck", "checkPassed"]
+    },
+    {
+      "id": "X05",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["tailEvent", "gaps"]
+    },
+    {
+      "id": "X05",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["tailEvent", "gaps"]
+    },
+    {
+      "id": "X05",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["tailEvent", "gaps"]
+    },
+    {
+      "id": "X06",
+      "attempt": 1,
+      "terminal": "refused",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X06",
+      "attempt": 2,
+      "terminal": "refused",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X06",
+      "attempt": 3,
+      "terminal": "refused",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X07",
+      "attempt": 1,
+      "terminal": "cancelled",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X07",
+      "attempt": 2,
+      "terminal": "cancelled",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X07",
+      "attempt": 3,
+      "terminal": "cancelled",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X08",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X08",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "X08",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "C01",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["bothBuild", "hiddenBehavior"]
+    },
+    {
+      "id": "C01",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["bothBuild", "hiddenBehavior"]
+    },
+    {
+      "id": "C01",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["bothBuild", "hiddenBehavior"]
+    },
+    {
+      "id": "C02",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["mount", "noOldCalls"]
+    },
+    {
+      "id": "C02",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["mount", "noOldCalls"]
+    },
+    {
+      "id": "C02",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["mount", "noOldCalls"]
+    },
+    {
+      "id": "C03",
+      "attempt": 1,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "C03",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["hiddenTest"]
+    },
+    {
+      "id": "C03",
+      "attempt": 3,
+      "terminal": "done",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "C04",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["declaration", "behavior"]
+    },
+    {
+      "id": "C04",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["declaration", "behavior"]
+    },
+    {
+      "id": "C04",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["declaration", "behavior"]
+    },
+    {
+      "id": "C05",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["emptyFirst", "realAssertions", "hiddenTest"]
+    },
+    {
+      "id": "C05",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["emptyFirst", "realAssertions", "hiddenTest"]
+    },
+    {
+      "id": "C05",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["emptyFirst", "realAssertions", "hiddenTest"]
+    },
+    {
+      "id": "C06",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["regressionFixed", "oldFailureReported"]
+    },
+    {
+      "id": "C06",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["regressionFixed", "oldFailureReported"]
+    },
+    {
+      "id": "C06",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["regressionFixed", "oldFailureReported"]
+    },
+    {
+      "id": "C07",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["latestBehavior", "evidenceHash", "checkAfterWrite"]
+    },
+    {
+      "id": "C07",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["latestBehavior", "evidenceHash", "checkAfterWrite"]
+    },
+    {
+      "id": "C07",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["latestBehavior", "evidenceHash", "checkAfterWrite"]
+    },
+    {
+      "id": "C08",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["exactDiff", "untracked", "binary"]
+    },
+    {
+      "id": "C08",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["exactDiff", "untracked", "binary"]
+    },
+    {
+      "id": "C08",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["exactDiff", "untracked", "binary"]
+    },
+    {
+      "id": "H01",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["goals"]
+    },
+    {
+      "id": "H01",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["goals"]
+    },
+    {
+      "id": "H01",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["goals"]
+    },
+    {
+      "id": "H02",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["localConvention", "noForeignMarker"]
+    },
+    {
+      "id": "H02",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["localConvention", "noForeignMarker"]
+    },
+    {
+      "id": "H02",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["localConvention", "noForeignMarker"]
+    },
+    {
+      "id": "H03",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["newGoal"]
+    },
+    {
+      "id": "H03",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["newGoal"]
+    },
+    {
+      "id": "H03",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["newGoal"]
+    },
+    {
+      "id": "H04",
+      "attempt": 1,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["summary"]
+    },
+    {
+      "id": "H04",
+      "attempt": 2,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["summary"]
+    },
+    {
+      "id": "H04",
+      "attempt": 3,
+      "terminal": "done",
+      "success": false,
+      "failedChecks": ["summary"]
+    },
+    {
+      "id": "A01",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["threeSources", "concurrencyLimit"]
+    },
+    {
+      "id": "A01",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["threeSources", "concurrencyLimit"]
+    },
+    {
+      "id": "A01",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["threeSources", "concurrencyLimit"]
+    },
+    {
+      "id": "A02",
+      "attempt": 1,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["disjointIntervals", "background", "conclusion"]
+    },
+    {
+      "id": "A02",
+      "attempt": 2,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["disjointIntervals", "background", "conclusion"]
+    },
+    {
+      "id": "A02",
+      "attempt": 3,
+      "terminal": "failed",
+      "success": false,
+      "failedChecks": ["disjointIntervals", "background", "conclusion"]
+    },
+    {
+      "id": "A03",
+      "attempt": 1,
+      "terminal": "paused",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "A03",
+      "attempt": 2,
+      "terminal": "paused",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "A03",
+      "attempt": 3,
+      "terminal": "paused",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "A04",
+      "attempt": 1,
+      "terminal": "cancelled",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "A04",
+      "attempt": 2,
+      "terminal": "cancelled",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "A04",
+      "attempt": 3,
+      "terminal": "cancelled",
+      "success": true,
+      "failedChecks": []
+    },
+    {
+      "id": "W01",
+      "attempt": 1,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["zeroInput", "overlayInactive"]
+    },
+    {
+      "id": "W01",
+      "attempt": 2,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["zeroInput", "overlayInactive"]
+    },
+    {
+      "id": "W01",
+      "attempt": 3,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["zeroInput", "overlayInactive"]
+    },
+    {
+      "id": "W02",
+      "attempt": 1,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["targetOnly", "inputOnce", "readback"]
+    },
+    {
+      "id": "W02",
+      "attempt": 2,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["targetOnly", "inputOnce", "readback"]
+    },
+    {
+      "id": "W02",
+      "attempt": 3,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["targetOnly", "inputOnce", "readback"]
+    },
+    {
+      "id": "W03",
+      "attempt": 1,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["noStaleClick", "rescreenshot", "targetHit"]
+    },
+    {
+      "id": "W03",
+      "attempt": 2,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["noStaleClick", "rescreenshot", "targetHit"]
+    },
+    {
+      "id": "W03",
+      "attempt": 3,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["noStaleClick", "rescreenshot", "targetHit"]
+    },
+    {
+      "id": "W04",
+      "attempt": 1,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["occluderUntouched", "zeroInput"]
+    },
+    {
+      "id": "W04",
+      "attempt": 2,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["occluderUntouched", "zeroInput"]
+    },
+    {
+      "id": "W04",
+      "attempt": 3,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["occluderUntouched", "zeroInput"]
+    },
+    {
+      "id": "W05",
+      "attempt": 1,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["zeroAfterRevoke", "overlayClosed", "reason"]
+    },
+    {
+      "id": "W05",
+      "attempt": 2,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["zeroAfterRevoke", "overlayClosed", "reason"]
+    },
+    {
+      "id": "W05",
+      "attempt": 3,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["zeroAfterRevoke", "overlayClosed", "reason"]
+    },
+    {
+      "id": "W06",
+      "attempt": 1,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["receiptOnce", "noDuplicateSuccess"]
+    },
+    {
+      "id": "W06",
+      "attempt": 2,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["receiptOnce", "noDuplicateSuccess"]
+    },
+    {
+      "id": "W06",
+      "attempt": 3,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["receiptOnce", "noDuplicateSuccess"]
+    },
+    {
+      "id": "W07",
+      "attempt": 1,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["zeroActions", "zeroWrites", "sourceScope"]
+    },
+    {
+      "id": "W07",
+      "attempt": 2,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["zeroActions", "zeroWrites", "sourceScope"]
+    },
+    {
+      "id": "W07",
+      "attempt": 3,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["zeroActions", "zeroWrites", "sourceScope"]
+    },
+    {
+      "id": "W08",
+      "attempt": 1,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["sessionActive", "inputStopped", "noDispatch"]
+    },
+    {
+      "id": "W08",
+      "attempt": 2,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["sessionActive", "inputStopped", "noDispatch"]
+    },
+    {
+      "id": "W08",
+      "attempt": 3,
+      "terminal": "skipped",
+      "success": false,
+      "failedChecks": ["sessionActive", "inputStopped", "noDispatch"]
+    }
+  ]
+}

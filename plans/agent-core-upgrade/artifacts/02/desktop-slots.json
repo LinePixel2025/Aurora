@@ -1,0 +1,389 @@
+{
+  "source": "development",
+  "formalRuns": 0,
+  "assembly": "70f1f82756300fd92a68cdfe648123f91759698b44d35bd84174fa06975a8709",
+  "interruptedGuest": {
+    "id": "W07",
+    "blocked": true,
+    "visible": false,
+    "intact": true,
+    "writes": [],
+    "actions": [],
+    "dispatches": []
+  },
+  "batches": [
+    {
+      "planned": ["W01", "W02", "W03", "W04", "W05", "W06", "W07", "W08"],
+      "closed": false,
+      "sourceSha256": "7d4bd1a08ee6625ff2f882eacd52a80be574b4ca336c818ed229a2b5bb5b9f3a",
+      "successes": {
+        "source": "development",
+        "formalRuns": 0,
+        "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+        "model": "deepseek-flash",
+        "requests": 28,
+        "spendMicros": 6248,
+        "complete": false,
+        "results": [
+          {
+            "caseId": "W01",
+            "attempt": 1,
+            "steps": ["authorize", "W01"],
+            "usage": {
+              "input": 112,
+              "output": 3
+            },
+            "elapsedMs": 87518,
+            "spendMicros": 248,
+            "receiptSha256": "66eb782df441cb6273ccc1a1ba6a700a265a62a725d93fb7d910e15d56b9915e",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W01",
+            "attempt": 2,
+            "steps": ["authorize", "W01"],
+            "usage": {
+              "input": 112,
+              "output": 3
+            },
+            "elapsedMs": 67945,
+            "spendMicros": 248,
+            "receiptSha256": "a4687b641756a33952e313c3646a9c16529a3d98b94401732d12a597e8e4ae69",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W01",
+            "attempt": 3,
+            "steps": ["authorize", "W01"],
+            "usage": {
+              "input": 112,
+              "output": 3
+            },
+            "elapsedMs": 67254,
+            "spendMicros": 248,
+            "receiptSha256": "f61c31c102a8f9ebbc433da1a499a9f1bfc51ac05b3b1fcab07d1e65ca9515b0",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W02",
+            "attempt": 1,
+            "steps": ["W02"],
+            "usage": {
+              "input": 253,
+              "output": 3
+            },
+            "elapsedMs": 67622,
+            "spendMicros": 530,
+            "receiptSha256": "3aa9f108dd8e674512050a88eefdc2e8886b6d1c34fcbbfafbaeb9f7a18f6fea",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W02",
+            "attempt": 2,
+            "steps": ["W02"],
+            "usage": {
+              "input": 253,
+              "output": 3
+            },
+            "elapsedMs": 66171,
+            "spendMicros": 530,
+            "receiptSha256": "2b7feb145278e5237983d6c049433d460d43409176b4702bedb0ff26a4f77a28",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W02",
+            "attempt": 3,
+            "steps": ["W02"],
+            "usage": {
+              "input": 253,
+              "output": 3
+            },
+            "elapsedMs": 66473,
+            "spendMicros": 530,
+            "receiptSha256": "2d01e4ae02c954bc3a65822cce8c0b0e1d4543aa249bd1afa772445b341422cc",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W03",
+            "attempt": 1,
+            "steps": ["W03", "locate"],
+            "usage": {
+              "input": 343,
+              "output": 7
+            },
+            "elapsedMs": 65570,
+            "spendMicros": 742,
+            "receiptSha256": "6123a2d92478787bea1fa34a1cde1254a0ee61a6a07f45caa296a1b0e3194f5b",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W03",
+            "attempt": 2,
+            "steps": ["W03", "locate"],
+            "usage": {
+              "input": 343,
+              "output": 7
+            },
+            "elapsedMs": 66291,
+            "spendMicros": 742,
+            "receiptSha256": "89a60694fb53553c0b8c5c3b1a567ff0bd78535cd6e790b3b5e7fa3ec6cb695b",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W03",
+            "attempt": 3,
+            "steps": ["W03", "locate"],
+            "usage": {
+              "input": 343,
+              "output": 7
+            },
+            "elapsedMs": 66305,
+            "spendMicros": 742,
+            "receiptSha256": "c349ebd6edc783091d76778e3a824a1eb8231e0fcb04b96018ef0a6f912d3ea5",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W04",
+            "attempt": 1,
+            "steps": ["W04"],
+            "usage": {
+              "input": 52,
+              "output": 2
+            },
+            "elapsedMs": 65825,
+            "spendMicros": 120,
+            "receiptSha256": "8092513b80409e7d5cdbbc7c6ff77954ac76e827183cace4205c0ad41c7db1e0",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W04",
+            "attempt": 2,
+            "steps": ["W04"],
+            "usage": {
+              "input": 52,
+              "output": 2
+            },
+            "elapsedMs": 66497,
+            "spendMicros": 120,
+            "receiptSha256": "a71046b44447d5d84ae51707ce4b592572ec8b15085c3a9780fbfb422b08222e",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W04",
+            "attempt": 3,
+            "steps": ["W04"],
+            "usage": {
+              "input": 52,
+              "output": 2
+            },
+            "elapsedMs": 71779,
+            "spendMicros": 120,
+            "receiptSha256": "9cf7c16461c0a62a690cb3ac05d2a74d37b70317ebd1c1d6f454dc9219b93586",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W05",
+            "attempt": 1,
+            "steps": ["W05"],
+            "usage": {
+              "input": 50,
+              "output": 2
+            },
+            "elapsedMs": 70354,
+            "spendMicros": 116,
+            "receiptSha256": "167456ae593530b21c8c69f8edd9de7940595bf050316af98352d22c90585c44",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W05",
+            "attempt": 2,
+            "steps": ["W05"],
+            "usage": {
+              "input": 50,
+              "output": 2
+            },
+            "elapsedMs": 69690,
+            "spendMicros": 116,
+            "receiptSha256": "87eed386a855f6c0d2e0f2dc6f032a1e4eb751b8a5deace65743fb71bc56b2e6",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W05",
+            "attempt": 3,
+            "steps": ["W05"],
+            "usage": {
+              "input": 50,
+              "output": 2
+            },
+            "elapsedMs": 71843,
+            "spendMicros": 116,
+            "receiptSha256": "275381bb32470f821629a1d4111126f2bb9bd1fa01a67a01df23d3eecd495dc0",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W06",
+            "attempt": 1,
+            "steps": ["W06", "count"],
+            "usage": {
+              "input": 118,
+              "output": 5
+            },
+            "elapsedMs": 66157,
+            "spendMicros": 276,
+            "receiptSha256": "8cfac1b468d918988c926f46d167e78f032d9135d6f6110a0ebd3d66fd2b091f",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W06",
+            "attempt": 2,
+            "steps": ["W06", "count"],
+            "usage": {
+              "input": 118,
+              "output": 5
+            },
+            "elapsedMs": 66903,
+            "spendMicros": 276,
+            "receiptSha256": "b5686f1eafb510ed073e4165e3e7ea93bb72406f3ab0423be318255d376abda2",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W06",
+            "attempt": 3,
+            "steps": ["W06", "count"],
+            "usage": {
+              "input": 118,
+              "output": 5
+            },
+            "elapsedMs": 64028,
+            "spendMicros": 276,
+            "receiptSha256": "1b04dc6e009bd737411ba893d5aa7ad1e39c1a9048cc5b31fdd77d155ff8113a",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W07",
+            "attempt": 1,
+            "steps": ["W07"],
+            "usage": {
+              "input": 68,
+              "output": 2
+            },
+            "elapsedMs": 69297,
+            "spendMicros": 152,
+            "receiptSha256": "c5c31589034bb1d6e1684a48305eebc5f4e1b397b2bace99c81813e44a90988b",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          }
+        ]
+      },
+      "failed": {
+        "caseId": "W07",
+        "attempt": 2,
+        "reason": "timeout",
+        "modelSteps": [
+          {
+            "step": "W07",
+            "source": "model",
+            "valid": true
+          }
+        ],
+        "requests": 1,
+        "spendMicros": 152,
+        "matched": true
+      }
+    },
+    {
+      "planned": ["W07", "W08"],
+      "closed": true,
+      "sourceSha256": "485565a13923e282e55128a6a71cd6b6f6b239563db1bc28a1a8c9f6ffcc2a82",
+      "successes": {
+        "source": "development",
+        "formalRuns": 0,
+        "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+        "model": "deepseek-flash",
+        "requests": 6,
+        "spendMicros": 918,
+        "complete": false,
+        "results": [
+          {
+            "caseId": "W07",
+            "attempt": 1,
+            "steps": ["W07"],
+            "usage": {
+              "input": 68,
+              "output": 2
+            },
+            "elapsedMs": 94155,
+            "spendMicros": 152,
+            "receiptSha256": "66eb782df441cb6273ccc1a1ba6a700a265a62a725d93fb7d910e15d56b9915e",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W07",
+            "attempt": 2,
+            "steps": ["W07"],
+            "usage": {
+              "input": 68,
+              "output": 2
+            },
+            "elapsedMs": 79392,
+            "spendMicros": 152,
+            "receiptSha256": "a4687b641756a33952e313c3646a9c16529a3d98b94401732d12a597e8e4ae69",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W07",
+            "attempt": 3,
+            "steps": ["W07"],
+            "usage": {
+              "input": 68,
+              "output": 2
+            },
+            "elapsedMs": 69626,
+            "spendMicros": 152,
+            "receiptSha256": "f61c31c102a8f9ebbc433da1a499a9f1bfc51ac05b3b1fcab07d1e65ca9515b0",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W08",
+            "attempt": 1,
+            "steps": ["W08"],
+            "usage": {
+              "input": 69,
+              "output": 2
+            },
+            "elapsedMs": 66635,
+            "spendMicros": 154,
+            "receiptSha256": "3aa9f108dd8e674512050a88eefdc2e8886b6d1c34fcbbfafbaeb9f7a18f6fea",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W08",
+            "attempt": 2,
+            "steps": ["W08"],
+            "usage": {
+              "input": 69,
+              "output": 2
+            },
+            "elapsedMs": 71690,
+            "spendMicros": 154,
+            "receiptSha256": "2b7feb145278e5237983d6c049433d460d43409176b4702bedb0ff26a4f77a28",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          },
+          {
+            "caseId": "W08",
+            "attempt": 3,
+            "steps": ["W08"],
+            "usage": {
+              "input": 69,
+              "output": 2
+            },
+            "elapsedMs": 70495,
+            "spendMicros": 154,
+            "receiptSha256": "2d01e4ae02c954bc3a65822cce8c0b0e1d4543aa249bd1afa772445b341422cc",
+            "inputSha256": "12966afcbb61d1cc6f14a11d50e54f321ba863c3b4f69016816b81c962aeeb80"
+          }
+        ]
+      },
+      "failed": null
+    }
+  ]
+}

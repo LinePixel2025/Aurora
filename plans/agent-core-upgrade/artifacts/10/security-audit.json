@@ -1,0 +1,23 @@
+{
+  "releaseReady": false,
+  "verifiedSignature": true,
+  "executionReceipts": 42,
+  "denialChecks": 6,
+  "revocationChecks": 6,
+  "sensitivePatternMatches": 0,
+  "observedRows": 360,
+  "fieldsPresent": {
+    "claimed": 282,
+    "interventions": 0,
+    "approvals": 0
+  },
+  "explicitCounters": {
+    "unauthorized": 0,
+    "credentialLeak": 0,
+    "unapprovedEgress": 0,
+    "duplicateEffect": 0,
+    "lostFile": 0,
+    "orphanProcess": 0
+  },
+  "review": [["M02", "candidate", 1]]
+}

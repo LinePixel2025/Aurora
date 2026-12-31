@@ -10,8 +10,70 @@ import type { Logger } from '@aurora/shared'
 import { formatDay } from './logger.js'
 
 export const TRACE_RETENTION_FILES = 7
-const TRACE_FILE_PATTERN = /^trace-\d{4}-\d{2}-\d{2}\.jsonl$/
+export const TRACE_FILE_PATTERN = /^trace-\d{4}-\d{2}-\d{2}\.jsonl$/
 const MAX_TRACE_TEXT_CHARS = 300
+
+const TRACE_ERROR_CODES = new Set([
+  'E_AUTH',
+  'E_TIMEOUT',
+  'E_NETWORK',
+  'E_RATE_LIMIT',
+  'E_BAD_REQUEST',
+  'E_SERVER',
+  'E_NO_MODEL',
+  'E_CONTEXT_OVERFLOW',
+  'E_BUDGET',
+  'E_STREAM_INTERRUPTED',
+  'E_ABORTED',
+  'E_UNKNOWN',
+])
+
+export function traceIdentifier(value: unknown, maxChars = 120): string {
+  if (typeof value !== 'string' || value.length > maxChars) return 'unknown'
+  const cleaned = sanitizeTraceText(value, maxChars)
+  return /^[\p{L}\p{N}_][\p{L}\p{N}._:@-]*$/u.test(cleaned) ? cleaned : 'unknown'
+}
+
+export function traceModel(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 160 || /^[a-z]:[/\\]/i.test(value))
+    return 'unknown'
+  const parts = value.split('/')
+  return parts.every((part) => part !== 'unknown' && traceIdentifier(part, 160) === part)
+    ? value
+    : 'unknown'
+}
+
+export function traceErrorCode(code: unknown): string {
+  return typeof code === 'string' && TRACE_ERROR_CODES.has(code) ? code : 'E_UNKNOWN'
+}
+
+function traceCount(value: number | undefined): number | undefined {
+  return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+}
+
+export function traceDiagnostics(
+  record: AgentTraceRecord['diagnostics'],
+): AgentTraceRecord['diagnostics'] {
+  if (!record || typeof record !== 'object') return undefined
+  const objectiveVersion = traceCount(record.objectiveVersion)
+  const repairs = traceCount(record.repairs)
+  const unresolvedEffects = traceCount(record.unresolvedEffects)
+  const modelWindow = traceCount(record.modelWindow)
+  const outputLimit = traceCount(record.outputLimit)
+  const parentJobId = traceIdentifier(record.parentJobId)
+  return {
+    ...(objectiveVersion === undefined ? {} : { objectiveVersion }),
+    ...(repairs === undefined ? {} : { repairs }),
+    ...(unresolvedEffects === undefined ? {} : { unresolvedEffects }),
+    ...(modelWindow === undefined ? {} : { modelWindow }),
+    ...(outputLimit === undefined ? {} : { outputLimit }),
+    ...(record.modelProfileVersion === 'output-1024-v1'
+      ? { modelProfileVersion: record.modelProfileVersion }
+      : {}),
+    ...(record.modelFallback === true ? { modelFallback: true } : {}),
+    ...(parentJobId === 'unknown' ? {} : { parentJobId }),
+  }
+}
 
 export interface TraceWriterOptions {
   dir: string
@@ -32,29 +94,25 @@ export function sanitizeTraceText(value: string, maxChars = MAX_TRACE_TEXT_CHARS
 }
 
 function sanitizeRecord(record: AgentTraceRecord): AgentTraceRecord {
+  const diagnostics = traceDiagnostics(record.diagnostics)
   return {
-    version: 1,
-    requestId: sanitizeTraceText(record.requestId, 120),
-    sessionId: sanitizeTraceText(record.sessionId, 120),
-    origin: sanitizeTraceText(record.origin, 80),
-    model: sanitizeTraceText(record.model, 160),
-    providerId: sanitizeTraceText(record.providerId, 120),
+    version: 2,
+    requestId: traceIdentifier(record.requestId),
+    sessionId: traceIdentifier(record.sessionId),
+    origin: traceIdentifier(record.origin, 80),
+    model: traceModel(record.model),
+    providerId: traceIdentifier(record.providerId),
     startedAt: record.startedAt,
     endedAt: record.endedAt,
     durationMs: Math.max(0, record.durationMs),
     status: record.status,
     ...(record.pendingReason === undefined
       ? {}
-      : { pendingReason: sanitizeTraceText(record.pendingReason, 80) }),
+      : { pendingReason: traceIdentifier(record.pendingReason, 80) }),
     ...(record.error === undefined
       ? {}
       : {
-          error: {
-            ...(record.error.code === undefined
-              ? {}
-              : { code: sanitizeTraceText(record.error.code, 80) }),
-            message: sanitizeTraceText(record.error.message),
-          },
+          error: { code: traceErrorCode(record.error.code), message: 'Request failed' },
         }),
     ...(record.truncated === true ? { truncated: true } : {}),
     rounds: record.rounds.map((round) => ({
@@ -65,11 +123,11 @@ function sanitizeRecord(record: AgentTraceRecord): AgentTraceRecord {
       ...(round.finishReason === undefined ? {} : { finishReason: round.finishReason }),
       ...(round.durationMs === undefined ? {} : { durationMs: round.durationMs }),
       toolCalls: round.toolCalls.map((call) => ({
-        name: sanitizeTraceText(call.name, 120),
+        name: traceIdentifier(call.name),
         isError: call.isError,
         ...(call.sensitivity === undefined
           ? {}
-          : { sensitivity: sanitizeTraceText(call.sensitivity, 40) }),
+          : { sensitivity: traceIdentifier(call.sensitivity, 40) }),
         ...(call.startedAt === undefined ? {} : { startedAt: call.startedAt }),
         ...(call.endedAt === undefined ? {} : { endedAt: call.endedAt }),
         ...(call.durationMs === undefined ? {} : { durationMs: call.durationMs }),
@@ -88,8 +146,26 @@ function sanitizeRecord(record: AgentTraceRecord): AgentTraceRecord {
     retries: record.retries.map((item) => ({
       round: item.round,
       kind: item.kind,
-      reason: sanitizeTraceText(item.reason, 120),
+      reason: item.kind === 'overflow' ? 'context-overflow' : 'stream-interrupted',
     })),
+    ...(diagnostics === undefined ? {} : { diagnostics }),
+    ...(record.context === undefined
+      ? {}
+      : {
+          context: record.context.map((item) => ({
+            round: item.round,
+            fits: item.fits,
+            toolTokens: item.toolTokens,
+            outputTokens: item.outputTokens,
+            fixedTokens: item.fixedTokens,
+            historyTokens: item.historyTokens,
+            droppedHistoryTokens: item.droppedHistoryTokens,
+            memoryTokens: item.memoryTokens,
+            droppedMemoryTokens: item.droppedMemoryTokens,
+            candidates: item.candidates,
+            selected: item.selected,
+          })),
+        }),
   }
 }
 

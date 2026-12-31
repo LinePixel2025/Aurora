@@ -16,6 +16,7 @@ import {
   Search,
   TriangleAlert,
 } from '@aurora/shared/browser'
+import { useBackgroundOrganizer } from '../shared/composables/useBackgroundOrganizer.js'
 import AppButton from '../shared/components/AppButton.vue'
 import AppToast from '../shared/components/AppToast.vue'
 import WindowCaption from '../shared/components/WindowCaption.vue'
@@ -32,6 +33,8 @@ const expandedDateKeys = ref<Set<string>>(new Set())
 const previewEl = ref<HTMLElement | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
+const message = ref<string | null>(null)
+const { organizing, organizeHint, organizeBackground } = useBackgroundOrganizer(error, message)
 const customExpiryValue = ref('')
 const customExpiryOpen = ref(false)
 let offChanged: (() => void) | null = null
@@ -240,6 +243,7 @@ function formatDay(day: string): string {
 }
 
 function formatLabelOf(ext: string): string {
+  if (ext === 'activity') return '行为记忆'
   if (ext === 'docx') return 'Word 文档'
   if (ext === 'pptx') return 'PowerPoint 演示文稿'
   if (ext === 'xlsx') return 'Excel 表格'
@@ -437,6 +441,15 @@ onUnmounted(() => {
         }}</span>
       </div>
       <div class="head-tools" :class="noDragClass">
+        <AppButton
+          size="sm"
+          variant="ghost"
+          data-action="organize-background"
+          :title="organizeHint"
+          :disabled="organizing"
+          @click="organizeBackground"
+          >{{ organizing ? '整理中…' : '一键整理' }}</AppButton
+        >
         <AppButton size="sm" variant="ghost" @click="openKnowledge">
           <FolderOpen :size="13" :stroke-width="1.7" aria-hidden="true" />
           文件夹
@@ -586,6 +599,7 @@ onUnmounted(() => {
                 用系统打开
               </AppButton>
               <AppButton
+                v-if="selected.ext !== 'activity'"
                 size="sm"
                 variant="ghost"
                 :disabled="!selected.sourceAvailable"
@@ -610,6 +624,7 @@ onUnmounted(() => {
     </div>
 
     <AppToast v-if="error" tone="error" class="toast">{{ error }}</AppToast>
+    <AppToast v-else-if="message" tone="ok" class="toast">{{ message }}</AppToast>
   </div>
 </template>
 

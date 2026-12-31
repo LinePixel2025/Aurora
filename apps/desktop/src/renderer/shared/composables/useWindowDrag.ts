@@ -17,6 +17,8 @@ export const DRAGGABLE_WINDOWS = [
   'chat',
   'settings',
   'memory',
+  'activity-review',
+  'agent-memory',
   'onboarding',
   'automation',
   'plugin-config',

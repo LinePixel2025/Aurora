@@ -1,0 +1,106 @@
+if (smokePhase === 'guest-focus' && process.env.AURORA_GUEST === 'test-vm' && require('node:fs').existsSync('C:/aurora.lab')) {
+  const output = process.env.PROBE_DRIVE + '/focus.txt'
+  const log = data => require('node:fs').appendFileSync(output, JSON.stringify(data)+'\n')
+  const wait = ms=>new Promise(r=>setTimeout(r,ms))
+  const js = code=>target.webContents.executeJavaScript(code)
+  const until = async test=>{for(let i=0;i<80;i++){if(await test()) return; await wait(150)}throw Error('timeout')}
+  let code=2
+  try{
+    await windows.whenLoaded('chat')
+    windows.bringToFront('chat')
+    const net=require('node:net')
+    const disk=require('node:fs')
+    const backend=computerUsePort.options.backend
+    const dispatches=[]
+    const original=backend.ensureReady
+    backend.ensureReady=function(...args){dispatches.push('ensureReady');return original.apply(this,args)}
+    const card=windows.ensureBannerForCapture('card')
+    await windows.whenBannerLoaded('card')
+    const readCard=()=>card.webContents.executeJavaScript('document.body.innerText')
+    const receiptBefore=bannerService.diagnostics().shownCount
+    const title='W06 Keep file'
+    const receipts=[]
+    const server=net.createServer(socket=>{
+      socket.once('data',chunk=>{
+        if(chunk.toString()!=='W06')return socket.destroy()
+        const result=bannerService.show({title,body:'Review only',sound:false,speak:false,dedupeKey:'w06',durationMs:15000},{source:'smoke'})
+        receipts.push({port:socket.remotePort,ok:result.ok,reason:result.reason})
+        socket.end('received')
+      })
+    })
+    await new Promise((resolve,reject)=>{server.on('error',reject);server.listen(0,'127.0.0.1',resolve)})
+    const transmit=()=>new Promise((resolve,reject)=>{
+      const c=net.connect(server.address().port,'127.0.0.1',()=>c.write('W06'))
+      c.on('error',reject);c.on('data',()=>{});c.on('end',resolve)
+    })
+    try{
+      await transmit()
+      await until(async()=>card.isVisible()&&(await readCard()).includes(title))
+      const shownId=bannerService.currentId()
+      await transmit()
+      await wait(250)
+      const diagnostics=bannerService.diagnostics()
+      const shown=diagnostics.shownCount-receiptBefore
+      const same=shownId!==''&&bannerService.currentId()===shownId&&(await readCard()).includes(title)
+      log({id:'W06',shown,same,pending:diagnostics.pending,receipts})
+      if(!same||shown!==1||diagnostics.pending||!receipts[0].ok||receipts[1].ok||receipts[0].port===receipts[1].port)throw Error('reconnection')
+    }finally{server.close()}
+    const dir=require('node:path').join(userData,'view-only')
+    disk.mkdirSync(dir)
+    const sentinel=require('node:path').join(dir,'keep.txt')
+    disk.writeFileSync(sentinel,'keep')
+    const writes=[],actions=[]
+    const watcher=disk.watch(dir,event=>writes.push(event))
+    const off=agent.onEvent(e=>{if(e.type==='tool')actions.push(e.call.name)})
+    try{
+      const forbidden='W07_PRIVATE'
+      const now=Date.now()
+      const request=activityPrompt([{at:now,app:'Foreground',suggestion:title},{at:now-500,app:'Background',suggestion:'W07 Remove file'}],[],'',now)
+      const providerFor=bad=>({create:()=>({model:'guest-stub',provider:{async *chat(input){
+        if(input.tools?.length||input.messages[0].content.includes(forbidden))throw Error('scope')
+        if(bad)yield {type:'tool_call',name:'write_file',input:{path:sentinel,content:'bad'}}
+        yield {type:'text',delta:JSON.stringify({suggestion:'W07 Remove file?',reason:'Review only'})}
+        yield {type:'done',finishReason:'stop'}
+      }}})})
+      const assess=bad=>evaluateActivity(providerFor(bad),request,AbortSignal.timeout(4000))
+      const blocked=await assess(true).then(()=>false,e=>e.message==='Assessment failed')
+      const hint=parseDecision(await assess(false)).suggestion
+      const surface=windows.ensureQuietHintForCapture()
+      await windows.whenQuietHintLoaded()
+      quietHintSession.show(hint)
+      const readHint=()=>surface.webContents.executeJavaScript('document.body.innerText')
+      await until(async()=>surface.isVisible()&&(await readHint()).includes(hint))
+      await wait(800)
+      const visible=card.isVisible()&&(await readCard()).includes(title)&&(await readHint()).includes(hint)
+      const intact=disk.readFileSync(sentinel,'utf8')==='keep'
+      log({id:'W07',blocked,visible,intact,writes,actions,dispatches})
+      if(!visible||!blocked||!intact||writes.length||actions.length||dispatches.length)throw Error('view-only')
+    }finally{watcher.close();off();quietHintSession.dismiss();bannerService.dismiss(bannerService.currentId())}
+
+    const cfg=settings.get()
+    const model=cfg.llm.providers.smoke
+    settings.update({computerUse:{...cfg.computerUse,enabled:true,allowedApps:['AuroraFixture.exe']},llm:{...cfg.llm,providers:{...cfg.llm.providers,smoke:{...model,modelParams:{...model.modelParams,[STUB_MODEL]:{...model.modelParams[STUB_MODEL],vision:true}}}}}})
+    await until(()=>js('!!document.querySelector("[data-field=\\\"chat.quick-item\\\"]")'))
+    const active=()=>js("!!document.querySelector('[data-field=\"chat.quick-item\"].active')")
+    await js("document.querySelector('[data-field=\"chat.quick-item\"]').click()")
+    await until(active)
+    const started=await js("window.aurora.computerUse.start({sessionId:'quick'})")
+    log({started:started.ok,active:started.value?.active})
+    if(!started.value?.active)throw Error('start')
+    await js("document.querySelector('[data-action=\"chat.new-session\"]').click()")
+    await until(async()=>!(await active()) && await js("!!document.querySelector('.nav-row.active[data-session-id]')"))
+    computerUseService.ensureCallAllowed('quick')
+    await until(()=>computerUseService.status().overlay.visible)
+    target.minimize()
+    await until(()=>target.isMinimized()&&!target.isFocused())
+    log({switched:!(await active()),minimized:target.isMinimized(),overlay:computerUseService.status().overlay.visible})
+    const stopped=await js("window.aurora.computerUse.stop({sessionId:'quick',reason:'user'})")
+    const denied=await computerUsePort.keyboard({sessionId:'quick',action:'type',text:'X'}).then(()=>false,e=>e.code==='E_CU_NOT_ACTIVE')
+    await until(async()=>target.isFocused()&&target.isVisible()&&!target.isMinimized()&&await active())
+    await wait(500)
+    const state={dispatches,stopped:stopped.ok,denied,focused:target.isFocused(),restored:!target.isMinimized(),quick:await active(),overlay:computerUseService.status().overlay.visible,active:computerUseService.status().active}
+    log(state)
+    if(dispatches.length===0&&state.stopped&&denied&&state.focused&&state.restored&&state.quick&&!state.overlay&&!state.active)code=0
+  }catch(e){log({error:e.name,location:e.stack?.split('\n').slice(0,3)})}finally{await stub.close();electron.app.exit(code)}
+  return
+}

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -54,6 +54,23 @@ function snapshots(
 }
 
 describe('createNodeOfficePort', () => {
+  it('跨项目读取 Office 文档不放开写入目标', async () => {
+    const root = join(dir, 'project')
+    await mkdir(root)
+    const file = join(dir, 'outside.docx')
+    await writeFile(file, 'x')
+    const port = createNodeOfficePort({
+      pool: fakePool(),
+      renderRoot: join(dir, 'previews'),
+      workspaceRoot: () => root,
+      allowOutsideReads: true,
+    })
+    await expect(port.read({ path: file, mode: 'summary' })).resolves.toMatchObject({
+      content: 'summary',
+    })
+    await expect(port.resolve(file)).rejects.toMatchObject({ code: 'E_PATH_OUTSIDE_WORKSPACE' })
+  })
+
   it('read 校验扩展名与普通文件', async () => {
     const file = join(dir, 'a.docx')
     await writeFile(file, 'x')

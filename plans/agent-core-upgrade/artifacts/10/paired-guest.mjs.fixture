@@ -1,0 +1,58 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
+const es = require('../.pnpm/esbuild@0.25.12/node_modules/esbuild')
+const d = 'node_modules/.cache/aurora-win-probe/'
+const w = 'node_modules/.cache/wpairs/'
+fs.mkdirSync(w, { recursive: true })
+for (const role of ['base', 'cand']) {
+  const root = path.resolve(role === 'base' ? 'node_modules/.cache/aurora-eval-34040bef' : '.')
+  let ts = fs
+    .readFileSync(d + 'live.ts', 'utf8')
+    .replaceAll("from '../../../apps/", "from '" + root.replaceAll('\\', '/') + '/apps/')
+  es.buildSync({
+    stdin: { contents: ts, loader: 'ts', resolveDir: path.resolve(d) },
+    platform: 'node',
+    format: 'cjs',
+    bundle: true,
+    external: ['electron'],
+    alias: {
+      '@aurora/shared': root + '/packages/shared/dist/index.js',
+      '@aurora/agent-core': root + '/packages/agent-core/dist/index.js',
+    },
+    outfile: w + role + '.js',
+  })
+  const source = fs.readFileSync(root + '/apps/desktop/out/main/index.js', 'utf8')
+  const k = 'settings?.setSecret("llm.providers.smoke.apiKey", STUB_API_KEY);'
+  if (source.split(k).length !== 2) throw Error('hook')
+  const hook = fs.readFileSync(d + 'focus.fixture', 'utf8')
+  const focus = fs
+    .readFileSync('plans/agent-core-upgrade/artifacts/02/serial-focus.js.fixture', 'utf8')
+    .replace('durationMs:15000', 'durationMs:60000')
+  fs.writeFileSync(
+    w + role + 'd.js',
+    source.replace(k, () => k + '\n' + focus),
+  )
+  let batch = fs
+    .readFileSync(d + 'live.bat', 'utf8')
+    .replace('live.js', role + '.js')
+    .replace('desk.js', role + 'd.js')
+    .replace(/\r?\n/g, '\r\n')
+  const [a, b] = batch.split('type C:\\result.txt')
+  const common =
+    '@echo off\r\nif not exist C:\\aurora.lab exit /b 1\r\nset AURORA_GUEST=test-vm\r\ncd /d C:\\OEM\r\necho ' +
+    role +
+    '-%RANDOM%-%RANDOM% >%~dp0pair.txt\r\n'
+  const end = '\r\necho DONE >>%~dp0pair.txt\r\nC:\\OEM\\bridge.exe finish\r\n'
+  fs.writeFileSync(w + role + 'i.bat', common + a + end)
+  fs.writeFileSync(
+    w + role + 'd.bat',
+    common +
+      b.replace(
+        'copy /y %~dp0' + role + 'd.js',
+        'tar -xf %~dp0' + role + '.zip\r\ncopy /y %~dp0' + role + 'd.js',
+      ) +
+      end,
+  )
+}

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { SessionBridge, toAskRequest, toConfirmRequest, type AgentLike } from './session-bridge.js'
 import type { AgentEvent, Logger } from '@aurora/shared'
+import type { AgentJob } from '@aurora/shared'
+import type { JobStore } from '@aurora/agent-core'
+import { configureJobResume, resetJobResumeState } from '../job-resume.js'
 
 function makeAgent(): AgentLike & { events: AgentEvent[]; emit(event: AgentEvent): void } {
   const listeners = new Set<(event: AgentEvent) => void>()
@@ -283,6 +286,166 @@ describe('SessionBridge · 远程图片附件（docs/12 §5，2026-10-18）', ()
     })
     expect(empty).toEqual({ ok: false, error: 'E_INVALID_ARGUMENT' })
     expect(agent.send).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SessionBridge · 受限远程续跑（阶段 03 T03.6，docs/12 §6.6）', () => {
+  const makeJob = (overrides: Partial<AgentJob> = {}): AgentJob => {
+    const now = new Date().toISOString()
+    return {
+      id: 'job-1',
+      sessionId: 'center-abc',
+      status: 'paused',
+      origin: 'center',
+      text: '把课件归档',
+      round: 1,
+      maxRounds: 100,
+      stepsDone: [],
+      todos: [],
+      cursor: { nextRound: 2 },
+      budget: { usedTokens: 10 },
+      pendingReason: 'max-rounds',
+      createdAt: now,
+      updatedAt: now,
+      ...overrides,
+    }
+  }
+
+  function makeResumeJobStore(jobs: AgentJob[]): JobStore {
+    return {
+      create: async (item) => item,
+      get: async (id) => jobs.find((item) => item.id === id),
+      list: async () => jobs,
+      listResumable: async () => jobs.filter((item) => item.status === 'paused'),
+      update: async (_id, patch) => ({ ...jobs[0], ...patch }) as AgentJob,
+      flush: async () => {},
+    }
+  }
+
+  it('远端续跑只走共用服务：成功回执带新的 agentRequestId / sessionId / jobId；非 center- 会话拒绝', async () => {
+    // 这里用的是登记好的共用服务依赖（生产装配里由 registerIpc 登记同一份 deps）。
+    resetJobResumeState()
+    try {
+      const agent = makeAgent()
+      const bridge = new SessionBridge({ agent, logger })
+      const forwarded: unknown[] = []
+      configureJobResume({
+        agent: {
+          send: async (request) => {
+            forwarded.push(request)
+            return { requestId: 'req-resume-1' }
+          },
+          isBusy: () => false,
+        },
+        jobs: makeResumeJobStore([makeJob()]),
+        logger,
+      })
+      const ok = await bridge.handleResumeJob({
+        requestId: 'web-req-1',
+        sessionId: 'center-abc',
+        jobId: 'job-1',
+      })
+      expect(ok).toEqual({
+        ok: true,
+        data: {
+          agentRequestId: 'req-resume-1',
+          sessionId: 'center-abc',
+          jobId: 'job-1',
+        },
+      })
+      expect(forwarded).toEqual([
+        {
+          sessionId: 'center-abc',
+          text: '把课件归档',
+          origin: 'center',
+          resumeJobId: 'job-1',
+        },
+      ])
+
+      const local = await bridge.handleResumeJob({
+        requestId: 'web-req-2',
+        sessionId: 'quick',
+        jobId: 'job-1',
+      })
+      expect(local).toEqual({ ok: false, error: 'E_BAD_SESSION' })
+      expect(forwarded).toHaveLength(1)
+      expect(agent.send).not.toHaveBeenCalled()
+    } finally {
+      configureJobResume(undefined)
+      resetJobResumeState()
+    }
+  })
+
+  it('待核对任务 / 状态不符 / 归属不符映射成 E_JOB_STATE、E_INVALID_ARGUMENT，不启动', async () => {
+    resetJobResumeState()
+    const agent = makeAgent()
+    const bridge = new SessionBridge({ agent, logger })
+    const reconcile = makeJob({ id: 'job-r', pendingReason: 'needs-reconcile' })
+    const otherSession = makeJob({ id: 'job-o', sessionId: 'center-other' })
+    configureJobResume({
+      agent: { send: (request) => agent.send(request as never), isBusy: () => false },
+      jobs: makeResumeJobStore([reconcile, otherSession]),
+      logger,
+    })
+    try {
+      expect(
+        await bridge.handleResumeJob({
+          requestId: 'web-req-r',
+          sessionId: 'center-abc',
+          jobId: 'job-r',
+        }),
+      ).toEqual({ ok: false, error: 'E_JOB_STATE' })
+      expect(
+        await bridge.handleResumeJob({
+          requestId: 'web-req-o',
+          sessionId: 'center-abc',
+          jobId: 'job-o',
+        }),
+      ).toEqual({ ok: false, error: 'E_INVALID_ARGUMENT' })
+      expect(
+        await bridge.handleResumeJob({
+          requestId: 'web-req-m',
+          sessionId: 'center-abc',
+          jobId: 'job-missing',
+        }),
+      ).toEqual({ ok: false, error: 'E_NOT_FOUND' })
+      expect(agent.send).not.toHaveBeenCalled()
+    } finally {
+      configureJobResume(undefined)
+      resetJobResumeState()
+    }
+  })
+
+  it('同一远端 requestId 重发：返回原 agentRequestId（replayed），不再次执行', async () => {
+    resetJobResumeState()
+    const agent = makeAgent()
+    const bridge = new SessionBridge({ agent, logger })
+    configureJobResume({
+      agent: { send: (request) => agent.send(request as never), isBusy: () => false },
+      jobs: makeResumeJobStore([makeJob()]),
+      logger,
+    })
+    try {
+      const first = await bridge.handleResumeJob({
+        requestId: 'web-req-same',
+        sessionId: 'center-abc',
+        jobId: 'job-1',
+      })
+      const replay = await bridge.handleResumeJob({
+        requestId: 'web-req-same',
+        sessionId: 'center-abc',
+        jobId: 'job-1',
+      })
+      expect(first.ok).toBe(true)
+      expect(replay).toMatchObject({
+        ok: true,
+        data: { replayed: true, agentRequestId: 'req-from-agent' },
+      })
+      expect(agent.send).toHaveBeenCalledTimes(1)
+    } finally {
+      configureJobResume(undefined)
+      resetJobResumeState()
+    }
   })
 })
 

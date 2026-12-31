@@ -144,6 +144,8 @@ export type LlmErrorCode =
   | 'E_BAD_REQUEST'
   | 'E_SERVER'
   | 'E_ABORTED'
+  /** 模型请求预算不足或价格未知（评测 / 受控运行在发请求前拒绝，阶段 02 T02.4） */
+  | 'E_BUDGET'
   | 'E_UNKNOWN'
 
 export class LlmError extends Error {

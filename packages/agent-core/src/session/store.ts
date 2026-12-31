@@ -1267,6 +1267,19 @@ export class SessionStore {
     await this.persistSummaryIndex()
   }
 
+  async syncMessage(sessionId: string, messageId: string): Promise<boolean> {
+    const id = normalizeSessionId(sessionId)
+    await this.writeNow(id)
+    const raw = await this.fs.readFile(sessionFilePath(this.dir, id))
+    const durable = decodeSessionLog(id, raw, this.logger, {
+      normalizeMeta,
+      normalizeAsks,
+      isStoredMessage,
+      messageOf,
+    })
+    return durable?.messages.some((message) => message.id === messageId) === true
+  }
+
   dispose(): void {
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()

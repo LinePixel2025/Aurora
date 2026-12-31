@@ -172,6 +172,8 @@ const pluginsStore = usePluginsStore()
 const { dragClass, noDragClass } = useWindowDrag('chat')
 
 const input = ref('')
+let offActivityDraft: (() => void) | undefined
+onUnmounted(() => offActivityDraft?.())
 /** 左栏显隐（宽度收 0 过渡，内容固定宽被裁剪） */
 const navOpen = ref(true)
 /** 右栏显隐（同上；默认展开，1120px 宽下三栏并存） */
@@ -975,6 +977,9 @@ const currentTitle = computed(() => {
  */
 
 onMounted(() => {
+  offActivityDraft = window.aurora.awareness.onDraft((text) => {
+    input.value = input.value.trim() ? input.value + '\n\n' + text : text
+  })
   offSensitiveTool = window.aurora.proactive.onSensitiveTool((request) => {
     if (sensitiveRequests.value.some((item) => item.confirmId === request.confirmId)) return
     sensitiveRequests.value = [...sensitiveRequests.value, request]
@@ -2814,6 +2819,7 @@ async function markGuideDone(): Promise<void> {
           :plan="planState"
           :plan-busy="planBusy"
           :plan-interactive="true"
+          :jump-target="liquidGlass ? composerFooter : null"
           @speak="speakMessage"
           @stop-speak="tts.stop"
           @open-file="openChangedFile"
@@ -3018,6 +3024,7 @@ async function markGuideDone(): Promise<void> {
             v-if="view === 'subagents'"
             key="subagents"
             :runs="subagentRuns"
+            :session-id="sessionId"
             :session-title="currentSessionTitle"
             @back="view = 'chat'"
             @open-panel="openSubagentPanel"
@@ -3104,6 +3111,7 @@ async function markGuideDone(): Promise<void> {
             :data-tab-id="tab.id"
           >
             <SessionTasks
+              :session-id="sessionId"
               :messages="messages"
               :jobs="jobs"
               :streaming="streaming"
@@ -3153,6 +3161,7 @@ async function markGuideDone(): Promise<void> {
             <SubagentPanel
               v-else-if="tab.kind === 'subagent'"
               :runs="subagentRuns"
+              :session-id="sessionId"
               :focus="subagentFocus"
               @title="(title) => setCtxTabTitle(tab.id, title)"
             />

@@ -61,6 +61,7 @@ const TOOL_NAME_GROUPS: Readonly<Record<string, ToolGroupId>> = {
   run_command: 'terminal',
   grep: 'search',
   glob: 'search',
+  repo_map: 'search',
   web_fetch: 'search',
   notify_user: 'notify',
   notify_banner: 'notify',

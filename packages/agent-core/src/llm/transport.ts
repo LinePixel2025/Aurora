@@ -14,6 +14,12 @@ import {
   type ModelInfo,
   type TestConnectionResult,
 } from './types.js'
+import {
+  describeBudgetDeny,
+  type BudgetReserveResult,
+  type BudgetReservation,
+  type RequestBudget,
+} from './requestBudget.js'
 
 const RETRYABLE: ReadonlySet<LlmErrorCode> = new Set<LlmErrorCode>([
   'E_RATE_LIMIT',
@@ -54,6 +60,13 @@ export interface RequestScope {
   rearm(): void
   /** 结束本次请求：清掉超时计时与外部 abort 转发（幂等） */
   release(): void
+  /** 记下本次成功尝试的预算预留，等流结束后按 provider 原始 usage 结算（内部使用） */
+  holdReservation(reservation: BudgetReservation): void
+  /**
+   * 结算已持有的预留；缺 usage（失败 / 取消 / 流中断 / provider 没回传）按预留额度保守计入。
+   * 幂等：重复调用不会重复扣减。
+   */
+  settle(usage?: { promptTokens: number; completionTokens: number }): void
 }
 
 export interface RetryInfo {
@@ -80,6 +93,11 @@ export interface TransportOptions {
   /** 可注入的随机源与等待器，生产用 Math.random / setTimeout，单测可完全确定。 */
   random?: () => number
   sleep?: (ms: number) => Promise<void>
+  /**
+   * 模型请求预算（阶段 02 T02.4）：注入后每次 HTTP 尝试前集中预留，预留失败直接拒绝
+   * 发出请求；流结束时按 provider 原始 usage 结算。正常应用不注入，行为不变。
+   */
+  requestBudget?: RequestBudget
 }
 
 export function normalizeBaseUrl(baseUrl: string): string {
@@ -127,6 +145,8 @@ export function describeError(errorOrCode: LlmError | LlmErrorCode, message = ''
       return `服务端错误：${detail}`
     case 'E_ABORTED':
       return '请求已取消'
+    case 'E_BUDGET':
+      return `预算限制：${detail}`
     default:
       return detail
   }
@@ -203,6 +223,7 @@ export class HttpTransport {
   private readonly onRetry: TransportOptions['onRetry']
   private readonly random: () => number
   private readonly wait: (ms: number) => Promise<void>
+  private readonly requestBudget: RequestBudget | undefined
 
   constructor(options: TransportOptions) {
     this.id = options.id
@@ -215,6 +236,7 @@ export class HttpTransport {
     this.onRetry = options.onRetry
     this.random = options.random ?? Math.random
     this.wait = options.sleep ?? sleep
+    this.requestBudget = options.requestBudget
     if (typeof this.fetchImpl !== 'function') {
       throw new LlmError('E_UNKNOWN', '当前运行环境不提供 fetch，无法访问 LLM 服务')
     }
@@ -317,10 +339,22 @@ export class HttpTransport {
   async fetchWithPolicy(request: PreparedRequest, scope?: RequestScope): Promise<Response> {
     let attempt = 0
     for (;;) {
+      // 每次 HTTP 尝试（含重试与协议降级）都在发请求前集中预留；预留失败不启动。
+      const reservation = this.reserveAttempt(request)
       scope?.arm()
       try {
-        return await this.fetchOnce(request, scope)
+        const response = await this.fetchOnce(request, scope)
+        // 成功拿到响应：把预留交给流式作用域，等读完流后按 usage 结算；
+        // 非流式调用（listModels / probeChat）在 fetchOnce 返回时没有 scope，
+        // 由这里立刻结算（没有 usage → 按预留额度保守计入）。
+        if (reservation !== undefined) {
+          if (scope !== undefined) scope.holdReservation(reservation)
+          else this.requestBudget?.settle(reservation)
+        }
+        return response
       } catch (error) {
+        // 失败 / 重试 / 取消：本次预留按预留额度结算，随后才决定是否重试。
+        if (reservation !== undefined) this.requestBudget?.settle(reservation)
         const llmError = toLlmError(error)
         // 用户点了「停止」（外部 signal 已 aborted）：短路，不重试也不白睡退避。
         // `E_ABORTED` 本就不在 RETRYABLE，这里提前拦一道是为了不打出与事实相反的「请求重试」日志。
@@ -337,6 +371,20 @@ export class HttpTransport {
         await this.wait(delayMs)
       }
     }
+  }
+
+  /**
+   * 为本次 HTTP 尝试预留预算。未注入预算或不是模型请求时返回 undefined。
+   * 预留失败抛 `E_BUDGET`（稳定错误码，不重试、不发请求）。
+   */
+  private reserveAttempt(request: PreparedRequest): BudgetReservation | undefined {
+    if (this.requestBudget === undefined) return undefined
+    // 非模型请求（如 GET /models）不占模型预算；但它仍要走既有的鉴权 / 超时路径。
+    if (request.body === undefined) return undefined
+    const result: BudgetReserveResult | undefined = this.requestBudget.reserveBody(request.body)
+    if (result === undefined) return undefined
+    if (!result.ok) throw new LlmError('E_BUDGET', describeBudgetDeny(result.reason))
+    return result.reservation
   }
 
   /**
@@ -362,6 +410,17 @@ export class HttpTransport {
     let controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     let released = false
+    let held: BudgetReservation | undefined
+    let settled = false
+    const settle = (usage?: { promptTokens: number; completionTokens: number }): void => {
+      if (settled) return
+      settled = true
+      const reservation = held
+      held = undefined
+      if (reservation !== undefined) {
+        this.requestBudget?.settle(reservation, usage === undefined ? {} : { usage })
+      }
+    }
 
     const abortCurrent = (error: LlmError): void => {
       if (!controller.signal.aborted) controller.abort(error)
@@ -401,7 +460,13 @@ export class HttpTransport {
         released = true
         clearTimeout(timer)
         external?.removeEventListener('abort', onExternalAbort)
+        // 作用域释放时仍未结算的预留按保守额度计入：取消 / 流中断 / 异常都不能退回成 0。
+        settle()
       },
+      holdReservation: (reservation: BudgetReservation): void => {
+        held = reservation
+      },
+      settle,
     }
   }
 

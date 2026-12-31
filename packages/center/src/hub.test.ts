@@ -1359,6 +1359,305 @@ describe('Hub · 畸形入站消息与回执隔离（P0-01 / P1-02 / P1-03）', 
   })
 })
 
+describe('Hub · 受限远程续跑（阶段 03 T03.6，docs/12 §6.6）', () => {
+  const resumeStatus = (overrides: Partial<ClientStatus['center']> = {}): ClientStatus => ({
+    ...STATUS,
+    center: {
+      ...STATUS.center,
+      resumeJob: true,
+      ...overrides,
+    },
+  })
+
+  it('admin 可对他人设备的已授权会话发起续跑（管理员口径同其他命令），但不能跨绑定篡改', async () => {
+    const { harness, clientSent, sessionId, admin } = await setupResume()
+    harness.hub.handleWebMessage(admin.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-admin',
+      clientId: 'c1',
+      sessionId,
+      jobId: 'job-1',
+    })
+    expect(clientSent).toContainEqual({
+      type: 'cmd',
+      cmd: { kind: 'session.resumeJob', requestId: 'resume-admin', sessionId, jobId: 'job-1' },
+    })
+  })
+
+  async function setupResume(
+    options: {
+      resumeCapability?: boolean
+      allowRemoteSession?: boolean
+      owner?: string
+    } = {},
+  ) {
+    const harness = await makeHub()
+    await seedClient(harness, 'c1', options.owner ?? 'u1')
+    const sent: unknown[] = []
+    const conn: ClientConn = {
+      clientId: 'c1',
+      send: (m) => sent.push(m),
+      close: () => {},
+    }
+    harness.hub.registerClient(
+      conn,
+      resumeStatus({
+        allowRemoteSession: options.allowRemoteSession ?? true,
+        ...(options.resumeCapability === false ? { resumeJob: false } : {}),
+      }),
+    )
+    const owner = harness.connectWeb({ id: 'u1', username: 'u1', role: 'user' })
+    const admin = harness.connectWeb({ id: 'u-admin', username: 'root', role: 'admin' })
+    // 用真实 session.create 建立属主记账：center- 会话归 u1 / c1
+    owner.sent.length = 0
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.create',
+      requestId: 'create-1',
+      clientId: 'c1',
+    })
+    const created = owner.sent.at(-1) as { data: { sessionId: string } }
+    sent.length = 0
+    owner.sent.length = 0
+    admin.sent.length = 0
+    return { harness, clientSent: sent, conn, owner, admin, sessionId: created.data.sessionId }
+  }
+
+  it('属主对已授权 center- 会话发起续跑：转发 session.resumeJob 命令（只带 sessionId / jobId / requestId）', async () => {
+    const { harness, clientSent, owner, sessionId } = await setupResume()
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-1',
+      clientId: 'c1',
+      sessionId,
+      jobId: 'job-1',
+    })
+    expect(clientSent).toContainEqual({
+      type: 'cmd',
+      cmd: {
+        kind: 'session.resumeJob',
+        requestId: 'resume-1',
+        sessionId,
+        jobId: 'job-1',
+      },
+    })
+    // 回执按 requestId 转回发起网页；data 原样（新的 agentRequestId / sessionId / jobId）
+    harness.hub.handleClientMessage('c1', {
+      type: 'result',
+      requestId: 'resume-1',
+      ok: true,
+      data: { agentRequestId: 'req-new-1', sessionId, jobId: 'job-1' },
+    })
+    const result = owner.sent.at(-1) as { ok: boolean; data: unknown }
+    expect(result.ok).toBe(true)
+    expect(result.data).toEqual({ agentRequestId: 'req-new-1', sessionId, jobId: 'job-1' })
+  })
+
+  it('重发同一 requestId（即使换了网页连接 = 断线重连）：回放原回执 replayed: true，不再下发第二次命令', async () => {
+    const { harness, clientSent, owner, sessionId } = await setupResume()
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-2',
+      clientId: 'c1',
+      sessionId,
+      jobId: 'job-1',
+    })
+    expect(clientSent).toHaveLength(1)
+    harness.hub.handleClientMessage('c1', {
+      type: 'result',
+      requestId: 'resume-2',
+      ok: true,
+      data: { agentRequestId: 'req-new-2', sessionId, jobId: 'job-1' },
+    })
+    // 模拟断线重连：新网页连接（同账号）用同一 requestId 重发
+    const reconnected = harness.connectWeb({ id: 'u1', username: 'u1', role: 'user' })
+    reconnected.sent.length = 0
+    harness.hub.handleWebMessage(reconnected.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-2',
+      clientId: 'c1',
+      sessionId,
+      jobId: 'job-1',
+    })
+    expect(clientSent).toHaveLength(1)
+    const replay = reconnected.sent.at(-1) as { ok: boolean; data: Record<string, unknown> }
+    expect(replay.ok).toBe(true)
+    expect(replay.data).toMatchObject({
+      agentRequestId: 'req-new-2',
+      sessionId,
+      jobId: 'job-1',
+      replayed: true,
+    })
+  })
+
+  it('同一 requestId 的首次请求尚未回执时重发：回 E_BUSY，不下发第二条命令', async () => {
+    const { harness, clientSent, owner, sessionId } = await setupResume()
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-dup',
+      clientId: 'c1',
+      sessionId,
+      jobId: 'job-1',
+    })
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-dup',
+      clientId: 'c1',
+      sessionId,
+      jobId: 'job-1',
+    })
+    expect(clientSent).toHaveLength(1)
+    expect(owner.sent.at(-1)).toMatchObject({ ok: false, error: 'E_BUSY' })
+  })
+
+  it('越权：陌生用户 → E_FORBIDDEN；跨会话（别人的会话 / 非 center- 会话）→ E_FORBIDDEN / E_INVALID_ARGUMENT', async () => {
+    const { harness, clientSent, owner, sessionId } = await setupResume()
+    const stranger = harness.connectWeb({ id: 'u2', username: 'u2', role: 'user' })
+    stranger.sent.length = 0
+    harness.hub.handleWebMessage(stranger.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-stranger',
+      clientId: 'c1',
+      sessionId,
+      jobId: 'job-1',
+    })
+    expect(stranger.sent.at(-1)).toMatchObject({ ok: false, error: 'E_FORBIDDEN' })
+
+    // 跨会话：同一设备上另一个不属于该网页用户的会话（由 admin 创建并记账为 admin）
+    const admin = harness.connectWeb({ id: 'u-admin', username: 'root', role: 'admin' })
+    admin.sent.length = 0
+    harness.hub.handleWebMessage(admin.conn, {
+      type: 'session.create',
+      requestId: 'create-admin',
+      clientId: 'c1',
+    })
+    const adminSession = (admin.sent.at(-1) as { data: { sessionId: string } }).data.sessionId
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-cross',
+      clientId: 'c1',
+      sessionId: adminSession,
+      jobId: 'job-2',
+    })
+    expect(owner.sent.at(-1)).toMatchObject({ ok: false, error: 'E_FORBIDDEN' })
+
+    // 非 center- 会话：直接拒绝
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-local',
+      clientId: 'c1',
+      sessionId: 'quick',
+      jobId: 'job-1',
+    })
+    expect(owner.sent.at(-1)).toMatchObject({ ok: false, error: 'E_INVALID_ARGUMENT' })
+
+    // 跨设备：同一用户名下另一台设备 c2 上的会话，用 c1 的 clientId 发 → 属主记账 clientId 不符
+    await seedClient(harness, 'c2', 'u1')
+    const c2Sent: unknown[] = []
+    harness.hub.registerClient(
+      { clientId: 'c2', send: (m) => c2Sent.push(m), close: () => {} },
+      resumeStatus(),
+    )
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.create',
+      requestId: 'create-c2',
+      clientId: 'c2',
+    })
+    // 从 owner 发出的 create-c2 结果在 owner.sent 里（c2 的会话归 u1 / c2）
+    const createdOnC2 = owner.sent.filter(
+      (m) => (m as { requestId?: string }).requestId === 'create-c2',
+    )
+    expect(createdOnC2).toHaveLength(1)
+    const c2SessionId = (createdOnC2[0] as { data: { sessionId: string } }).data.sessionId
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-cross-device',
+      clientId: 'c1',
+      sessionId: c2SessionId,
+      jobId: 'job-3',
+    })
+    expect(owner.sent.at(-1)).toMatchObject({ ok: false, error: 'E_FORBIDDEN' })
+    expect(
+      clientSent.filter(
+        (m) => (m as { cmd?: { kind?: string } }).cmd?.kind === 'session.resumeJob',
+      ),
+    ).toHaveLength(0)
+    expect(
+      c2Sent.filter((m) => (m as { cmd?: { kind?: string } }).cmd?.kind === 'session.resumeJob'),
+    ).toHaveLength(0)
+  })
+
+  it('旧客户端未声明 resumeJob 能力：回 E_UNSUPPORTED，不转发；关闭 allowRemoteSession：回 E_REMOTE_DISABLED', async () => {
+    const legacy = await setupResume({ resumeCapability: false })
+    legacy.harness.hub.handleWebMessage(legacy.owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-legacy',
+      clientId: 'c1',
+      sessionId: legacy.sessionId,
+      jobId: 'job-1',
+    })
+    expect(legacy.clientSent).toHaveLength(0)
+    expect(legacy.owner.sent.at(-1)).toMatchObject({ ok: false, error: 'E_UNSUPPORTED' })
+
+    const disabled = await setupResume({ allowRemoteSession: false })
+    disabled.harness.hub.handleWebMessage(disabled.owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-disabled',
+      clientId: 'c1',
+      sessionId: disabled.sessionId,
+      jobId: 'job-1',
+    })
+    expect(disabled.clientSent).toHaveLength(0)
+    expect(disabled.owner.sent.at(-1)).toMatchObject({ ok: false, error: 'E_REMOTE_DISABLED' })
+  })
+
+  it('客户端回执失败（E_JOB_STATE 待核对 / 状态陈旧）：不缓存失败回执，同 requestId 重试会再次转发', async () => {
+    const { harness, clientSent, owner, sessionId } = await setupResume()
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-state',
+      clientId: 'c1',
+      sessionId,
+      jobId: 'job-1',
+    })
+    harness.hub.handleClientMessage('c1', {
+      type: 'result',
+      requestId: 'resume-state',
+      ok: false,
+      error: 'E_JOB_STATE',
+    })
+    expect(owner.sent.at(-1)).toMatchObject({ ok: false, error: 'E_JOB_STATE' })
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-state',
+      clientId: 'c1',
+      sessionId,
+      jobId: 'job-1',
+    })
+    expect(clientSent).toHaveLength(2)
+  })
+
+  it('旧客户端收到未知命令的容错不回归：前端仍读原 job 事件；resumeJob 回执缺 data 时不缓存', async () => {
+    const { harness, clientSent, owner, sessionId } = await setupResume()
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-empty',
+      clientId: 'c1',
+      sessionId,
+      jobId: 'job-1',
+    })
+    harness.hub.handleClientMessage('c1', { type: 'result', requestId: 'resume-empty', ok: true })
+    expect(owner.sent.at(-1)).toMatchObject({ ok: true })
+    harness.hub.handleWebMessage(owner.conn, {
+      type: 'session.resumeJob',
+      requestId: 'resume-empty',
+      clientId: 'c1',
+      sessionId,
+      jobId: 'job-1',
+    })
+    expect(clientSent).toHaveLength(2)
+  })
+})
+
 describe('Hub · 语音中转（docs/12 §6.4）', () => {
   it('stt.transcribe / tts.synthesize 原样转发成 cmd 给目标客户端；result 按 requestId 转回网页端', async () => {
     const harness = await makeHub()

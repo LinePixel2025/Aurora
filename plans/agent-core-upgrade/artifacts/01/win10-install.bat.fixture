@@ -1,0 +1,15 @@
+@echo off
+cd /d C:\OEM
+powershell -NoProfile -Command "if ((Get-CimInstance Win32_ComputerSystem).Model -notmatch 'QEMU|Standard PC|Virtual Machine|KVM|Windows for Docker') { exit 1 }"
+if errorlevel 1 exit /b 1
+if not exist tools\pwsh.exe (
+mkdir tools
+tar -xzf tools.tgz -C tools
+if errorlevel 1 exit /b 2
+)
+if not exist "%ProgramFiles%\nodejs" mkdir "%ProgramFiles%\nodejs"
+if not exist "%ProgramFiles%\nodejs\node.exe" copy tools\node.exe "%ProgramFiles%\nodejs\node.exe"
+if not exist "%APPDATA%\npm\node_modules\pnpm\dist" xcopy /I /E /Q tools\dist "%APPDATA%\npm\node_modules\pnpm\dist"
+set POWERSHELL_TELEMETRY_OPTOUT=1
+tools\pwsh.exe -NoLogo -NoProfile -ExecutionPolicy RemoteSigned -File run.ps1 > C:\audit-log.txt 2>&1
+start "" cmd /k "type C:\audit-log.txt"

@@ -154,12 +154,31 @@ describe('FileAwarenessService', () => {
       rounds: 1,
     })
 
+    expect(service.searchActivityMemory('高数')[0]?.file).toBe('高数第三章.docx')
+    const summary = await service.indexBackground(
+      false,
+      async (texts) => {
+        expect(texts[0]).toContain('高数第三章.docx')
+        expect(texts[0]).not.toContain(watched)
+        expect(texts[0]).not.toContain('求根公式')
+        return [{ items: [0], summary: '高数复习', keywords: ['考试'] }]
+      },
+      new AbortController().signal,
+      'all',
+    )
+    expect(summary).toEqual({ notes: 1, groups: 1 })
+    expect(service.searchActivityMemory('考试')[0]?.summary).toBe('高数复习')
+    settings.fileAwareness.contentConsentAccepted = false
+    expect(service.searchActivityMemory('考试')).toEqual([])
+    expect(service.searchActivityMemory('高数')).toEqual([])
+    settings.fileAwareness.contentConsentAccepted = true
     const expired = service.setNoteExpiry(note!.id, {
       mode: 'at',
       at: '2099-01-01T00:00:00.000Z',
       preset: 'manual',
     })
     expect(expired.expired).toBe(true)
+    expect(service.searchActivityMemory('考试')).toEqual([])
     expect(service.notes().some((item) => item.id === note!.id && item.expired)).toBe(true)
     expect(service.agentNotes()).toEqual([])
     expect(service.agentRecords()).toEqual([])

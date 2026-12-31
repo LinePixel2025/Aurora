@@ -141,6 +141,11 @@ const api: AuroraApi = {
     onData: (listener) => subscribe(IPC.terminal.data, listener),
     onExit: (listener) => subscribe(IPC.terminal.exit, listener),
   },
+  process: {
+    list: (request) => invoke(IPC.process.list, request),
+    stop: (request) => invoke(IPC.process.stop, request),
+    onChanged: (listener) => subscribe(IPC.process.changed, listener),
+  },
   window: {
     show: (name) => invoke(IPC.window.show, name),
     hide: (name) => invoke(IPC.window.hide, name),
@@ -174,7 +179,12 @@ const api: AuroraApi = {
     test: () => invoke(IPC.classisland.test),
     notify: (request) => invoke(IPC.classisland.notify, request),
   },
+  trace: {
+    list: (request) => invoke(IPC.trace.list, request),
+    exportPage: (request) => invoke(IPC.trace.exportPage, request),
+  },
   chat: {
+    childTasks: (request) => invoke(IPC.chat.childTasks, request),
     send: (request) => invoke(IPC.chat.send, request),
     abort: (requestId) => invoke(IPC.chat.abort, requestId),
     onEvent: (listener) => subscribe(IPC.chat.event, listener),
@@ -201,6 +211,7 @@ const api: AuroraApi = {
     // 会话级模型覆盖（docs/06 §3，本轮）：model 空串 = 清除覆盖
     setSessionModel: (request) => invoke(IPC.chat.setSessionModel, request),
     jobs: (request) => invoke(IPC.chat.jobs, request),
+    reconcileJob: (request) => invoke(IPC.chat.reconcileJob, request),
     resumeJob: (request) => invoke(IPC.chat.resumeJob, request),
     cancelJob: (request) => invoke(IPC.chat.cancelJob, request),
     // 附件缩略图（v22 多模态输入，docs/07 §2.3）：主进程读盘 → data URL，渲染层只拿结果
@@ -320,6 +331,15 @@ const api: AuroraApi = {
     onHistoryChanged: (listener) => subscribe(IPC.automation.historyChanged, listener),
   },
   awareness: {
+    sessions: () => invoke(IPC.awareness.sessions),
+    organizeBackground: () => invoke(IPC.awareness.organizeBackground),
+    configureActivity: (patch) => invoke(IPC.awareness.configureActivity, patch),
+    agentMemory: (action) => invoke(IPC.awareness.agentMemory, action),
+    activity: () => invoke(IPC.awareness.activity),
+    setActivity: (enabled) => invoke(IPC.awareness.setActivity, enabled),
+    clearActivity: () => invoke(IPC.awareness.clearActivity),
+    memory: () => invoke(IPC.awareness.memory),
+    saveMemory: (input) => invoke(IPC.awareness.saveMemory, input),
     status: () => invoke(IPC.awareness.status),
     records: (request) => invoke(IPC.awareness.records, request),
     notes: (request) => invoke(IPC.awareness.notes, request),
@@ -336,6 +356,12 @@ const api: AuroraApi = {
     clearHistory: () => invoke(IPC.awareness.clearHistory),
     reset: () => invoke(IPC.awareness.reset),
     scanNow: () => invoke(IPC.awareness.scanNow),
+    prepareDraft: (text) => invoke(IPC.awareness.prepareDraft, text),
+    onDraft: (listener) => subscribe(IPC.awareness.draft, listener),
+    onHint: (listener) => subscribe(IPC.awareness.hint, listener),
+    setHintInteractive: (active) => invoke(IPC.awareness.hintInteractive, active),
+    dismissHint: () => invoke(IPC.awareness.dismissHint),
+    previewHint: () => invoke(IPC.awareness.previewHint),
     onSuggestion: (listener) => subscribe(IPC.awareness.suggestion, listener),
     onChanged: (listener) => subscribe(IPC.awareness.changed, listener),
   },

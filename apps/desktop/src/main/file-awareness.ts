@@ -1,10 +1,13 @@
+import type { Summarize } from './memory-summary.js'
 /**
  * 文件自感知后台服务（docs/06 §26）。
  *
  * 只负责“观察、排队、分析、写笔记、发建议”这条后台链；设置页与提示条通过 IPC
  * 消费状态。文件系统、Agent 与提取器全部注入，主进程只做装配。
  */
+import { memoryKeywords, memoryKey, memoryScore } from './memory-index.js'
 import { createHash, randomUUID } from 'node:crypto'
+import { writeTextAtomic as atomicWrite } from './atomic-text.js'
 import { existsSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
 import { basename, dirname, extname, join, normalize, relative } from 'node:path'
@@ -108,12 +111,19 @@ export interface AwarenessAnalyzeRequest {
   images?: readonly string[]
 }
 
+interface MemoryGroup {
+  sources: { id: string; updatedAt: string }[]
+  summary: string
+  keywords: string[]
+}
 export interface AwarenessPersistedState {
+  memoryGroups?: MemoryGroup[]
   version: number
   notes: Record<string, AwarenessNoteRecord>
   queue: AwarenessQueueItem[]
   records: FileAwarenessRecord[]
   recent: Array<RecentUsageEntry & { key: string }>
+  activityHints?: { at: string; text: string }[]
   suggestions: FileAwarenessSuggestion[]
   ignoredSuggestionIds: string[]
   dayKey: string
@@ -164,6 +174,7 @@ export class FileAwarenessService {
   private queueTimer: NodeJS.Timeout | undefined
   private recentTimer: NodeJS.Timeout | undefined
   private persistTimer: NodeJS.Timeout | undefined
+  private persisting = Promise.resolve()
   private queueRunning = false
   private suspended = false
   private agentBusy = false
@@ -375,7 +386,7 @@ export class FileAwarenessService {
   /** Agent 工具可见的记忆：过期记忆仍留在记忆库，但不参与后台联想与工具读取。 */
   agentNotes(limit = 100): FileAwarenessNote[] {
     return this.notes(500)
-      .filter((note) => !note.expired)
+      .filter((note) => !note.expired && note.ext !== 'activity')
       .slice(0, clampLimit(limit))
   }
 
@@ -421,6 +432,7 @@ export class FileAwarenessService {
   async readAgentNote(noteId: string): Promise<FileAwarenessNoteContent> {
     const note = this.state.notes[noteId]
     if (note === undefined) throw new Error('笔记不存在')
+    if (note.ext === 'activity') throw Error('仅供后台智慧感知使用')
     if (this.noteExpiry(note).expired) throw new Error('该记忆已过期，不再提供给 Agent')
     return await this.readNote(noteId)
   }
@@ -438,6 +450,211 @@ export class FileAwarenessService {
     })
     this.emitChanged()
     return this.noteView(note)
+  }
+
+  private includeFiles() {
+    const config = this.options.settings().fileAwareness
+    return config.enabled && config.contentConsentAccepted
+  }
+  private validGroups() {
+    return (this.state.memoryGroups ?? []).filter((group) =>
+      group.sources.every((source) => {
+        const note = this.state.notes[source.id]
+        return note && note.updatedAt === source.updatedAt && !this.noteExpiry(note).expired
+      }),
+    )
+  }
+  async indexBackground(
+    includeActivity: boolean,
+    summarize: Summarize,
+    signal: AbortSignal,
+    scope: 'today' | 'all',
+  ) {
+    if (this.closed || this.resetInFlight || this.suspended) return undefined
+    const files = this.includeFiles()
+    if (!includeActivity && !files) return undefined
+    const state = this.state
+    const today = this.now().toDateString()
+    const current: AwarenessNoteRecord[] = []
+    const previous: AwarenessNoteRecord[] = []
+    for (const note of Object.values(state.notes)) {
+      if (!(note.ext === 'activity' ? includeActivity : files) || this.noteExpiry(note).expired)
+        continue
+      if (new Date(note.createdAt).toDateString() === today) current.push(note)
+      else if (scope === 'all') previous.push(note)
+    }
+    const notes = [...current, ...previous]
+    if (!notes.length) return { notes: 0, groups: 0 }
+    const sources = notes.map(({ id, updatedAt }) => ({ id, updatedAt }))
+    const texts = notes.map((note) =>
+      [
+        note.title,
+        note.ext === 'activity' ? '' : basename(note.sourcePath),
+        ...note.tags,
+        note.summary,
+      ].join(' '),
+    )
+    const check = () => {
+      signal.throwIfAborted()
+      if (
+        state !== this.state ||
+        this.resetInFlight ||
+        this.closed ||
+        this.suspended ||
+        (files && !this.includeFiles()) ||
+        notes.some(
+          (note, i) =>
+            state.notes[note.id] !== note ||
+            note.updatedAt !== sources[i]!.updatedAt ||
+            this.noteExpiry(note).expired,
+        )
+      )
+        throw Error('后台记忆已变更')
+    }
+    // Keep historical groups independent from the next scheduled refresh.
+    const groups: MemoryGroup[] = []
+    for (const [start, end] of [
+      [0, current.length],
+      [current.length, notes.length],
+    ] as const) {
+      if (start === end) continue
+      const inputs = texts
+        .slice(start, end)
+        .map(
+          (text, i) =>
+            new Date(notes[start + i]!.createdAt).toLocaleDateString('zh-CN') + ' ' + text,
+        )
+      const summaries = await summarize(inputs, 'background', check)
+      check()
+      for (const { items, summary, keywords } of summaries) {
+        groups.push({ sources: items.map((i) => sources[start + i]!), summary, keywords })
+      }
+    }
+    const replaced = new Set(notes.map((note) => note.id))
+    // Derived summaries never replace source notes or extend their lifetimes.
+    state.memoryGroups = [
+      ...this.validGroups().filter(
+        (group) => !group.sources.some((source) => replaced.has(source.id)),
+      ),
+      ...groups,
+    ]
+    notes.forEach((note, i) => {
+      note.keywords = memoryKeywords(texts[i]!)
+    })
+    await this.flush()
+    return { notes: notes.length, groups: groups.length }
+  }
+  searchActivityMemory(query: string, context = '') {
+    const files = this.includeFiles()
+    const key = query.trim().toLowerCase()
+    const terms = new Set(memoryKeywords(key || context))
+    const seen = new Set<string>()
+    const merged = new Map<string, MemoryGroup>()
+    for (const group of this.validGroups()) {
+      if (!files && group.sources.some((source) => this.state.notes[source.id]?.ext !== 'activity'))
+        continue
+      for (const source of group.sources) merged.set(source.id, group)
+    }
+    return Object.values(this.state.notes)
+      .filter((n) => (n.ext === 'activity' || files) && !this.noteExpiry(n).expired)
+      .map((n) => {
+        const group = merged.get(n.id)
+        const summary = group?.summary ?? n.summary
+        const exact =
+          key &&
+          [n.title, basename(n.sourcePath), n.summary, summary, ...n.tags]
+            .join(' ')
+            .toLowerCase()
+            .includes(key)
+        return {
+          n,
+          summary,
+          score:
+            (exact ? 1000 : 0) +
+            memoryScore(n.keywords, terms) +
+            memoryScore(group?.keywords, terms),
+        }
+      })
+      .filter((item) => !key || item.score > 0)
+      .sort((a, b) => b.score - a.score || b.n.updatedAt.localeCompare(a.n.updatedAt))
+      .filter(({ n, summary }) => {
+        const id = memoryKey(summary || n.title)
+        if (seen.has(id)) return false
+        seen.add(id)
+        return true
+      })
+      .slice(0, 8)
+      .map(({ n, summary }) => ({
+        at: n.updatedAt,
+        title: n.title.slice(0, 100),
+        ...(n.ext === 'activity' ? {} : { file: basename(n.sourcePath).slice(-100) }),
+        summary: summary.slice(0, 320),
+      }))
+  }
+  pastSuggestions(query: string) {
+    const files = this.includeFiles()
+      ? this.state.suggestions
+          .filter((s) => {
+            const note = this.state.notes[s.noteId]
+            return note && !this.noteExpiry(note).expired
+          })
+          .map((s) => ({ at: s.createdAt, text: s.headline + ' ' + s.body }))
+      : []
+    return [...(this.state.activityHints ?? []), ...files]
+      .filter((h) => h.text.toLowerCase().includes(query.toLowerCase()))
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, 10)
+      .map((h) => ({ ...h, text: h.text.slice(0, 180) }))
+  }
+  rememberHint(text: string) {
+    if (this.closed || this.resetInFlight) return
+    this.state.activityHints = [
+      { at: this.now().toISOString(), text },
+      ...(this.state.activityHints ?? []),
+    ].slice(0, SUGGESTION_LIMIT)
+    this.schedulePersist()
+  }
+  async rememberActivity(memory: { title: string; summary: string }, signal: AbortSignal) {
+    if (this.closed || this.resetInFlight || signal.aborted) return false
+    const state = this.state
+    if (
+      Object.values(state.notes).some(
+        (n) => n.ext === 'activity' && n.summary === memory.summary && !this.noteExpiry(n).expired,
+      )
+    )
+      return false
+    const id = randomUUID()
+    const now = this.now()
+    const at = now.toISOString()
+    const notePath = join(this.stateDir, 'activity', id + '.md')
+    const markdown = '# ' + memory.title + '\n\n' + at + '\n\n' + memory.summary + '\n'
+    await fs.mkdir(dirname(notePath), { recursive: true })
+    await atomicWrite(notePath, markdown)
+    if (signal.aborted || this.closed || this.resetInFlight || state !== this.state) {
+      await fs.rm(notePath, { force: true })
+      return false
+    }
+    state.notes[id] = {
+      ...memory,
+      id,
+      sourcePath: '智慧感知 · 应用活动',
+      sourceHash: id,
+      ext: 'activity',
+      notePath,
+      createdAt: at,
+      updatedAt: at,
+      mtimeMs: now.getTime(),
+      sizeBytes: Buffer.byteLength(markdown),
+      sourceAvailable: false,
+      conflict: false,
+      usageCount: 0,
+      tags: ['行为记忆'],
+      relatedNoteIds: [],
+      expiry: { mode: 'inherit' },
+    }
+    this.schedulePersist()
+    this.emitChanged()
+    return true
   }
 
   suggestion(id: string): FileAwarenessSuggestion | undefined {
@@ -476,6 +693,7 @@ export class FileAwarenessService {
 
   clearHistory(): void {
     this.state.records = []
+    this.state.activityHints = []
     this.state.suggestions = []
     this.state.recent = []
     this.state.ignoredSuggestionIds = []
@@ -535,6 +753,7 @@ export class FileAwarenessService {
       if (knowledgeDir !== '') {
         await fs.rm(join(knowledgeDir, KNOWLEDGE_INDEX_FILE), { force: true })
       }
+      await fs.rm(join(this.stateDir, 'activity'), { recursive: true, force: true })
       await fs.rm(this.versionsDir, { recursive: true, force: true })
       await fs.rm(this.mediaDir, { recursive: true, force: true })
 
@@ -577,6 +796,7 @@ export class FileAwarenessService {
   async openSource(noteId: string): Promise<string> {
     const note = this.state.notes[noteId]
     if (note === undefined) throw new Error('笔记不存在')
+    if (note.ext === 'activity') throw Error('行为记忆没有源文件')
     await this.options.openPath?.(note.sourcePath)
     return note.sourcePath
   }
@@ -701,6 +921,7 @@ export class FileAwarenessService {
     const roots = uniquePaths(this.options.settings().fileAwareness.watchedDirs)
     if (roots.length === 0) return
     for (const note of Object.values(this.state.notes)) {
+      if (note.ext === 'activity') continue
       const root = roots.find((item) => within(item, note.sourcePath))
       if (root === undefined || !(await pathIsDirectory(root))) continue
       if ((await statFile(note.sourcePath)) !== undefined) continue
@@ -928,6 +1149,7 @@ export class FileAwarenessService {
     this.setAnalysisStage('writing')
     note.title = analysis.title || note.title
     note.summary = analysis.summary || note.summary
+    delete note.keywords
     note.tags = analysis.tags
     note.relatedNoteIds = analysis.relationships.map((item) => item.noteId)
     await this.writeNote(note, analysis)
@@ -1041,7 +1263,7 @@ export class FileAwarenessService {
     if (knowledgeDir === '') return
     let changed = false
     for (const note of Object.values(this.state.notes)) {
-      if (note.notePath === '') continue
+      if (note.ext === 'activity' || note.notePath === '') continue
       try {
         const next = await this.migrateNotePath(note, this.desiredNotePath(note, note.title))
         if (next !== note.notePath) {
@@ -1066,6 +1288,7 @@ export class FileAwarenessService {
     const knowledgeDir = this.options.settings().fileAwareness.knowledgeDir.trim()
     if (knowledgeDir === '') return
     this.indexEntries = Object.values(this.state.notes)
+      .filter((note) => note.ext !== 'activity')
       .map((note) => {
         const expiry = this.noteExpiry(note)
         return {
@@ -1435,9 +1658,14 @@ export class FileAwarenessService {
     this.persistTimer.unref?.()
   }
 
-  private async persistNow(): Promise<void> {
-    await fs.mkdir(this.stateDir, { recursive: true })
-    await atomicWrite(this.statePath, JSON.stringify(this.state, null, 2))
+  private persistNow(): Promise<void> {
+    const next = this.persisting.then(async () => {
+      await fs.mkdir(this.stateDir, { recursive: true })
+      if (this.state.memoryGroups?.length) this.state.memoryGroups = this.validGroups()
+      await atomicWrite(this.statePath, JSON.stringify(this.state, null, 2))
+    })
+    this.persisting = next.catch(() => this.options.logger.warn('后台记忆索引保存失败'))
+    return next
   }
 
   private async readState(): Promise<AwarenessPersistedState> {
@@ -1545,9 +1773,28 @@ function normalizeState(
     ...raw,
     version: STATE_VERSION,
     notes,
+    memoryGroups: Array.isArray(raw.memoryGroups)
+      ? raw.memoryGroups.filter(
+          (group) =>
+            typeof group?.summary === 'string' &&
+            Array.isArray(group.keywords) &&
+            group.keywords.every((key: unknown) => typeof key === 'string') &&
+            Array.isArray(group.sources) &&
+            group.sources.length > 0 &&
+            group.sources.every(
+              (source: MemoryGroup['sources'][number]) =>
+                typeof source?.id === 'string' && typeof source.updatedAt === 'string',
+            ),
+        )
+      : [],
     queue: Array.isArray(raw.queue) ? raw.queue : [],
     records: normalizeRecords(raw.records),
     recent: Array.isArray(raw.recent) ? raw.recent : [],
+    activityHints: Array.isArray(raw.activityHints)
+      ? raw.activityHints
+          .filter((h) => typeof h?.at === 'string' && typeof h.text === 'string')
+          .slice(0, SUGGESTION_LIMIT)
+      : [],
     suggestions: Array.isArray(raw.suggestions) ? raw.suggestions : [],
     ignoredSuggestionIds: Array.isArray(raw.ignoredSuggestionIds)
       ? raw.ignoredSuggestionIds.filter((item): item is string => typeof item === 'string')
@@ -1753,12 +2000,6 @@ function pathExists(path: string): boolean {
   } catch {
     return false
   }
-}
-
-async function atomicWrite(path: string, content: string): Promise<void> {
-  const temp = `${path}.${process.pid}.${Date.now()}.tmp`
-  await fs.writeFile(temp, content, 'utf8')
-  await fs.rename(temp, path)
 }
 
 function hashText(value: string): string {

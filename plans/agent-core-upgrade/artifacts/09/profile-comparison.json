@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "status": "pending",
+  "baseline": "configured-model-parameters",
+  "candidate": "output-1024-v1",
+  "experiment": { "parameter": "maxOutputTokens", "candidateValue": 1024, "defaultEnabled": false },
+  "requiredDevelopmentRunsPerSide": 144,
+  "observedDevelopmentRuns": { "baseline": 0, "candidate": 0 },
+  "model": null,
+  "cost": null,
+  "holdoutUsed": false,
+  "results": [],
+  "blockedBy": [
+    "stage-05-and-08-acceptance",
+    "stage-02-batch-readiness",
+    "experiment-scope-and-budget"
+  ]
+}

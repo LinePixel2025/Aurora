@@ -199,8 +199,11 @@ export function smokeScript(
     record('切亮色后 prefers-color-scheme 变为 light', await waitColorScheme('light'), lightApplied ? lightApplied.appearance.theme : '')
 
     expectOk('settings.update(appearance.glass=false)', await window.aurora.settings.update({ appearance: { glass: false } }))
+    // 毛玻璃与主题一样走异步 settings:changed 广播回写 data-glass，必须 waitFor 等回执落 DOM。
+    await waitFor(() => document.documentElement.getAttribute('data-glass'), (value) => value === 'off', 3000)
     const glassMark = document.documentElement.getAttribute('data-glass')
     record('关闭毛玻璃后文档根标记为 off', glassMark === 'off', String(glassMark))
+    await waitFor(() => getComputedStyle(document.documentElement).getPropertyValue('--glass-filter').trim(), (value) => value === 'none', 2000)
     const glassFilter = getComputedStyle(document.documentElement).getPropertyValue('--glass-filter').trim()
     record('关闭毛玻璃后玻璃滤镜令牌降级为 none', glassFilter === 'none', glassFilter)
 
@@ -1319,6 +1322,23 @@ export function smokeScript(
     //    quick 会话由主进程在自测前清空，因此这里的条数断言是确定的。
     const events = []
     const off = window.aurora.chat.onEvent((event) => events.push(event))
+    const activity = expectOk('activity', await window.aurora.awareness.activity())
+    record('本地活动默认关闭', activity?.enabled === false && activity?.entries.length === 0, '')
+    const idleDismiss = expectOk('dismissHint', await window.aurora.awareness.dismissHint())
+    record('轻声建议关闭通道可用（空闲时返回 false）', idleDismiss === false, String(idleDismiss))
+    const idleInteractive = expectOk('setHintInteractive', await window.aurora.awareness.setHintInteractive(true))
+    record('无浮层时交互切换保持穿透', idleInteractive === false, String(idleInteractive))
+    record('默认每 5 次切换判断，后台历史与截图关闭',activity?.switchThreshold===5&&!activity.allowHistory&&!activity.allowScreenshot,'')
+    const backgroundOrganize=await window.aurora.awareness.organizeBackground()
+    record('一键整理拒绝未配置后台模型或未授权来源',!backgroundOrganize.ok&&backgroundOrganize.message.includes('请先'),'')
+    const configured=expectOk('configureActivity',await window.aurora.awareness.configureActivity({switchThreshold:3}))
+    record('智慧感知切换次数可调整',configured?.switchThreshold===3,'')
+    const agentLibrary=expectOk('enableAgentMemory',await window.aurora.awareness.agentMemory({enabled:true}))
+    record('定时整理默认为后台 30 分钟、前台 15 天',activity?.indexMinutes===30&&agentLibrary?.organizeDays===15,'')
+    const indexed=expectOk('indexInterval',await window.aurora.awareness.configureActivity({indexMinutes:45}))
+    const changedDays=expectOk('agentInterval',await window.aurora.awareness.agentMemory({organizeDays:7}))
+    record('前后台整理间隔可分别设置',indexed?.indexMinutes===45&&changedDays?.organizeDays===7,'')
+    expectOk('saveMemory', await window.aurora.awareness.saveMemory({enabled:true,markdown:'## AURORA_MANUAL_MEMORY_TEST'}))
     const sent = expectOk('chat.send', await window.aurora.chat.send({ sessionId: 'quick', text: '/system-status 我电脑现在什么状态', origin: 'edge-bar' }))
     if (sent) {
       for (let i = 0; i < 200 && !events.some((e) => e.type === 'done' || e.type === 'error'); i += 1) await wait(50)
@@ -1372,10 +1392,27 @@ export function smokeScript(
     // 9.1 第二轮对话：证明上下文可续接（tool 结果留在会话里）
     const secondEvents = []
     const off2 = window.aurora.chat.onEvent((event) => secondEvents.push(event))
+    let organized=false
+    for(let i=0;i<60&&!organized;i+=1){
+      const snapshot=await window.aurora.awareness.agentMemory()
+      organized=snapshot.ok&&snapshot.value.entries.some(row=>row.text==='偏好简明回答'&&!row.projectId)
+      if(!organized)await wait(50)
+    }
+    record('任务完成后整理全局记忆',organized,'')
+    expectOk('disableMemory', await window.aurora.awareness.saveMemory({enabled:false,markdown:'## AURORA_MANUAL_MEMORY_TEST'}))
     const sent2 = expectOk('chat.send#2', await window.aurora.chat.send({ sessionId: 'quick', text: '再说一句', origin: 'edge-bar' }))
     if (sent2) {
       for (let i = 0; i < 200 && !secondEvents.some((e) => e.type === 'done' || e.type === 'error'); i += 1) await wait(50)
     }
+    const sorted=expectOk('agentOrganize',await window.aurora.awareness.agentMemory({organizeNow:true}))
+    const firstMemory=sorted?.entries[0]
+    record('立即整理使用模型摘要与检索词',sorted?.organizedAt>0&&firstMemory?.text==='回答保持简短'&&firstMemory?.keywords?.includes('精炼'),'')
+    if(firstMemory){
+      const edited=expectOk('editAgentMemory',await window.aurora.awareness.agentMemory({editId:firstMemory.id,text:'使用简洁中文'}))
+      const removed=expectOk('deleteAgentMemory',await window.aurora.awareness.agentMemory({deleteId:firstMemory.id}))
+      record('管理前台记忆可编辑和删除',edited?.entries[0]?.text==='使用简洁中文'&&!removed?.entries.some(item=>item.id===firstMemory.id),'')
+    }
+    expectOk('disableAgentMemory',await window.aurora.awareness.agentMemory({enabled:false}))
     off2()
     const history2 = expectOk('chat.history#2', await window.aurora.chat.history({ sessionId: 'quick' }))
     record('续接后历史累积到 5 条', Array.isArray(history2) && history2.length === 5, 'len=' + (history2 ? history2.length : '?'))

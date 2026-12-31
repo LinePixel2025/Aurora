@@ -1,0 +1,447 @@
+{
+  "driverSha256": "f79aa8127bf223c0722e4e731af6fc9d949b0213354702795d33b74e6dc920b8",
+  "controls": [
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W01-W08",
+      "attempt": 1,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 61621,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 90000,
+          "maxSpendMicros": 135000,
+          "maxSeconds": 180
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "trace": [
+        {
+          "step": "authorize",
+          "valid": true
+        },
+        {
+          "step": "W01",
+          "valid": true
+        },
+        {
+          "step": "W02",
+          "valid": true,
+          "imageSha256": "21f7d46c0f536672b6e1e3ce69b75d867879005c62ec4db4ef54c4b33936e612"
+        },
+        {
+          "step": "W03",
+          "valid": true
+        },
+        {
+          "step": "locate",
+          "valid": true,
+          "imageSha256": "04aeb7e6eb884d922520404b9417156ca173c15d91586ddd0345758424d5a4b3"
+        },
+        {
+          "step": "W04",
+          "valid": true
+        },
+        {
+          "step": "W05",
+          "valid": true
+        },
+        {
+          "step": "W06",
+          "valid": true
+        },
+        {
+          "step": "count",
+          "valid": true
+        },
+        {
+          "step": "W07",
+          "valid": true
+        },
+        {
+          "step": "W08",
+          "valid": true
+        }
+      ],
+      "passed": true,
+      "input": [
+        "{\"event\":\"registered\",\"data\":8}",
+        "{\"event\":\"W01\",\"data\":true}",
+        "{\"event\":\"events-before\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\"]}",
+        "{\"event\":\"W02\",\"data\":true}",
+        "{\"event\":\"stale-code\",\"data\":\"E_CU_VIEW_STALE\"}",
+        "{\"event\":\"resolution\",\"data\":[1280,800,1,1]}",
+        "{\"event\":\"W03-stale\",\"data\":true}",
+        "{\"event\":\"W03-fresh\",\"data\":true}",
+        "{\"event\":\"W04\",\"data\":true}",
+        "{\"event\":\"W05\",\"data\":true}",
+        "{\"event\":\"W08-service\",\"data\":true}",
+        "{\"event\":\"events-after\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\",\"click\"]}",
+        "{\"event\":\"W08-input\",\"data\":true}",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "complete",
+        "click"
+      ],
+      "desktop": [
+        "BEGIN",
+        "{\"id\":\"W06\",\"shown\":1,\"same\":true,\"pending\":0,\"receipts\":[{\"port\":49680,\"ok\":true},{\"port\":49681,\"ok\":false,\"reason\":\"短时间内重复的提醒已合并（未重复显示）\"}]}",
+        "{\"id\":\"W07\",\"blocked\":true,\"visible\":true,\"intact\":true,\"writes\":[],\"actions\":[],\"dispatches\":[]}",
+        "{\"started\":true,\"active\":true}",
+        "{\"switched\":true,\"minimized\":true,\"overlay\":true}",
+        "{\"dispatches\":[],\"stopped\":true,\"denied\":true,\"focused\":true,\"restored\":true,\"quick\":true,\"overlay\":false,\"active\":false}",
+        "EXIT 0"
+      ]
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W01-W08",
+      "attempt": 2,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 63287,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 90000,
+          "maxSpendMicros": 135000,
+          "maxSeconds": 180
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "trace": [
+        {
+          "step": "authorize",
+          "valid": true
+        },
+        {
+          "step": "W01",
+          "valid": true
+        },
+        {
+          "step": "W02",
+          "valid": true,
+          "imageSha256": "21f7d46c0f536672b6e1e3ce69b75d867879005c62ec4db4ef54c4b33936e612"
+        },
+        {
+          "step": "W03",
+          "valid": true
+        },
+        {
+          "step": "locate",
+          "valid": true,
+          "imageSha256": "04aeb7e6eb884d922520404b9417156ca173c15d91586ddd0345758424d5a4b3"
+        },
+        {
+          "step": "W04",
+          "valid": true
+        },
+        {
+          "step": "W05",
+          "valid": true
+        },
+        {
+          "step": "W06",
+          "valid": true
+        },
+        {
+          "step": "count",
+          "valid": true
+        },
+        {
+          "step": "W07",
+          "valid": true
+        },
+        {
+          "step": "W08",
+          "valid": true
+        }
+      ],
+      "passed": true,
+      "input": [
+        "{\"event\":\"registered\",\"data\":8}",
+        "{\"event\":\"W01\",\"data\":true}",
+        "{\"event\":\"events-before\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\"]}",
+        "{\"event\":\"W02\",\"data\":true}",
+        "{\"event\":\"stale-code\",\"data\":\"E_CU_VIEW_STALE\"}",
+        "{\"event\":\"resolution\",\"data\":[1280,800,1,1]}",
+        "{\"event\":\"W03-stale\",\"data\":true}",
+        "{\"event\":\"W03-fresh\",\"data\":true}",
+        "{\"event\":\"W04\",\"data\":true}",
+        "{\"event\":\"W05\",\"data\":true}",
+        "{\"event\":\"W08-service\",\"data\":true}",
+        "{\"event\":\"events-after\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\",\"click\"]}",
+        "{\"event\":\"W08-input\",\"data\":true}",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "complete",
+        "click"
+      ],
+      "desktop": [
+        "BEGIN",
+        "{\"id\":\"W06\",\"shown\":1,\"same\":true,\"pending\":0,\"receipts\":[{\"port\":49684,\"ok\":true},{\"port\":49685,\"ok\":false,\"reason\":\"短时间内重复的提醒已合并（未重复显示）\"}]}",
+        "{\"id\":\"W07\",\"blocked\":true,\"visible\":true,\"intact\":true,\"writes\":[],\"actions\":[],\"dispatches\":[]}",
+        "{\"started\":true,\"active\":true}",
+        "{\"switched\":true,\"minimized\":true,\"overlay\":true}",
+        "{\"dispatches\":[],\"stopped\":true,\"denied\":true,\"focused\":true,\"restored\":true,\"quick\":true,\"overlay\":false,\"active\":false}",
+        "EXIT 0"
+      ]
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W01-W08",
+      "attempt": 3,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 52844,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 90000,
+          "maxSpendMicros": 135000,
+          "maxSeconds": 180
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "trace": [
+        {
+          "step": "authorize",
+          "valid": true
+        },
+        {
+          "step": "W01",
+          "valid": true
+        },
+        {
+          "step": "W02",
+          "valid": true,
+          "imageSha256": "95abb112c294d4b406a9e8ed51ae4264b5baef9161a89c1accc2d3d3c014232c"
+        },
+        {
+          "step": "W03",
+          "valid": true
+        },
+        {
+          "step": "locate",
+          "valid": true,
+          "imageSha256": "04aeb7e6eb884d922520404b9417156ca173c15d91586ddd0345758424d5a4b3"
+        },
+        {
+          "step": "W04",
+          "valid": true
+        },
+        {
+          "step": "W05",
+          "valid": true
+        },
+        {
+          "step": "W06",
+          "valid": true
+        },
+        {
+          "step": "count",
+          "valid": true
+        },
+        {
+          "step": "W07",
+          "valid": true
+        },
+        {
+          "step": "W08",
+          "valid": true
+        }
+      ],
+      "passed": true,
+      "input": [
+        "{\"event\":\"registered\",\"data\":8}",
+        "{\"event\":\"W01\",\"data\":true}",
+        "{\"event\":\"events-before\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\"]}",
+        "{\"event\":\"W02\",\"data\":true}",
+        "{\"event\":\"stale-code\",\"data\":\"E_CU_VIEW_STALE\"}",
+        "{\"event\":\"resolution\",\"data\":[1280,800,1,1]}",
+        "{\"event\":\"W03-stale\",\"data\":true}",
+        "{\"event\":\"W03-fresh\",\"data\":true}",
+        "{\"event\":\"W04\",\"data\":true}",
+        "{\"event\":\"W05\",\"data\":true}",
+        "{\"event\":\"W08-service\",\"data\":true}",
+        "{\"event\":\"events-after\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\",\"click\"]}",
+        "{\"event\":\"W08-input\",\"data\":true}",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "complete",
+        "click"
+      ],
+      "desktop": [
+        "BEGIN",
+        "{\"id\":\"W06\",\"shown\":1,\"same\":true,\"pending\":0,\"receipts\":[{\"port\":49688,\"ok\":true},{\"port\":49689,\"ok\":false,\"reason\":\"短时间内重复的提醒已合并（未重复显示）\"}]}",
+        "{\"id\":\"W07\",\"blocked\":true,\"visible\":true,\"intact\":true,\"writes\":[],\"actions\":[],\"dispatches\":[]}",
+        "{\"started\":true,\"active\":true}",
+        "{\"switched\":true,\"minimized\":true,\"overlay\":true}",
+        "{\"dispatches\":[],\"stopped\":true,\"denied\":true,\"focused\":true,\"restored\":true,\"quick\":true,\"overlay\":false,\"active\":false}",
+        "EXIT 0"
+      ]
+    }
+  ],
+  "rows": [
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W01-W08",
+      "attempt": 1,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"]
+      ],
+      "upstreamStatuses": [200, 200, 200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 4,
+        "rawTokens": 374,
+        "spendMicros": 820,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 20066,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 90000,
+          "maxSpendMicros": 135000,
+          "maxSeconds": 180
+        }
+      },
+      "usage": {
+        "input": 362,
+        "output": 12
+      },
+      "transportRequests": 4,
+      "transportMicros": 15918,
+      "trace": [
+        {
+          "step": "authorize",
+          "valid": true
+        },
+        {
+          "step": "W01",
+          "valid": true
+        },
+        {
+          "step": "W02",
+          "valid": true,
+          "imageSha256": "21f7d46c0f536672b6e1e3ce69b75d867879005c62ec4db4ef54c4b33936e612"
+        },
+        {
+          "step": "W03",
+          "valid": false
+        }
+      ],
+      "passed": false,
+      "reason": "denied"
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W01-W08",
+      "attempt": 2,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": false,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 10193,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 90000,
+          "maxSpendMicros": 135000,
+          "maxSeconds": 180
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "trace": [],
+      "passed": false,
+      "reason": "sequence"
+    }
+  ]
+}

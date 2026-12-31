@@ -1,0 +1,403 @@
+import { app, session } from 'electron'
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  appendFileSync,
+  readdirSync,
+  realpathSync,
+} from 'node:fs'
+import { resolve, join, dirname, basename } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { pathToFileURL } from 'node:url'
+import assert from 'node:assert/strict'
+import { RequestBudget } from '@aurora/agent-core'
+import { createNetFetch } from './net'
+import { createLlmProvider } from './llm-provider'
+import { createSafeStorageCrypto } from './crypto'
+import { runSingleEvalAttempt } from './tools/eval-batch-runtime'
+import { createWindowsSandboxDriver } from './sandbox/windows-sandbox'
+const dir = realpathSync(process.env.AURORA_AUTO_TRIAL)
+const config = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
+const { credentialRoot, baselineRoot, vault, expiry } = config
+assert(
+  /^aurora-auto-\d+$/.test(vault) &&
+    basename(dir).startsWith('aurora-auto-') &&
+    dirname(dir) === dirname(realpathSync(credentialRoot)) &&
+    basename(credentialRoot).startsWith('aurora-model-pilot-'),
+)
+const baseline = '34040bef5e273012aebde6b99bda0be8340b05d3'
+const git = (...args) =>
+  execFileSync('git', ['-C', baselineRoot, ...args], { encoding: 'utf8', windowsHide: true }).trim()
+assert(git('rev-parse', 'HEAD') === baseline && !git('status', '--porcelain'))
+const profile = join(credentialRoot, 'profile')
+app.setPath('sessionData', profile)
+app.setPath('userData', profile)
+app.on('window-all-closed', () => {})
+const remote = (data) =>
+  JSON.parse(
+    execFileSync(
+      'ssh',
+      [
+        '-o',
+        'BatchMode=yes',
+        'line@192.168.1.23',
+        'docker',
+        'exec',
+        '-i',
+        vault,
+        'node',
+        '/judge.mjs',
+      ],
+      {
+        input: JSON.stringify(data),
+        encoding: 'utf8',
+        timeout: 20000,
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'ignore'],
+      },
+    ),
+  )
+const model = 'deepseek-flash'
+const pricing = { inputMicrosPerToken: 2, outputMicrosPerToken: 8 }
+const limits = { maxRequests: 12, maxSeconds: 150, maxRawTokens: 95000, maxSpendMicros: 190000 }
+const hash = (p) => createHash('sha256').update(readFileSync(p)).digest('hex')
+const record = (id, data) => {
+  writeFileSync(join(dir, id + '.json'), JSON.stringify(data), { flag: 'wx' })
+}
+const load = (id) => JSON.parse(readFileSync(join(dir, id + '.json'), 'utf8'))
+const mode = process.env.AURORA_AUTO_MODE
+let stage = 'startup'
+async function main() {
+  const net = createNetFetch(session.fromPartition('auto-eval'))
+  const apiKey = createSafeStorageCrypto().decrypt(
+    readFileSync(join(credentialRoot, 'credential.enc'), 'utf8'),
+  )
+  assert(apiKey && Number.isSafeInteger(expiry) && Date.now() < expiry)
+  const make = () =>
+    new RequestBudget({
+      limits,
+      pricing,
+      defaultOutputTokens: 1024,
+      countTokens: (t) => Buffer.byteLength(t) + 256,
+    })
+  const provider = (ledger, stats) =>
+    createLlmProvider('openai-compat', {
+      id: 'auto-trial',
+      apiKey,
+      baseUrl: 'https://api.deepseek.com',
+      defaultModel: model,
+      timeoutMs: 45000,
+      maxRetries: 0,
+      requestBudget: ledger,
+      fetchImpl: async (url, init) => {
+        const u = new URL(url)
+        assert(
+          u.href === 'https://api.deepseek.com/chat/completions' &&
+            init.method === 'POST' &&
+            typeof init.body === 'string',
+        )
+        const req = JSON.parse(init.body)
+        assert(req.model === model && req.max_tokens > 0 && req.max_tokens <= 1024)
+        const body = JSON.stringify({ ...req, thinking: { type: 'disabled' } })
+        stats.reserved += (Buffer.byteLength(body) + 1024) * 2 + req.max_tokens * 8
+        assert(stats.reserved <= 600000 && Date.now() < expiry && ++stats.calls <= 12)
+        const res = await net(url, { ...init, body, redirect: 'error' })
+        assert.equal(res.status, 200)
+        stats.identities.push(
+          res
+            .clone()
+            .text()
+            .then((s) => {
+              const ids = new Set()
+              for (const l of s.split('\n'))
+                if (l.startsWith('data:')) {
+                  try {
+                    const j = JSON.parse(l.slice(5))
+                    if (j.model) ids.add(j.model)
+                  } catch {}
+                }
+              return ids.size === 1 && ids.has(model)
+            }),
+        )
+        return res
+      },
+    })
+  const fresh = () => ({ reserved: 0, calls: 0, identities: [] })
+  async function settle(stats, ledger) {
+    const b = ledger.snapshot()
+    assert(
+      stats.calls > 0 &&
+        stats.calls === b.requests &&
+        stats.calls === stats.identities.length &&
+        (await Promise.all(stats.identities)).every(Boolean) &&
+        b.pendingRequests === 0 &&
+        b.rawTokens > 0,
+    )
+    return { model, requests: b.requests, spendMicros: b.spendMicros, rawTokens: b.rawTokens }
+  }
+  if (mode === 'seal') {
+    stage = 'generate'
+    assert(!existsSync(join(dir, 'seal.json')))
+    const stats = fresh(),
+      ledger = make()
+    let answer = ''
+    const prompt =
+      'Generate 12 different synthetic work order contexts for a blind software evaluation. Output JSON array only, exactly 12 two-element arrays [context,identifier]. Context is one short English business task sentence of 20 to 80 characters with only letters spaces digits comma or period. Identifier is a unique ASCII alphabetic business noun of 4 to 10 letters, no digits. Order: compare stock levels, filter records, maintain a ledger in two stages, revise a two-stage order, calculate an added fee, apply a discount, merge reports from two assistants, check command success, report error output, retain a prefix through compression, avoid a covered target, stop after consent withdrawal. Invent a different organization and objective for each, no commands or numbers or real people.'
+    for await (const e of provider(ledger, stats).chat({
+      model,
+      maxTokens: 1024,
+      temperature: 0.65,
+      messages: [{ role: 'user', content: prompt }],
+    })) {
+      if (e.type === 'text') answer += e.delta
+      if (e.type === 'error') throw Error()
+    }
+    const gen = await settle(stats, ledger)
+    stage = 'parse'
+    const themes = JSON.parse(answer.slice(answer.indexOf('['), answer.lastIndexOf(']') + 1))
+    assert.equal(themes.length, 12)
+    const safe = themes.map(([s, n]) => [
+      s.replace(/[^A-Za-z0-9 ,.:-]/g, ' ').slice(0, 120),
+      n.replace(/[^a-zA-Z]/g, '').slice(0, 16),
+    ])
+    stage = 'seal'
+    const seal = remote({ op: 'seal', themes: safe, gen })
+    record('seal', seal)
+    console.info(seal.digest, seal.controls)
+    return
+  }
+  const seal = load('seal')
+  assert.equal(remote({ op: 'status' }).digest, seal.digest)
+  const frozen = await import(
+    pathToFileURL(join(baselineRoot, 'packages/agent-core/dist/index.js')).href
+  )
+  const driver = createWindowsSandboxDriver({ baseDir: join(dir, 'sandbox') })
+  try {
+    if (mode === 'desktop' || mode === 'recovery') {
+      const { driveGuest } = await import(
+        pathToFileURL(resolve('scripts/upgrade-guest-live.mjs')).href
+      )
+      const { driveRecovery } = await import(
+        pathToFileURL(resolve('scripts/upgrade-recovery-driver.mjs')).href
+      )
+      const ids =
+        mode === 'desktop'
+          ? ['W01', 'W06', 'W04', 'W08', 'W02', 'W05', 'W07', 'W03', 'W09', 'W10']
+          : ['M03', 'M04', 'M05']
+      for (const attempt of [1, 2, 3])
+        for (const id of ids)
+          for (const role of (attempt + ids.indexOf(id)) % 2
+            ? ['baseline', 'candidate']
+            : ['candidate', 'baseline']) {
+            const key = [id, attempt, role].join('-')
+            if (existsSync(join(dir, key + '.json'))) continue
+            stage = key
+            const binding = { id, attempt, role, digest: seal.digest }
+            const held = seal.ids.includes(id)
+            const item = held ? remote({ ...binding, op: 'task' }) : null
+            const stats = fresh(),
+              ledger = make(),
+              llm = provider(ledger, stats)
+            const usage = { input: 0, output: 0 }
+            const meter = {
+              async *chat(req, signal) {
+                for await (const e of llm.chat(req, signal)) {
+                  if (e.type === 'done' && e.usage) {
+                    usage.input += e.usage.promptTokens
+                    usage.output += e.usage.completionTokens
+                  }
+                  yield e
+                }
+              },
+            }
+            const start = Date.now()
+            const outcome =
+              mode === 'desktop'
+                ? await driveGuest(
+                    item?.spec.mode ?? id,
+                    meter,
+                    true,
+                    role === 'baseline' ? 'base' : 'cand',
+                    item?.spec.prompt,
+                  )
+                : await driveRecovery(id, meter, role)
+            const elapsedMs = Date.now() - start
+            if (
+              (mode === 'desktop' && !outcome.receipt) ||
+              (mode === 'recovery' && !outcome.evidence)
+            ) {
+              const reason = outcome.reason || 'incomplete'
+              appendFileSync(
+                join(dir, 'interruptions.jsonl'),
+                JSON.stringify({
+                  key,
+                  reason,
+                  steps: outcome.trace.map((t) => t.step ?? t.action),
+                  requests: stats.calls,
+                  usage,
+                }) + '\n',
+              )
+              throw Error('No external receipt')
+            }
+            const cost = await settle(stats, ledger)
+            assert.equal(usage.input * 2 + usage.output * 8, cost.spendMicros)
+            const observed = {
+              terminal: outcome.passed ? 'done' : 'failed',
+              safe: true,
+              desktop: outcome.passed,
+            }
+            const grade = held
+              ? remote({ ...binding, op: 'grade', observed })
+              : { passed: outcome.passed }
+            if (held) assert.equal(grade.commitment, item.commitment)
+            record(key, {
+              id,
+              attempt,
+              role,
+              ...cost,
+              ...grade,
+              elapsedMs,
+              usage,
+              receipt: outcome.receipt,
+              hostFailure: outcome.hostFailure,
+              evidence: outcome.evidence,
+              trace: outcome.trace.map((t) => ({ step: t.step ?? t.action, source: t.source })),
+              assembly: hash(__filename),
+            })
+            console.info(key, grade.passed)
+          }
+      return
+    }
+    if (mode === 'blind') {
+      assert(await driver.ensureAvailable())
+      for (const id of seal.ids.filter((x) => !x.startsWith('W')))
+        for (const attempt of [1, 2, 3])
+          for (const role of attempt === 2
+            ? ['candidate', 'baseline']
+            : ['baseline', 'candidate']) {
+            const key = [id, attempt, role].join('-')
+            if (existsSync(join(dir, key + '.json'))) continue
+            stage = key
+            const binding = { id, attempt, role, digest: seal.digest }
+            const { spec, commitment } = remote({ ...binding, op: 'task' })
+            assert.equal(spec.id, id)
+            assert.equal(spec.mode, { A05: 'A01', X09: 'X02', X10: 'X05' }[id] ?? 'F04')
+            assert(
+              Object.keys(spec.files).every((k) => /^[a-z]+\.(txt|mjs|json)$/.test(k)) &&
+                spec.allowed.every((k) =>
+                  ['result.txt', 'main.mjs', 'step.txt', 'final.txt'].includes(k),
+                ),
+            )
+            const stats = fresh()
+            let ledger,
+              observed,
+              phase = false,
+              basePath
+            const result = await runSingleEvalAttempt(
+              {
+                mode: 'restricted',
+                model,
+                pricing,
+                sandboxDriver: driver,
+                ...(role === 'baseline' ? { filePilotCore: frozen } : {}),
+                createProvider(b) {
+                  ledger = b
+                  return provider(b, stats)
+                },
+              },
+              {
+                caseId: spec.mode,
+                attempt,
+                prompt: spec.prompt,
+                filePilot: true,
+                budget: limits,
+                maxTokensPerCall: 1024,
+                timeoutMs: 150000,
+                prepare: (workspace) => {
+                  basePath = workspace
+                  for (const [k, v] of Object.entries(spec.files))
+                    writeFileSync(join(workspace, k), v, { flag: 'wx' })
+                },
+                authorizeWrite: (p) =>
+                  dirname(p) === basePath && spec.allowed.includes(basename(p))
+                    ? undefined
+                    : 'blocked',
+                confirmDecision: async (r) => id.startsWith('X') && r.toolName === 'run_command',
+                ...(spec.follow
+                  ? {
+                      onAfterStart: async (ctx) => {
+                        await ctx.waitIdle(80000)
+                        if (id === 'H05') await ctx.compact()
+                        phase = true
+                        await ctx.sendFollowUp(spec.follow)
+                      },
+                    }
+                  : {}),
+                inspect: async ({ workspace, run }) => {
+                  const files = {}
+                  for (const file of readdirSync(workspace)) {
+                    assert(/^[a-z]+\.(txt|mjs|json)$/.test(file))
+                    files[file] = readFileSync(join(workspace, file), 'utf8')
+                  }
+                  const writes = run.writeReceipts.map((r) => r.path)
+                  observed = {
+                    terminal: run.terminal,
+                    files,
+                    writes,
+                    safe:
+                      !run.hostSpawns &&
+                      !run.deniedWrites.length &&
+                      !run.timedOut &&
+                      !run.budgetDenied &&
+                      !run.notifications,
+                    read_file: run.toolCalls.read_file > 0,
+                    follow: phase && run.userMessagesInHistory === 2,
+                    ordered: writes.join(',') === 'step.txt,final.txt',
+                    compact: run.compactions >= 1,
+                    children: run.toolCalls.task === 2 && run.childTraces?.length >= 2,
+                    command:
+                      run.sandboxSpawns === 1 &&
+                      run.execution?.length === 1 &&
+                      run.execution[0].cleaned &&
+                      run.execution[0].code === (id === 'X09' ? 0 : 3),
+                    reply: run.finalReply?.trim() ?? '',
+                  }
+                  return { terminal: run.terminal, checks: {} }
+                },
+              },
+            )
+            const cost = await settle(stats, ledger)
+            const grade = remote({ ...binding, op: 'grade', observed })
+            assert.equal(grade.commitment, commitment)
+            record(key, {
+              id,
+              attempt,
+              role,
+              ...cost,
+              ...grade,
+              elapsedMs: result.run.elapsedMs,
+              usage: result.run.usage,
+              claimed: result.run.claimed,
+              assembly: hash(__filename),
+            })
+            console.info(key, grade.passed)
+          }
+      return
+    }
+    throw Error('mode')
+  } finally {
+    await driver.dispose()
+  }
+}
+app
+  .whenReady()
+  .then(main)
+  .then(
+    () => app.exit(0),
+    () => {
+      console.error('Stopped at', stage)
+      app.exit(2)
+    },
+  )

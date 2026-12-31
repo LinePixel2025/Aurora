@@ -1116,6 +1116,37 @@ describe('createTaskTool 的 MCP 只读访问（阶段 3 / T3.2）', () => {
     expect(names).not.toContain('mcp_srv_read')
     expect(names).toContain('mcp_srv_trusted')
   })
+
+  it('executes trusted reads while rejected and unannotated MCP calls have no side effects', async () => {
+    const executed: string[] = []
+    const confirmations: string[] = []
+    const { tool } = createHarness({
+      rounds: [
+        {
+          toolCalls: [readMcp, trustedReadMcp, noHintMcp].map(({ name }, i) => ({
+            id: `m${i}`,
+            name,
+            arguments: '{}',
+          })),
+        },
+        { text: 'ok' },
+      ],
+      extraTools: [readMcp, trustedReadMcp, noHintMcp].map((definition) => ({
+        ...definition,
+        execute: async () => {
+          executed.push(definition.name)
+          return { content: 'result' }
+        },
+      })),
+      confirmTool: async (info) => {
+        confirmations.push(info.name)
+        return false
+      },
+    })
+    await tool.execute({ description: DESCRIPTION, prompt: PROMPT }, CONTEXT)
+    expect(confirmations).toEqual([readMcp.name])
+    expect(executed).toEqual([trustedReadMcp.name])
+  })
 })
 
 describe('createTaskTool 的结构化证据回传（阶段 3 / T3.3）', () => {

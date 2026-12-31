@@ -4,6 +4,7 @@ import {
   calculateHistoryTokenBudget,
   chatMessagesTokens,
   compactChatContext,
+  fitTaskRequest,
   looksLikeContextOverflow,
   TOOL_ARGS_COMPACT_MARKER,
   TOOL_RESULT_COMPACT_MARKER,
@@ -30,6 +31,36 @@ function group(index: number, content = 'x'.repeat(20_000)): ChatRequestMessage[
 }
 
 describe('contextBudget', () => {
+  it('counts a tool schema, a current image and the output reserve exactly once at the window edge', () => {
+    const messages: ChatRequestMessage[] = [
+      { role: 'system', content: 'sys' },
+      { role: 'system', content: 'facts' },
+      { role: 'user', content: 'do', images: [{ mimeType: 'image/png', dataBase64: 'AA==' }] },
+    ]
+    const input = {
+      messages,
+      tools,
+      protectedMessages: new Set(messages),
+      memory: [{ role: 'system' as const, content: 'optional' }],
+      countTokens: (text: string) => text.length,
+      maxOutputTokens: 32,
+      overflow: false,
+    }
+    const fixedTokens = 3 + 5 + 2 + 3 * 4 + 800
+    const edge = fixedTokens + JSON.stringify(tools).length + 32
+    expect(
+      [edge - 1, edge, edge + 1].map(
+        (contextWindow) => fitTaskRequest({ ...input, contextWindow }).fits,
+      ),
+    ).toEqual([false, true, true])
+    expect(fitTaskRequest({ ...input, contextWindow: edge })).toMatchObject({
+      messages,
+      fixedTokens,
+      historyTokens: 0,
+      memoryTokens: 0,
+      droppedMemoryTokens: 12,
+    })
+  })
   it('窗口未知时返回 undefined，保持旧字符路径', () => {
     expect(
       calculateHistoryTokenBudget({ contextWindow: 0, systemPrompt: 'sys', tools }),

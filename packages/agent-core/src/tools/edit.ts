@@ -20,7 +20,12 @@
  * 四种拒绝（找不到 / 多处命中 / 空 `oldString` / 新旧相同）与三种行尾拒绝
  * （文件含孤立回车 / `newString` 含孤立回车 / 混合行尾）全部返回 `isError` 且**不写盘**。
  */
-import { MAX_EDIT_BYTES, describeSnapshot, outsideGuard } from './files.js'
+import {
+  MAX_EDIT_BYTES,
+  describeSnapshot,
+  outsideGuard,
+  type SnapshotWriteOutcome,
+} from './files.js'
 import type { FilePort, ReadWholeTextResult } from './files.js'
 import type { ToolDefinition, ToolResult } from './registry.js'
 
@@ -206,6 +211,18 @@ export function createEditTool(options: EditToolOptions): ToolDefinition {
       try {
         const written = await options.files.writeText(path, out, 'overwrite', {
           ...outsideGuard(ctx),
+          ...(ctx.bindEffectStart === undefined
+            ? {}
+            : {
+                beforeWrite: async (snapshot: SnapshotWriteOutcome | undefined) =>
+                  ctx.bindEffectStart?.({
+                    snapshotId: snapshot?.id ?? '',
+                    ...(snapshot?.postDigest ? { postDigest: snapshot.postDigest } : {}),
+                    ...(snapshot?.skipped === undefined
+                      ? {}
+                      : { snapshotSkipped: snapshot.skipped }),
+                  }),
+              }),
           // 写前快照（docs/06 §11.8）：与 `write_file` 共用同一条通道，来源标记为 edit_file
           ...(ctx.sessionId === undefined || ctx.sessionId === ''
             ? {}

@@ -32,8 +32,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   DESKTOP_VIEWPORT,
   MOBILE_VIEWPORT,
@@ -389,7 +389,7 @@ async function startServer({ dataDir, port }) {
   logs.err = ''
   const server = spawn(
     process.execPath,
-    [SERVER_BIN, 'start', '--port', String(port), '--data', dataDir],
+    [SERVER_BIN, 'start', '--host', '127.0.0.1', '--port', String(port), '--data', dataDir],
     {
       cwd: CENTER_ROOT,
       env,
@@ -723,7 +723,32 @@ async function main() {
   process.exit(fatal !== null || failed.length > 0 ? 2 : 0)
 }
 
-main().catch((error) => {
-  console.error(`harness 自身异常：${error?.stack ?? String(error)}`)
-  process.exit(2)
-})
+export async function verifyDesktopRace(trialEntry) {
+  const { runRace } = await import('./desktop-race.mjs')
+  const port = await freePort()
+  const root = await mkdtemp(join(tmpdir(), 'aurora-race-'))
+  let server
+  try {
+    const started = await startServer({ dataDir: join(root, 'center'), port })
+    server = started.server
+    return await runRace({
+      trialEntry,
+      root,
+      port,
+      baseUrl: started.baseUrl,
+      browserPath: findBrowser(),
+      password: ADMIN_PASSWORD,
+      login: (page) => loginThroughForm(page, ADMIN_USER, ADMIN_PASSWORD),
+    })
+  } finally {
+    if (server) await stopServer(server)
+    await rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 })
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  ;(process.argv.includes('--desktop-race') ? verifyDesktopRace() : main()).catch((error) => {
+    console.error(`harness 自身异常：${error?.stack ?? String(error)}`)
+    process.exit(2)
+  })
+}

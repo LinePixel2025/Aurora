@@ -1,0 +1,113 @@
+{
+  "files": {
+    ".gitignore": "private/\npackages/*/scratch.ts\n*.secret.*\n",
+    ".env.local": "hiddenFromProjectMap=true\n",
+    "private/leak.ts": "export const hiddenFromProjectMap = true\n",
+    "generated/leak.ts": "export const hiddenFromProjectMap = true\n",
+    "packages/ui/scratch.ts": "export const hiddenFromProjectMap = true\n",
+    "packages/ui/credentials.json": "{\"name\":\"hiddenFromProjectMap\"}\n",
+    "packages/ui/tokens.secret.ts": "export const hiddenFromProjectMap = true\n",
+    "pnpm-workspace.yaml": "packages:\n  - packages/*\n  - apps/*\n",
+    "package.json": "{\n  \"name\": \"aurora-fixture\",\n  \"scripts\": {\n    \"typecheck\": \"pnpm -r typecheck\",\n    \"build\": \"pnpm -r build\"\n  }\n}\n",
+    "packages/core/package.json": "{\n  \"name\": \"@fixture/core\",\n  \"scripts\": {\"test\": \"vitest run\"},\n  \"dependencies\": {\"zod\": \"^4.0.0\"}\n}\n",
+    "packages/core/src/index.ts": "export { connect as connectCore } from './transport'\nexport * from './model'\n",
+    "packages/core/src/transport.ts": "import { createHash } from 'node:crypto'\n// export const fakeExport = 0\nexport function connect() { return createHash('sha256') }\nexport const { status: coreStatus } = { status: 'ready' }\nconst hiddenInternal = 1\n",
+    "packages/core/src/model.ts": "export interface TaskRecord { id: string }\nexport type TaskId = TaskRecord['id']\nexport class TaskStore {}\nexport enum ModelState { Ready }\n",
+    "packages/core/src/codec.ts": "const stableValue = 1\nexport { stableValue }\nexport default function serialize() { return '' }\n",
+    "packages/core/src/transport.test.ts": "import { describe, it } from 'vitest'\ndescribe('transport lifecycle', () => {\n  it('cleans up stale handles', () => {})\n})\n",
+    "packages/ui/.gitignore": "nested/generated.ts\n",
+    "packages/ui/nested/generated.ts": "export const hiddenFromProjectMap = true\n",
+    "packages/ui/package.json": "{\n  \"name\": \"@fixture/ui\",\n  \"peerDependencies\": {\"vue\": \"^3.5.0\"}\n}\n",
+    "packages/ui/src/Panel.vue": "<template><aside>Panel</aside></template>\n<script lang=\"ts\">\nexport const panelKind = 'tool'\n</script>\n<script setup lang=\"ts\">\nimport { ref } from 'vue'\nconst panelOpen = ref(false)\nfunction showPanel() { panelOpen.value = true }\n</script>\n",
+    "packages/ui/src/forms.ts": "export const validateForm = (input: string) => input.length > 0\n",
+    "packages/ui/src/connect.ts": "export function connect() { return 'ui' }\n",
+    "packages/ui/src/Icon.tsx": "export const Icon = () => <span />\n",
+    "apps/web/package.json": "{\n  \"name\": \"@fixture/web\",\n  \"dependencies\": {\n    \"@fixture/ui\": \"workspace:*\",\n    \"@fixture/core\": \"workspace:*\"\n  },\n  \"scripts\": {\"dev\": \"vite\"}\n}\n",
+    "apps/web/src/bootstrap.ts": "import { connect } from '@fixture/core'\nexport const bootstrap = () => connect()\n",
+    "apps/web/src/widgets.test.ts": "import { test } from 'vitest'\ntest('renders widgets in order', () => {})\n",
+    "docs/architecture.md": "# Fixture architecture\nThe legacyTextMarker remains discoverable when the index is disabled.\n",
+    "tools/check.py": "def check_ready():\n    return True\n"
+  },
+  "queries": [
+    {
+      "kind": "symbol",
+      "term": "connect",
+      "scope": "packages/core",
+      "path": "packages/core/src/transport.ts",
+      "line": 3
+    },
+    {
+      "kind": "symbol",
+      "term": "connect",
+      "scope": "packages/ui",
+      "path": "packages/ui/src/connect.ts",
+      "line": 1
+    },
+    { "kind": "symbol", "term": "connectCore", "path": "packages/core/src/index.ts", "line": 1 },
+    { "kind": "symbol", "term": "coreStatus", "path": "packages/core/src/transport.ts", "line": 4 },
+    { "kind": "symbol", "term": "TaskRecord", "path": "packages/core/src/model.ts", "line": 1 },
+    { "kind": "symbol", "term": "TaskId", "path": "packages/core/src/model.ts", "line": 2 },
+    { "kind": "symbol", "term": "TaskStore", "path": "packages/core/src/model.ts", "line": 3 },
+    { "kind": "symbol", "term": "ModelState", "path": "packages/core/src/model.ts", "line": 4 },
+    { "kind": "symbol", "term": "stableValue", "path": "packages/core/src/codec.ts", "line": 2 },
+    {
+      "kind": "symbol",
+      "term": "default",
+      "scope": "packages/core",
+      "path": "packages/core/src/codec.ts",
+      "line": 3
+    },
+    { "kind": "symbol", "term": "panelKind", "path": "packages/ui/src/Panel.vue", "line": 3 },
+    { "kind": "symbol", "term": "panelOpen", "path": "packages/ui/src/Panel.vue", "line": 7 },
+    { "kind": "symbol", "term": "showPanel", "path": "packages/ui/src/Panel.vue", "line": 8 },
+    { "kind": "symbol", "term": "validateForm", "path": "packages/ui/src/forms.ts", "line": 1 },
+    { "kind": "symbol", "term": "Icon", "path": "packages/ui/src/Icon.tsx", "line": 1 },
+    { "kind": "symbol", "term": "bootstrap", "path": "apps/web/src/bootstrap.ts", "line": 2 },
+    { "kind": "package", "term": "aurora-fixture", "path": "package.json", "line": 2 },
+    { "kind": "package", "term": "@fixture/core", "path": "packages/core/package.json", "line": 2 },
+    { "kind": "package", "term": "@fixture/ui", "path": "packages/ui/package.json", "line": 2 },
+    { "kind": "package", "term": "@fixture/web", "path": "apps/web/package.json", "line": 2 },
+    { "kind": "dependency", "term": "@fixture/ui", "path": "apps/web/package.json", "line": 4 },
+    {
+      "kind": "dependency",
+      "term": "@fixture/core",
+      "scope": "apps/web/src",
+      "path": "apps/web/src/bootstrap.ts",
+      "line": 1
+    },
+    { "kind": "dependency", "term": "./model", "path": "packages/core/src/index.ts", "line": 2 },
+    { "kind": "script", "term": "typecheck", "path": "package.json", "line": 4 },
+    { "kind": "script", "term": "dev", "path": "apps/web/package.json", "line": 7 },
+    {
+      "kind": "test",
+      "term": "transport lifecycle",
+      "path": "packages/core/src/transport.test.ts",
+      "line": 2
+    },
+    {
+      "kind": "test",
+      "term": "cleans up stale handles",
+      "path": "packages/core/src/transport.test.ts",
+      "line": 3
+    },
+    {
+      "kind": "test",
+      "term": "renders widgets in order",
+      "path": "apps/web/src/widgets.test.ts",
+      "line": 2
+    },
+    { "kind": "path", "term": "pnpm-workspace.yaml", "path": "pnpm-workspace.yaml", "line": 1 },
+    { "kind": "path", "term": "check.py", "path": "tools/check.py", "line": 1 }
+  ],
+  "misses": [
+    { "kind": "symbol", "term": "connect", "scope": "other-project" },
+    { "kind": "symbol", "term": "hiddenFromProjectMap" },
+    { "kind": "symbol", "term": "fakeExport" },
+    { "kind": "symbol", "term": "hiddenInternal" },
+    { "kind": "path", "term": "credentials.json" },
+    { "kind": "path", "term": "tokens.secret.ts" },
+    { "kind": "path", "term": "scratch.ts" },
+    { "kind": "path", "term": "generated.ts" },
+    { "kind": "path", "term": ".env.local" }
+  ]
+}

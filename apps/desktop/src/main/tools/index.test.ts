@@ -263,7 +263,9 @@ describe('registerComputerTools', () => {
     const runner = fakeRunner()
     const { tools, registry } = setup(makeSettings(), runner)
     registry.sync()
-    await tools.get('run_command')!.execute({ command: 'echo hi' }, { sessionId: 't' })
+    await tools
+      .get('run_command')!
+      .execute({ command: 'echo hi' }, { sessionId: 't', origin: 'chat', confirmation: 'machine' })
     expect((runner.calls[0] as { cwd?: string }).cwd).toBe(HOME)
   })
 
@@ -275,7 +277,10 @@ describe('registerComputerTools', () => {
 
     const psTool = tools.get('run_command')!
     expect(psTool.description).toContain('PowerShell')
-    await psTool.execute({ command: 'echo ps' }, { sessionId: 't' })
+    await psTool.execute(
+      { command: 'echo ps' },
+      { sessionId: 't', origin: 'chat', confirmation: 'machine' },
+    )
     expect((runner.calls[0] as { shell?: string }).shell).toBe('powershell')
 
     settings.agent.tools.terminal.shell = 'cmd'
@@ -283,7 +288,10 @@ describe('registerComputerTools', () => {
     const cmdTool = tools.get('run_command')!
     expect(cmdTool.description).toContain('CMD')
     expect(cmdTool.description).not.toContain('PowerShell')
-    await cmdTool.execute({ command: 'echo cmd' }, { sessionId: 't' })
+    await cmdTool.execute(
+      { command: 'echo cmd' },
+      { sessionId: 't', origin: 'chat', confirmation: 'machine' },
+    )
     expect((runner.calls[1] as { shell?: string }).shell).toBe('cmd')
   })
 
@@ -305,8 +313,12 @@ describe('registerComputerTools', () => {
       open: fakeOpenPort(),
     })
     registry.sync()
-    await tools.get('run_command')!.execute({ command: 'echo hi' }, { sessionId: 's1' })
-    await tools.get('run_command')!.execute({ command: 'echo hi' }, { sessionId: 's2' })
+    await tools
+      .get('run_command')!
+      .execute({ command: 'echo hi' }, { sessionId: 's1', origin: 'chat', confirmation: 'machine' })
+    await tools
+      .get('run_command')!
+      .execute({ command: 'echo hi' }, { sessionId: 's2', origin: 'chat', confirmation: 'machine' })
     expect((runner.calls[0] as { cwd?: string }).cwd).toBe('D:\\proj-a')
     expect((runner.calls[1] as { cwd?: string }).cwd).toBe('D:\\proj-b')
   })
@@ -445,13 +457,17 @@ describe('registerComputerTools', () => {
     const { tools, registry } = setup(settings, fakeRunner('x'.repeat(5_000)))
     registry.sync()
 
-    const before = await tools.get('run_command')!.execute({ command: 'echo' }, { sessionId: 't' })
+    const before = await tools
+      .get('run_command')!
+      .execute({ command: 'echo' }, { sessionId: 't', origin: 'chat', confirmation: 'machine' })
     expect(before.content).not.toContain('已截断')
 
     settings.agent.tools.terminal.maxOutputChars = 500
     registry.sync()
 
-    const after = await tools.get('run_command')!.execute({ command: 'echo' }, { sessionId: 't' })
+    const after = await tools
+      .get('run_command')!
+      .execute({ command: 'echo' }, { sessionId: 't', origin: 'chat', confirmation: 'machine' })
     expect(after.content).toContain('已截断')
   })
 
@@ -995,7 +1011,9 @@ describe('缺省工作目录按会话回落', () => {
     const files = fakeFilePort()
     const { tools, registry } = setup(settings, runner, files, sessionWorkspaceDir)
     registry.sync()
-    await tools.get('run_command')!.execute({ command: 'echo hi' }, { sessionId: 't' })
+    await tools
+      .get('run_command')!
+      .execute({ command: 'echo hi' }, { sessionId: 't', origin: 'chat', confirmation: 'machine' })
     await tools.get('grep')!.execute({ pattern: 'x' }, { sessionId: 't' })
     await tools.get('glob')!.execute({ pattern: 'x' }, { sessionId: 't' })
     return {
@@ -1022,7 +1040,12 @@ describe('缺省工作目录按会话回落', () => {
       sessionId === undefined ? HOME : (roots[sessionId] ?? HOME),
     )
     registry.sync()
-    await tools.get('run_command')!.execute({ command: 'echo hi' }, { sessionId: 'other' })
+    await tools
+      .get('run_command')!
+      .execute(
+        { command: 'echo hi' },
+        { sessionId: 'other', origin: 'chat', confirmation: 'machine' },
+      )
     expect((runner.calls[0] as { cwd?: string }).cwd).toBe(HOME)
   })
 })
@@ -1154,5 +1177,89 @@ describe('toSubagentProfiles（v46 装配层映射）', () => {
 
   it('未水合 / 缺字段时返回空名册（task 回落通用子代理）', () => {
     expect(toSubagentProfiles(undefined)).toEqual([])
+  })
+})
+
+describe('命令执行前复核', () => {
+  it('只读、关闭、撤销、缺确认均不调用旧引用，正常授权恰好一次', async () => {
+    const settings = makeSettings()
+    const runner = fakeRunner()
+    const { tools, registry } = setup(settings, runner)
+    registry.sync()
+    const old = tools.get('run_command')!
+    const input = { command: 'echo hi' }
+    const ctx = { sessionId: 't', origin: 'chat', confirmation: 'machine' as const }
+    settings.agent.permissionMode = 'readonly'
+    registry.sync()
+    expect(tools.get('run_command')).toBeUndefined()
+    expect(await old.execute(input, ctx)).toMatchObject({ isError: true })
+    settings.agent.permissionMode = 'confirm'
+    settings.agent.tools.terminal.enabled = false
+    expect(await old.execute(input, ctx)).toMatchObject({ isError: true })
+    settings.agent.tools.terminal.enabled = true
+    registry.sync()
+    const current = tools.get('run_command')!
+    expect(await old.execute(input, ctx)).toMatchObject({ isError: true })
+    expect(await current.execute(input, { sessionId: 't' })).toMatchObject({ isError: true })
+    expect(await current.execute(input, { ...ctx, origin: 'file-awareness' })).toMatchObject({
+      isError: true,
+    })
+    expect(await current.execute(input, { ...ctx, signal: AbortSignal.abort() })).toMatchObject({
+      isError: true,
+    })
+    expect(runner.calls).toHaveLength(0)
+    await current.execute(input, ctx)
+    expect(runner.calls).toHaveLength(1)
+    expect(runner.calls[0]).not.toHaveProperty('allowOutside')
+  })
+})
+
+describe('受限执行环境（内部测试开关）', () => {
+  it('受限任务只注册只读白名单工具；命令与写盘工具不可见，直接调用也被拒', async () => {
+    const settings = makeSettings()
+    const runner = fakeRunner()
+    const tools = new ToolRegistry()
+    const registry = registerComputerTools({
+      tools,
+      getSettings: () => settings,
+      logger: createMemoryLogger(),
+      homeDir: () => HOME,
+      sessionWorkspaceDir: () => HOME,
+      run: runner,
+      files: fakeFilePort(),
+      office: fakeOfficePort(),
+      open: fakeOpenPort(),
+      restricted: () => true,
+      restrictedToolNames: () => ['read_file', 'list_dir', 'grep', 'glob'],
+    })
+    const names = registry.sync()
+    expect(names).toEqual(['read_file', 'list_dir', 'grep', 'glob'])
+    expect(tools.get('run_command')).toBeUndefined()
+    expect(tools.get('write_file')).toBeUndefined()
+    expect(tools.get('edit_file')).toBeUndefined()
+    expect(tools.get('open_path')).toBeUndefined()
+    expect(tools.get('office_edit')).toBeUndefined()
+  })
+
+  it('受限模式关闭后恢复原工具面（零自动降级，只由开关控制）', () => {
+    const settings = makeSettings()
+    let restricted = true
+    const tools = new ToolRegistry()
+    const registry = registerComputerTools({
+      tools,
+      getSettings: () => settings,
+      logger: createMemoryLogger(),
+      homeDir: () => HOME,
+      sessionWorkspaceDir: () => HOME,
+      run: fakeRunner(),
+      files: fakeFilePort(),
+      office: fakeOfficePort(),
+      open: fakeOpenPort(),
+      restricted: () => restricted,
+      restrictedToolNames: () => (restricted ? ['read_file'] : undefined),
+    })
+    expect(registry.sync()).toEqual(['read_file'])
+    restricted = false
+    expect(registry.sync()).toEqual([...IMPLEMENTED_COMPUTER_TOOLS])
   })
 })

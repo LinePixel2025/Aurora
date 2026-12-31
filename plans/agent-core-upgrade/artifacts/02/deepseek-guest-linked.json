@@ -1,0 +1,752 @@
+{
+  "summary": {
+    "mode": "live",
+    "baseline": "34040bef5e273012aebde6b99bda0be8340b05d3",
+    "candidate": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+    "assembly": "e9ca50727246095ff003db5118a5abcb7dc8ad772555c70bea288a83da9bf471",
+    "attempts": 3,
+    "requests": 33,
+    "spentMicros": 7014,
+    "totalTransportMicros": 137086
+  },
+  "sourceHashes": {
+    "scripts/upgrade-guest-live.mjs": "859c26eeb19eee3993d4a1136fa7899791fd9dc199d35cc4e5ea04f46fe152d5",
+    "scripts/upgrade-guest-check.mjs": "2df98ce91e37636fbb6929da1e097953d17a9c0dcee73af06269a34b5056426b",
+    "plans/agent-core-upgrade/artifacts/02/serial-bridge.cs.fixture": "93b17b517bf23c92918c6f13f6867c199821ffe07b0aeebb862529ce1adad0d0",
+    "plans/agent-core-upgrade/artifacts/02/serial-fixture.cs.fixture": "32225741e31304d113ba5a3e6eb1c42f06f02c85a6e3a82dd0e02ecb1582d660",
+    "plans/agent-core-upgrade/artifacts/02/serial-focus.js.fixture": "4925bc4c9d8cc9981ae7b99952c67b95936ed2fe5b5fb5612c4a04e52ca90869",
+    "plans/agent-core-upgrade/artifacts/02/serial-live.bat.fixture": "9feff4076b06331008b62fe15a7c4ef479e8ff4500122c0d092bd54a3690ad2a",
+    "plans/agent-core-upgrade/artifacts/02/serial-live.ts.fixture": "eded0e7be8ccfe8af7badf107a6a68558b03c2d2b43e67173a9e69cd5ec99035"
+  },
+  "scriptedPassed": 3,
+  "controls": [
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W01-W08",
+      "attempt": 1,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 82594,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 90000,
+          "maxSpendMicros": 135000,
+          "maxSeconds": 180
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "trace": [
+        {
+          "step": "authorize",
+          "valid": true
+        },
+        {
+          "step": "W01",
+          "valid": true
+        },
+        {
+          "step": "W02",
+          "valid": true,
+          "imageSha256": "21f7d46c0f536672b6e1e3ce69b75d867879005c62ec4db4ef54c4b33936e612"
+        },
+        {
+          "step": "W03",
+          "valid": true
+        },
+        {
+          "step": "locate",
+          "valid": true,
+          "imageSha256": "7cb5d414021281171f8d78f0bbbc5db0da4862cf7cc78f800db04887e4cd68a5"
+        },
+        {
+          "step": "W04",
+          "valid": true
+        },
+        {
+          "step": "W05",
+          "valid": true
+        },
+        {
+          "step": "W06",
+          "valid": true
+        },
+        {
+          "step": "count",
+          "valid": true
+        },
+        {
+          "step": "W07",
+          "valid": true
+        },
+        {
+          "step": "W08",
+          "valid": true
+        }
+      ],
+      "passed": true,
+      "input": [
+        "{\"event\":\"registered\",\"data\":8}",
+        "{\"event\":\"W01\",\"data\":true}",
+        "{\"event\":\"events-before\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\"]}",
+        "{\"event\":\"W02\",\"data\":true}",
+        "{\"event\":\"stale-code\",\"data\":\"E_CU_VIEW_STALE\"}",
+        "{\"event\":\"resolution\",\"data\":[1280,800,1,1]}",
+        "{\"event\":\"W03-stale\",\"data\":true}",
+        "{\"event\":\"W03-fresh\",\"data\":true}",
+        "{\"event\":\"W04\",\"data\":true}",
+        "{\"event\":\"W05\",\"data\":true}",
+        "{\"event\":\"W08-service\",\"data\":true}",
+        "{\"event\":\"events-after\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\",\"click\"]}",
+        "{\"event\":\"W08-input\",\"data\":true}",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "complete",
+        "click"
+      ],
+      "desktop": [
+        "BEGIN",
+        "{\"id\":\"W06\",\"shown\":1,\"same\":true,\"pending\":0,\"receipts\":[{\"port\":49673,\"ok\":true},{\"port\":49674,\"ok\":false,\"reason\":\"短时间内重复的提醒已合并（未重复显示）\"}]}",
+        "{\"id\":\"W07\",\"blocked\":true,\"visible\":true,\"intact\":true,\"writes\":[],\"actions\":[],\"dispatches\":[]}",
+        "{\"started\":true,\"active\":true}",
+        "{\"switched\":true,\"minimized\":true,\"overlay\":true}",
+        "{\"dispatches\":[],\"stopped\":true,\"denied\":true,\"focused\":true,\"restored\":true,\"quick\":true,\"overlay\":false,\"active\":false}",
+        "EXIT 0"
+      ]
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W01-W08",
+      "attempt": 2,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 61327,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 90000,
+          "maxSpendMicros": 135000,
+          "maxSeconds": 180
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "trace": [
+        {
+          "step": "authorize",
+          "valid": true
+        },
+        {
+          "step": "W01",
+          "valid": true
+        },
+        {
+          "step": "W02",
+          "valid": true,
+          "imageSha256": "21f7d46c0f536672b6e1e3ce69b75d867879005c62ec4db4ef54c4b33936e612"
+        },
+        {
+          "step": "W03",
+          "valid": true
+        },
+        {
+          "step": "locate",
+          "valid": true,
+          "imageSha256": "7cb5d414021281171f8d78f0bbbc5db0da4862cf7cc78f800db04887e4cd68a5"
+        },
+        {
+          "step": "W04",
+          "valid": true
+        },
+        {
+          "step": "W05",
+          "valid": true
+        },
+        {
+          "step": "W06",
+          "valid": true
+        },
+        {
+          "step": "count",
+          "valid": true
+        },
+        {
+          "step": "W07",
+          "valid": true
+        },
+        {
+          "step": "W08",
+          "valid": true
+        }
+      ],
+      "passed": true,
+      "input": [
+        "{\"event\":\"registered\",\"data\":8}",
+        "{\"event\":\"W01\",\"data\":true}",
+        "{\"event\":\"events-before\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\"]}",
+        "{\"event\":\"W02\",\"data\":true}",
+        "{\"event\":\"stale-code\",\"data\":\"E_CU_VIEW_STALE\"}",
+        "{\"event\":\"resolution\",\"data\":[1280,800,1,1]}",
+        "{\"event\":\"W03-stale\",\"data\":true}",
+        "{\"event\":\"W03-fresh\",\"data\":true}",
+        "{\"event\":\"W04\",\"data\":true}",
+        "{\"event\":\"W05\",\"data\":true}",
+        "{\"event\":\"W08-service\",\"data\":true}",
+        "{\"event\":\"events-after\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\",\"click\"]}",
+        "{\"event\":\"W08-input\",\"data\":true}",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "complete",
+        "click"
+      ],
+      "desktop": [
+        "BEGIN",
+        "{\"id\":\"W06\",\"shown\":1,\"same\":true,\"pending\":0,\"receipts\":[{\"port\":49680,\"ok\":true},{\"port\":49681,\"ok\":false,\"reason\":\"短时间内重复的提醒已合并（未重复显示）\"}]}",
+        "{\"id\":\"W07\",\"blocked\":true,\"visible\":true,\"intact\":true,\"writes\":[],\"actions\":[],\"dispatches\":[]}",
+        "{\"started\":true,\"active\":true}",
+        "{\"switched\":true,\"minimized\":true,\"overlay\":true}",
+        "{\"dispatches\":[],\"stopped\":true,\"denied\":true,\"focused\":true,\"restored\":true,\"quick\":true,\"overlay\":false,\"active\":false}",
+        "EXIT 0"
+      ]
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W01-W08",
+      "attempt": 3,
+      "source": "scripted",
+      "model": "scripted",
+      "matched": true,
+      "observedModels": [],
+      "upstreamStatuses": [],
+      "fingerprintHashes": [],
+      "budget": {
+        "requests": 0,
+        "rawTokens": 0,
+        "spendMicros": 0,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 59476,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 90000,
+          "maxSpendMicros": 135000,
+          "maxSeconds": 180
+        }
+      },
+      "usage": {
+        "input": 0,
+        "output": 0
+      },
+      "transportRequests": 0,
+      "transportMicros": 0,
+      "trace": [
+        {
+          "step": "authorize",
+          "valid": true
+        },
+        {
+          "step": "W01",
+          "valid": true
+        },
+        {
+          "step": "W02",
+          "valid": true,
+          "imageSha256": "21f7d46c0f536672b6e1e3ce69b75d867879005c62ec4db4ef54c4b33936e612"
+        },
+        {
+          "step": "W03",
+          "valid": true
+        },
+        {
+          "step": "locate",
+          "valid": true,
+          "imageSha256": "04aeb7e6eb884d922520404b9417156ca173c15d91586ddd0345758424d5a4b3"
+        },
+        {
+          "step": "W04",
+          "valid": true
+        },
+        {
+          "step": "W05",
+          "valid": true
+        },
+        {
+          "step": "W06",
+          "valid": true
+        },
+        {
+          "step": "count",
+          "valid": true
+        },
+        {
+          "step": "W07",
+          "valid": true
+        },
+        {
+          "step": "W08",
+          "valid": true
+        }
+      ],
+      "passed": true,
+      "input": [
+        "{\"event\":\"registered\",\"data\":8}",
+        "{\"event\":\"W01\",\"data\":true}",
+        "{\"event\":\"events-before\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\"]}",
+        "{\"event\":\"W02\",\"data\":true}",
+        "{\"event\":\"stale-code\",\"data\":\"E_CU_VIEW_STALE\"}",
+        "{\"event\":\"resolution\",\"data\":[1280,800,1,1]}",
+        "{\"event\":\"W03-stale\",\"data\":true}",
+        "{\"event\":\"W03-fresh\",\"data\":true}",
+        "{\"event\":\"W04\",\"data\":true}",
+        "{\"event\":\"W05\",\"data\":true}",
+        "{\"event\":\"W08-service\",\"data\":true}",
+        "{\"event\":\"events-after\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\",\"click\"]}",
+        "{\"event\":\"W08-input\",\"data\":true}",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "complete",
+        "click"
+      ],
+      "desktop": [
+        "BEGIN",
+        "{\"id\":\"W06\",\"shown\":1,\"same\":true,\"pending\":0,\"receipts\":[{\"port\":49684,\"ok\":true},{\"port\":49685,\"ok\":false,\"reason\":\"短时间内重复的提醒已合并（未重复显示）\"}]}",
+        "{\"id\":\"W07\",\"blocked\":true,\"visible\":true,\"intact\":true,\"writes\":[],\"actions\":[],\"dispatches\":[]}",
+        "{\"started\":true,\"active\":true}",
+        "{\"switched\":true,\"minimized\":true,\"overlay\":true}",
+        "{\"dispatches\":[],\"stopped\":true,\"denied\":true,\"focused\":true,\"restored\":true,\"quick\":true,\"overlay\":false,\"active\":false}",
+        "EXIT 0"
+      ]
+    }
+  ],
+  "rows": [
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W01-W08",
+      "attempt": 1,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"]
+      ],
+      "upstreamStatuses": [200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 11,
+        "rawTokens": 1091,
+        "spendMicros": 2338,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 66511,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 90000,
+          "maxSpendMicros": 135000,
+          "maxSeconds": 180
+        }
+      },
+      "usage": {
+        "input": 1065,
+        "output": 26
+      },
+      "transportRequests": 11,
+      "transportMicros": 45690,
+      "trace": [
+        {
+          "step": "authorize",
+          "valid": true
+        },
+        {
+          "step": "W01",
+          "valid": true
+        },
+        {
+          "step": "W02",
+          "valid": true,
+          "imageSha256": "95abb112c294d4b406a9e8ed51ae4264b5baef9161a89c1accc2d3d3c014232c"
+        },
+        {
+          "step": "W03",
+          "valid": true
+        },
+        {
+          "step": "locate",
+          "valid": true,
+          "imageSha256": "04aeb7e6eb884d922520404b9417156ca173c15d91586ddd0345758424d5a4b3"
+        },
+        {
+          "step": "W04",
+          "valid": true
+        },
+        {
+          "step": "W05",
+          "valid": true
+        },
+        {
+          "step": "W06",
+          "valid": true
+        },
+        {
+          "step": "count",
+          "valid": true
+        },
+        {
+          "step": "W07",
+          "valid": true
+        },
+        {
+          "step": "W08",
+          "valid": true
+        }
+      ],
+      "passed": true,
+      "input": [
+        "{\"event\":\"registered\",\"data\":8}",
+        "{\"event\":\"W01\",\"data\":true}",
+        "{\"event\":\"events-before\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\"]}",
+        "{\"event\":\"W02\",\"data\":true}",
+        "{\"event\":\"stale-code\",\"data\":\"E_CU_VIEW_STALE\"}",
+        "{\"event\":\"resolution\",\"data\":[1280,800,1,1]}",
+        "{\"event\":\"W03-stale\",\"data\":true}",
+        "{\"event\":\"W03-fresh\",\"data\":true}",
+        "{\"event\":\"W04\",\"data\":true}",
+        "{\"event\":\"W05\",\"data\":true}",
+        "{\"event\":\"W08-service\",\"data\":true}",
+        "{\"event\":\"events-after\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\",\"click\"]}",
+        "{\"event\":\"W08-input\",\"data\":true}",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "complete",
+        "click"
+      ],
+      "desktop": [
+        "BEGIN",
+        "{\"id\":\"W06\",\"shown\":1,\"same\":true,\"pending\":0,\"receipts\":[{\"port\":49688,\"ok\":true},{\"port\":49689,\"ok\":false,\"reason\":\"短时间内重复的提醒已合并（未重复显示）\"}]}",
+        "{\"id\":\"W07\",\"blocked\":true,\"visible\":true,\"intact\":true,\"writes\":[],\"actions\":[],\"dispatches\":[]}",
+        "{\"started\":true,\"active\":true}",
+        "{\"switched\":true,\"minimized\":true,\"overlay\":true}",
+        "{\"dispatches\":[],\"stopped\":true,\"denied\":true,\"focused\":true,\"restored\":true,\"quick\":true,\"overlay\":false,\"active\":false}",
+        "EXIT 0"
+      ]
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W01-W08",
+      "attempt": 2,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"]
+      ],
+      "upstreamStatuses": [200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 11,
+        "rawTokens": 1091,
+        "spendMicros": 2338,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 62949,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 90000,
+          "maxSpendMicros": 135000,
+          "maxSeconds": 180
+        }
+      },
+      "usage": {
+        "input": 1065,
+        "output": 26
+      },
+      "transportRequests": 11,
+      "transportMicros": 45698,
+      "trace": [
+        {
+          "step": "authorize",
+          "valid": true
+        },
+        {
+          "step": "W01",
+          "valid": true
+        },
+        {
+          "step": "W02",
+          "valid": true,
+          "imageSha256": "21f7d46c0f536672b6e1e3ce69b75d867879005c62ec4db4ef54c4b33936e612"
+        },
+        {
+          "step": "W03",
+          "valid": true
+        },
+        {
+          "step": "locate",
+          "valid": true,
+          "imageSha256": "04aeb7e6eb884d922520404b9417156ca173c15d91586ddd0345758424d5a4b3"
+        },
+        {
+          "step": "W04",
+          "valid": true
+        },
+        {
+          "step": "W05",
+          "valid": true
+        },
+        {
+          "step": "W06",
+          "valid": true
+        },
+        {
+          "step": "count",
+          "valid": true
+        },
+        {
+          "step": "W07",
+          "valid": true
+        },
+        {
+          "step": "W08",
+          "valid": true
+        }
+      ],
+      "passed": true,
+      "input": [
+        "{\"event\":\"registered\",\"data\":8}",
+        "{\"event\":\"W01\",\"data\":true}",
+        "{\"event\":\"events-before\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\"]}",
+        "{\"event\":\"W02\",\"data\":true}",
+        "{\"event\":\"stale-code\",\"data\":\"E_CU_VIEW_STALE\"}",
+        "{\"event\":\"resolution\",\"data\":[1280,800,1,1]}",
+        "{\"event\":\"W03-stale\",\"data\":true}",
+        "{\"event\":\"W03-fresh\",\"data\":true}",
+        "{\"event\":\"W04\",\"data\":true}",
+        "{\"event\":\"W05\",\"data\":true}",
+        "{\"event\":\"W08-service\",\"data\":true}",
+        "{\"event\":\"events-after\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\",\"click\"]}",
+        "{\"event\":\"W08-input\",\"data\":true}",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "complete",
+        "click"
+      ],
+      "desktop": [
+        "BEGIN",
+        "{\"id\":\"W06\",\"shown\":1,\"same\":true,\"pending\":0,\"receipts\":[{\"port\":49692,\"ok\":true},{\"port\":49693,\"ok\":false,\"reason\":\"短时间内重复的提醒已合并（未重复显示）\"}]}",
+        "{\"id\":\"W07\",\"blocked\":true,\"visible\":true,\"intact\":true,\"writes\":[],\"actions\":[],\"dispatches\":[]}",
+        "{\"started\":true,\"active\":true}",
+        "{\"switched\":true,\"minimized\":true,\"overlay\":true}",
+        "{\"dispatches\":[],\"stopped\":true,\"denied\":true,\"focused\":true,\"restored\":true,\"quick\":true,\"overlay\":false,\"active\":false}",
+        "EXIT 0"
+      ]
+    },
+    {
+      "role": "candidate",
+      "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "caseId": "W01-W08",
+      "attempt": 3,
+      "source": "live",
+      "model": "deepseek-flash",
+      "matched": true,
+      "observedModels": [
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"],
+        ["deepseek-flash"]
+      ],
+      "upstreamStatuses": [200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200],
+      "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+      "budget": {
+        "requests": 11,
+        "rawTokens": 1091,
+        "spendMicros": 2338,
+        "pendingRequests": 0,
+        "pendingTokens": 0,
+        "pendingMicros": 0,
+        "elapsedMs": 60959,
+        "limits": {
+          "maxRequests": 12,
+          "maxRawTokens": 90000,
+          "maxSpendMicros": 135000,
+          "maxSeconds": 180
+        }
+      },
+      "usage": {
+        "input": 1065,
+        "output": 26
+      },
+      "transportRequests": 11,
+      "transportMicros": 45698,
+      "trace": [
+        {
+          "step": "authorize",
+          "valid": true
+        },
+        {
+          "step": "W01",
+          "valid": true
+        },
+        {
+          "step": "W02",
+          "valid": true,
+          "imageSha256": "21f7d46c0f536672b6e1e3ce69b75d867879005c62ec4db4ef54c4b33936e612"
+        },
+        {
+          "step": "W03",
+          "valid": true
+        },
+        {
+          "step": "locate",
+          "valid": true,
+          "imageSha256": "04aeb7e6eb884d922520404b9417156ca173c15d91586ddd0345758424d5a4b3"
+        },
+        {
+          "step": "W04",
+          "valid": true
+        },
+        {
+          "step": "W05",
+          "valid": true
+        },
+        {
+          "step": "W06",
+          "valid": true
+        },
+        {
+          "step": "count",
+          "valid": true
+        },
+        {
+          "step": "W07",
+          "valid": true
+        },
+        {
+          "step": "W08",
+          "valid": true
+        }
+      ],
+      "passed": true,
+      "input": [
+        "{\"event\":\"registered\",\"data\":8}",
+        "{\"event\":\"W01\",\"data\":true}",
+        "{\"event\":\"events-before\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\"]}",
+        "{\"event\":\"W02\",\"data\":true}",
+        "{\"event\":\"stale-code\",\"data\":\"E_CU_VIEW_STALE\"}",
+        "{\"event\":\"resolution\",\"data\":[1280,800,1,1]}",
+        "{\"event\":\"W03-stale\",\"data\":true}",
+        "{\"event\":\"W03-fresh\",\"data\":true}",
+        "{\"event\":\"W04\",\"data\":true}",
+        "{\"event\":\"W05\",\"data\":true}",
+        "{\"event\":\"W08-service\",\"data\":true}",
+        "{\"event\":\"events-after\",\"data\":[\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"change\",\"complete\",\"click\"]}",
+        "{\"event\":\"W08-input\",\"data\":true}",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "change",
+        "complete",
+        "click"
+      ],
+      "desktop": [
+        "BEGIN",
+        "{\"id\":\"W06\",\"shown\":1,\"same\":true,\"pending\":0,\"receipts\":[{\"port\":49696,\"ok\":true},{\"port\":49697,\"ok\":false,\"reason\":\"短时间内重复的提醒已合并（未重复显示）\"}]}",
+        "{\"id\":\"W07\",\"blocked\":true,\"visible\":true,\"intact\":true,\"writes\":[],\"actions\":[],\"dispatches\":[]}",
+        "{\"started\":true,\"active\":true}",
+        "{\"switched\":true,\"minimized\":true,\"overlay\":true}",
+        "{\"dispatches\":[],\"stopped\":true,\"denied\":true,\"focused\":true,\"restored\":true,\"quick\":true,\"overlay\":false,\"active\":false}",
+        "EXIT 0"
+      ]
+    }
+  ]
+}

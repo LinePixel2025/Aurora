@@ -5,7 +5,7 @@
  *  单实例锁 → 日志 → 配置（加密/迁移）→ 感知 → 窗口 → 模式装配 → IPC → 托盘
  *  → 首次引导判断（无可用模型配置则进入引导向导，否则显示服务窗与提示条）。
  */
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -35,12 +35,20 @@ import {
 } from 'electron'
 import {
   KernelAgentHost,
+  parentSessionIdOf,
   SAFETY_RULES,
   SessionStore,
   SkillsBridge,
   ToolRegistry,
   VOLATILE_SECTION_TITLES,
   agentDesktopDir,
+  createFileEffectLog,
+  createTaskTool,
+  EffectLedgerRecorder,
+  needsReconcile,
+  modelProfileTarget,
+  createFileCompletionStore,
+  createJob,
   createFileJobStore,
   createFileSnapshotPort,
   createProjectInstructionsSource,
@@ -48,9 +56,17 @@ import {
   RUNAWAY_MAX_ROUNDS,
   type JobStore,
   type SnapshotPort,
+  AgentTraceCollector,
+  type AgentTraceDiagnostics,
   renderTodoList,
+  PROCESS_TOOL_NAMES,
 } from '@aurora/agent-core'
-import type { AgentProviderFactory, SettingsToolPort, ToolDefinition } from '@aurora/agent-core'
+import type {
+  AgentProviderFactory,
+  EffectLogPort,
+  SettingsToolPort,
+  ToolDefinition,
+} from '@aurora/agent-core'
 import {
   COMPUTER_TOOL_NAMES,
   CENTER_INPUT_IMAGE_MAX_BYTES,
@@ -100,6 +116,7 @@ import {
 import { GuideRunner, ModeManager, createClassroomMode, createWorkMode } from '@aurora/modes'
 import { FileLogger } from './logger.js'
 import { TraceWriter } from './trace.js'
+import { readTracePage } from './trace-query.js'
 import { createSafeStorageCrypto } from './crypto.js'
 import { WindowManager } from './window-manager.js'
 import { PerceptionHub } from './perception.js'
@@ -225,6 +242,9 @@ import { EDGE_BAR_WIDTHS } from './edge-bar-geometry.js'
 import {
   ASK_USER_CAPTURE_QUESTION,
   AWARENESS_GLOW_CAPTURE_CHECK,
+  QUIET_HINT_IDLE_CHECK,
+  QUIET_HINT_HOVER_ACT,
+  QUIET_HINT_HOVER_CHECK,
   AWARENESS_GLOW_SETTLE_ACT,
   BANNER_CARD_CAPTURE_CHECK,
   BANNER_CARD_PAGES_ACT,
@@ -241,6 +261,8 @@ import {
   SETTINGS_NOTIFICATIONS_STYLE_CHECK,
   SETTINGS_NOTIFICATIONS_TASK_ACT,
   SETTINGS_NOTIFICATIONS_TASK_CHECK,
+  SETTINGS_NOTIFICATIONS_HINT_ACT,
+  SETTINGS_NOTIFICATIONS_HINT_CHECK,
   captureWindows,
   CHAT_AUTO_TITLE_CHECK,
   CHAT_TRACE_FOLD_CHECK,
@@ -276,10 +298,12 @@ import {
   seedClassIslandFixture,
   seedAutomationFixture,
   seedTransferFixture,
+  captureProcessFixtures,
   type CaptureTarget,
 } from './capture.js'
 import {
   registerAgentCoreTools,
+  toSubagentProfiles,
   registerAutomationTools,
   registerPlanTool,
   registerAwarenessTools,
@@ -301,6 +325,22 @@ import { registerBrowserTools } from './tools/index.js'
 import { registerComputerUseTools } from './tools/index.js'
 import { measureBuiltinToolFace, TOOL_FACE_BUDGET } from './tools/budget.js'
 import { modeToolGroupProfile } from './tools/mode-tool-groups.js'
+import { createCommandPolicyRuntime } from './tools/command-execution-policy.js'
+import { ChildTaskService } from './tools/child-task-service.js'
+import { PersistentProcessService } from './tools/persistent-process-service.js'
+import { createProcessToolPort } from './tools/process-port.js'
+import { createRepoMapPort } from './tools/repo-map-port.js'
+import { WorktreeService, createWorkspaceGit } from './tools/worktree-service.js'
+import {
+  WORKTREE_RECIPES,
+  WORKTREE_TASK_PREFIX,
+  WorktreeVerification,
+  formatWorktreeCheck,
+} from './tools/worktree-verification.js'
+import { readWorkspaceContent, type WorkspaceContent } from './tools/worktree-content.js'
+import { collectWorktreeReview, writeWorktreeDraft } from './tools/worktree-review.js'
+import { runWorktreeSmoke } from './worktree-smoke.js'
+import { childTaskSmokeProvider, runChildTaskSmoke } from './child-task-smoke.js'
 import { ComputerUseService } from './computer-use/service.js'
 import { ComputerUseInputHost } from './computer-use/input-host.js'
 import { PowerShellBackend } from './computer-use/powershell-backend.js'
@@ -335,6 +375,15 @@ import {
 } from './tools/browser-port.js'
 import { AutomationEngine } from './automation/engine.js'
 import { AutomationStore } from './automation/store.js'
+import {
+  unfinishedWork,
+  activityPrompt,
+  evaluateActivity,
+  parseDecision,
+} from './activity-agent.js'
+import { historyTool, localTask, searchHistory } from './agent-memory.js'
+import { PersonalContext } from './personal.js'
+import { QUIET_HINT_DURATION_MS, QuietHintSession } from './quiet-hint-session.js'
 import { automationRunProfile } from './automation/run-profile.js'
 import { ensureElevation, inspectElevatedUserData, disableRequireAdmin } from './elevation.js'
 import type { AutomationActionPorts } from './automation/actions.js'
@@ -346,7 +395,7 @@ import { createNetWebFetchPort } from './tools/web-fetch.js'
 import { createElectronClipboardImagePort, createElectronClipboardPort } from './tools/clipboard.js'
 import { createNodeImageIo, createViewImagePort } from './tools/image-read-port.js'
 import { OWNED_IMAGE_SUBDIRS } from './tools/image-read.js'
-import { createScreenshotPort } from './tools/screenshot-port.js'
+import { activityScreenshot, createScreenshotPort } from './tools/screenshot-port.js'
 // 图片输入开关的**唯一判据**（docs/06 §3.1 / §25）：图像工具门控与附件降级共用同一份实现
 import { visionEnabled, visionEnabledForSession } from './vision.js'
 // 附件准备（docs/07 §2.3）：`chat:send` 与 Center 远程会话共用同一条链路
@@ -362,7 +411,8 @@ import { createImageDisplayPort } from './tools/image-display-port.js'
 import { createPreviewPort } from './tools/preview-port.js'
 import { createSettingsPort } from './tools/settings-port.js'
 import { createCommandRunner } from './tools/command-runner.js'
-import { createNodeFilePort } from './tools/file-port.js'
+import { createWindowsSandboxDriver, type WindowsSandboxDriver } from './sandbox/windows-sandbox.js'
+import { createNodeFilePort, resolveWithin } from './tools/file-port.js'
 import { createShellOpenPort } from './tools/open-port.js'
 import { FileAwarenessService } from './file-awareness.js'
 import { FileAwarenessAnalyzer } from './file-awareness-agent.js'
@@ -572,6 +622,9 @@ const automationHistoryListeners = new Set<() => void>()
 let edgeBarScheduler: EdgeBarScheduler | undefined
 let awarenessGlowHideTimer: ReturnType<typeof setTimeout> | undefined
 /** Windows 游戏模式联动（docs/06 §8.3） */
+let personalContext: PersonalContext | undefined
+let quietHintSession: QuietHintSession | undefined
+let offQuietHintSettings: (() => void) | undefined
 let gameMode: GameModeController | undefined
 let hotkeys: HotkeyManager | undefined
 let skillsService: SkillsService | undefined
@@ -623,6 +676,75 @@ let planService: PlanService | undefined
  * 另建一个 `createConfirmTool` 只会自证一个与生产无关的副本。
  */
 let confirmTool: ConfirmToolDecision | undefined
+/**
+ * 命令执行策略运行时（T01.3）：策略代次 / 执行句柄 / 受限执行开关。
+ * 生产默认关闭受限开关（探针未通过隔离支持矩阵，只停在拒绝态，不开放新执行端）。
+ */
+let commandPolicyRuntime: ReturnType<typeof createCommandPolicyRuntime> | undefined
+/** AppContainer 隔离执行端（阶段 01 T01.6）：bootstrap 时装配并异步预热探针。 */
+let sandboxDriver: WindowsSandboxDriver | undefined
+/** 阶段 06 T06.6：持久后台进程服务（只在隔离驱动存在时装配；默认开关关闭时不暴露工具）。 */
+let persistentProcessService: PersistentProcessService | undefined
+let processReconcileTimer: ReturnType<typeof setInterval> | undefined
+/** 每个会话最近一次策略代次（同步供句柄表 readAuthority 比对；动作前与定时器刷新）。 */
+const processPolicyGenerations = new Map<string, number>()
+async function refreshProcessPolicyGeneration(sessionId: string): Promise<number> {
+  const generation = await commandPolicyRuntime!.generation(sessionId)
+  processPolicyGenerations.set(sessionId, generation)
+  return generation
+}
+async function reconcileProcessesNow(): Promise<void> {
+  const service = persistentProcessService
+  if (service === undefined) return
+  for (const sessionId of service.activeSessions()) {
+    try {
+      await refreshProcessPolicyGeneration(sessionId)
+    } catch {
+      // 策略读取失败时保留拒绝态，由 reconcile 在下一轮核对
+    }
+  }
+  await service.reconcile()
+}
+/** 受限执行环境的内部测试开关（仅测试装配 / 环境变量显式开启；默认关闭）。 */
+function restrictedExecutionEnabled(): boolean {
+  return process.env['AURORA_RESTRICTED_EXECUTION'] === '1'
+}
+/** 受限模式下隔离驱动是否实际可用（模拟降级开关 AURORA_SANDBOX_DISABLE 供失活演练）。 */
+function restrictedSandboxReady(): boolean {
+  return process.env['AURORA_SANDBOX_DISABLE'] !== '1' && sandboxDriver?.status().available === true
+}
+function sandboxDriverStatus() {
+  if (process.env['AURORA_SANDBOX_DISABLE'] === '1') {
+    return { state: 'unavailable' as const, available: false, detail: '隔离驱动已被测试开关停用' }
+  }
+  return (
+    sandboxDriver?.status() ?? {
+      state: 'probing' as const,
+      available: false,
+      detail: '隔离驱动尚未装配',
+    }
+  )
+}
+/** 受限任务允许保留的工具（只读、不改变宿主状态）；命令 / 写盘 / 外部执行默认排除。 */
+const RESTRICTED_ALLOWED_TOOLS = new Set([
+  'read_file',
+  'list_dir',
+  'grep',
+  'glob',
+  'view_image',
+  'todo_read',
+  'use_skill',
+  'ask_user',
+])
+function restrictedAllowedToolNames(): string[] {
+  const names = [...RESTRICTED_ALLOWED_TOOLS]
+  // 只有驱动实时探针可用时才把 run_command 加回白名单；写盘 / 外部程序工具始终排除。
+  if (restrictedSandboxReady()) names.push('run_command', ...PROCESS_TOOL_NAMES)
+  return names
+}
+function restrictedToolAllowed(name: string): boolean {
+  return restrictedAllowedToolNames().includes(name)
+}
 
 // ───────── 写前快照（docs/06 §11.8，v14）─────────
 
@@ -647,8 +769,10 @@ const filePortSnapshots: Pick<SnapshotPort, 'capture'> = {
  * （`restoreSnapshot` 是 ipc.ts 导出的那个函数），另写一份就只是自证副本。
  */
 let desktopDeps: DesktopDeps | undefined
+let childTaskService: ChildTaskService | undefined
 /** Job 存储（docs/06 §4.1，v15）：bootstrap 里装配到 <userData>/jobs */
 let jobStore: JobStore | undefined
+let effectLogStore: EffectLogPort | undefined
 /**
  * `ask_user` 的提问服务（docs/06 §21）：bootstrap 里装配，同时作为
  * 内核端口（`ask`）与 ipc 依赖（`resolve` / `onRequest`）—— 两处**必须同一个实例**，
@@ -758,6 +882,7 @@ function officeCliAvailable(): boolean {
 }
 
 let computerTools: ComputerTools | undefined
+let repoMapPort: ReturnType<typeof createRepoMapPort> | undefined
 /** Office worker 池：懒启动；超时 / 崩溃后下一次请求重建。 */
 let officePool: OfficePool | undefined
 /** `set_setting` 装配器（docs/06 §12）：与电脑操控工具分开注册，互不摘除 */
@@ -1580,18 +1705,203 @@ async function bootstrap(): Promise<void> {
     getSettings: () => settings!.get(),
     getProjectId: (sessionId) =>
       sessionId === undefined || sessionId === '' ? undefined : sessions!.projectOf(sessionId),
+    worktreeRoot: (id, projectId, root): string | undefined =>
+      worktrees.rootFor(id, projectId, root),
     sessionSpaceOf: (sessionId) =>
       sessionId === undefined || sessionId === '' ? 'agent' : sessions!.spaceOf(sessionId),
     agentDir: ensureAgentWorkspaceDir,
     homeDir: () => app.getPath('home'),
     cwd: process.cwd(),
   })
+  const worktreeEnabled = () => process.env['AURORA_MANAGED_WORKTREES'] === '1'
+  const worktreeDirectory = join(userData, 'agent-worktrees')
+  const worktreeGit = createWorkspaceGit(join(worktreeDirectory, 'no-hooks'))
+  const worktrees: WorktreeService = new WorktreeService({
+    directory: worktreeDirectory,
+    git: worktreeGit,
+    enabled: worktreeEnabled,
+    projectOf: (id) => {
+      const projectId = sessions!.projectOf(id)
+      const root = sessionProjects.sourceProjectRootOf(id)
+      return projectId && root ? { id: projectId, root } : undefined
+    },
+    isBusy: async (id) =>
+      agent?.isBusy(id) === true ||
+      childTaskService?.busy(id) === true ||
+      ((await jobStore?.list({ sessionId: id, limit: 0 })) ?? []).some(
+        (job) => job.status === 'paused' || job.status === 'running' || job.status === 'queued',
+      ),
+  })
+  await worktrees.load()
+  const managedRoot = (sessionId: string | undefined): string | null | undefined => {
+    if (sessionId === undefined) return undefined
+    const parent = parentSessionIdOf(sessionId)
+    if (!worktrees.record(parent)) return undefined
+    if (worktrees.isBusy(parent)) return null
+    const projectId = sessions!.projectOf(parent)
+    const sourceRoot = sessionProjects.sourceProjectRootOf(parent)
+    return projectId && sourceRoot
+      ? (worktrees.rootFor(parent, projectId, sourceRoot) ?? null)
+      : null
+  }
+  const managedTools = [
+    'read_file',
+    'list_dir',
+    'grep',
+    'glob',
+    'repo_map',
+    'write_file',
+    'edit_file',
+    'todo_read',
+    'todo_write',
+    'ask_user',
+  ]
+  const managedAllowedTools = () =>
+    restrictedSandboxReady() ? [...managedTools, 'run_command'] : managedTools
+  const worktreeVerification = new WorktreeVerification({
+    directory: join(worktreeDirectory, 'checks'),
+    git: worktreeGit,
+    workspaceForSession: (id) => (managedRoot(id) ? worktrees.record(id) : undefined),
+    workspaceForId: async (workspaceId) => {
+      const id = worktrees.sessionFor(workspaceId)
+      if (id === undefined || worktrees.isBusy(id)) return undefined
+      await sessions!.projectIdOf(id)
+      return worktrees.check(id)
+    },
+    run: async (workspace, source, command, signal, execution) => {
+      if (
+        !sandboxDriver ||
+        !restrictedSandboxReady() ||
+        managedRoot(workspace.sessionId) !== workspace.root
+      ) {
+        return {
+          command,
+          exitCode: null,
+          stdout: '',
+          stderr: '',
+          timedOut: false,
+          aborted: false,
+          durationMs: 0,
+          cwd: source,
+        }
+      }
+      return sandboxDriver.runCommand({
+        command,
+        shell: 'cmd',
+        ...(execution?.testFiles === undefined ? {} : { nodeTestFiles: execution.testFiles }),
+        ...(execution?.typecheck === undefined ? {} : { typecheck: execution.typecheck }),
+        cwd: source,
+        projectRoot: source,
+        timeoutMs: 30_000,
+        maxOutputBytes: 512 * 1024,
+        ...(signal === undefined ? {} : { signal }),
+      })
+    },
+  })
+  await worktreeVerification.load()
+  const worktreeStarts = new Map<string, { workspaceId: string; content: WorkspaceContent }>()
+  const lastWorktreeReview = new Map<
+    string,
+    { start: WorkspaceContent; snapshotPaths: ReadonlySet<string> }
+  >()
   // 工具执行链的取值视图：子代理（task）的 `-sub` 会话 id 先剥回父会话再解析 ——
   // 缺省 cwd / 搜索根 / 边界根跟随**父会话**的工作目录（docs/06 §19，确认链同款钉回）；
   // todo 清单等状态隔离仍按 `-sub`（不经此视图）。确认 / AGENTS.md / workspaceHint
   // 不会收到 `-sub` id，继续直用 sessionProjects。
   const toolchainProjects = adaptForSubagent(sessionProjects)
+  if (process.platform === 'win32' && sandboxDriver === undefined) {
+    sandboxDriver = createWindowsSandboxDriver({
+      baseDir: join(userData, 'sandbox-host'),
+      logger: logger.child('sandbox'),
+      enabled: () => process.env['AURORA_SANDBOX_DISABLE'] !== '1',
+      onStatusChange: () => {
+        // 驱动就绪或失活（含 broker 意外退出）时立即重算工具注册与出站白名单。
+        syncToolRegistries()
+        void reconcileProcessesNow().catch(() => undefined)
+      },
+    })
+    // 启动即异步预热驱动探针；探针完成（成功或失败）后同步工具表，使受限开关与驱动状态一致。
+    void sandboxDriver.probe(true).then(() => {
+      syncToolRegistries()
+    })
+  }
+  commandPolicyRuntime = createCommandPolicyRuntime({
+    getSettings: () => settings!.get(),
+    sessionPermission: (id) => sessions!.permissionModeOf(parentSessionIdOf(id)),
+    sessionProjectId: (id) => sessions!.projectOf(parentSessionIdOf(id)),
+    sessionProjectRoot: (id) => toolchainProjects.boundaryRoot(id),
+    restricted: restrictedExecutionEnabled,
+    endpointAvailable: restrictedSandboxReady,
+    logger: logger.child('command-policy'),
+  })
+  // 阶段 06 T06.6：持久后台进程服务。只在 Windows 隔离驱动存在时装配；
+  // 默认受限开关关闭 → 工具不注册、IPC 列表为空、零宿主回落。
+  if (sandboxDriver !== undefined) {
+    persistentProcessService = new PersistentProcessService({
+      driver: sandboxDriver,
+      readAuthority: (scope) => {
+        const generation = processPolicyGenerations.get(scope.sessionId)
+        if (generation === undefined) return undefined
+        return { policyGeneration: generation, executionHandle: commandPolicyRuntime!.handle() }
+      },
+      authorizeStart: async (scope) => {
+        await refreshProcessPolicyGeneration(scope.sessionId)
+        return restrictedSandboxReady()
+      },
+      // 隔离 PTY 矩阵实测未通过（artifacts/06/pty-support-matrix.json）→ 明确拒绝 PTY，零宿主回落。
+      ptySupported: () => false,
+      onChange: (sessionId) => {
+        windows?.sendTo('chat', IPC.process.changed, { sessionId })
+      },
+      // 逐次输入策略复核：除工具层 confirm 外，服务层再核对一次策略代次 / 撤权 / 撤销。
+      authorizeInput: async (scope) => {
+        await refreshProcessPolicyGeneration(scope.sessionId)
+        return restrictedSandboxReady()
+      },
+    })
+    processReconcileTimer = setInterval(() => {
+      void reconcileProcessesNow().catch(() => undefined)
+    }, 2000)
+    processReconcileTimer.unref?.()
+  }
+  const processToolPort = createProcessToolPort({
+    service: () => persistentProcessService,
+    available: () => restrictedExecutionEnabled() && restrictedSandboxReady(),
+    getSettings: () => settings!.get(),
+    sessionPermission: (id) => sessions!.permissionModeOf(parentSessionIdOf(id)),
+    isPlanActive: (id) => planService?.isActiveSync(id) === true,
+    projectRootOf: (id) => toolchainProjects.boundaryRoot(id),
+    evaluate: (request) => commandPolicyRuntime!.evaluate(request),
+    refreshGeneration: (id) => refreshProcessPolicyGeneration(id),
+    logger: logger.child('process'),
+  })
+  const repoMapEnabled = () =>
+    process.env.AURORA_REPO_MAP === '1' &&
+    !restrictedExecutionEnabled() &&
+    settings!.get().agent.tools.enabled &&
+    settings!.get().agent.tools.search.enabled
+  repoMapPort = createRepoMapPort({
+    enabled: repoMapEnabled,
+    projectRootOf: (id) =>
+      managedRoot(id) === null ? undefined : sessionProjects.projectRootOf(id),
+    fork: () =>
+      utilityProcess.fork(join(__dirname, 'repo-map-worker.js'), [], {
+        serviceName: 'Aurora Repo Map',
+        execArgv: ['--max-old-space-size=256'],
+      }),
+  })
   computerTools = registerComputerTools({
+    sessionPermission: (id) => sessions!.permissionModeOf(parentSessionIdOf(id)),
+    evaluateCommand: (request) => commandPolicyRuntime!.evaluate(request),
+    restricted: restrictedExecutionEnabled,
+    endpointAvailable: restrictedSandboxReady,
+    restrictedToolNames: () =>
+      restrictedExecutionEnabled() ? restrictedAllowedToolNames() : undefined,
+    processTools: {
+      enabled: () => restrictedExecutionEnabled() && restrictedSandboxReady(),
+      port: processToolPort,
+    },
+    repoMap: { enabled: repoMapEnabled, port: repoMapPort },
     tools,
     getSettings: () => settings!.get(),
     logger: logger.child('tools'),
@@ -1603,15 +1913,63 @@ async function bootstrap(): Promise<void> {
       maxOutputBytes: 1024 * 1024,
       // cwd 边界按会话解析（会话绑定项目 > 全局当前项目）；子代理剥回父会话
       workspaceRoot: (sessionId) => toolchainProjects.boundaryRoot(sessionId),
+      executionHandle: () => commandPolicyRuntime?.handle(),
+      useSandbox: (id) => restrictedExecutionEnabled() || managedRoot(id) !== undefined,
+      // 受限模式只认会话显式绑定的项目根（projectRootOf），不回落桌面或主目录。
+      sandboxProjectRoot: (sessionId) =>
+        sessionId === undefined || sessionId === ''
+          ? undefined
+          : managedRoot(sessionId) === null
+            ? undefined
+            : sessionProjects.projectRootOf(parentSessionIdOf(sessionId)),
+      sandboxRun: (request) => {
+        if (sandboxDriver === undefined || !restrictedSandboxReady()) {
+          return Promise.resolve({
+            command: request.command,
+            exitCode: null,
+            stdout: '',
+            stderr: '命令未执行（isolation-unavailable）',
+            timedOut: false,
+            aborted: false,
+            durationMs: 0,
+            cwd: request.cwd ?? request.projectRoot,
+          })
+        }
+        return sandboxDriver.runCommand({
+          command: request.command,
+          shell: request.shell === 'cmd' ? 'cmd' : 'powershell',
+          cwd: request.cwd ?? request.projectRoot,
+          projectRoot: request.projectRoot,
+          timeoutMs: request.timeoutMs ?? 60_000,
+          maxOutputBytes: 1024 * 1024,
+          ...(request.signal === undefined ? {} : { signal: request.signal }),
+        })
+      },
+      authorize: (request) =>
+        commandPolicyRuntime!.evaluate({
+          sessionId: request.sessionId,
+          origin: request.origin,
+          confirmation: request.confirmation,
+          ...(request.signal === undefined ? {} : { signal: request.signal }),
+          ...(request.policyGeneration === undefined
+            ? {}
+            : { policyGeneration: request.policyGeneration }),
+          ...(request.executionHandle === undefined
+            ? {}
+            : { executionHandle: request.executionHandle }),
+        }),
       logger: logger.child('tools'),
     }),
     files: createNodeFilePort({
+      allowOutsideReads: true,
+      strictWorkspaceRoot: managedRoot,
       // 六个文件方法的项目根边界同样按会话解析（与 runner 同一个取值器，别再抄第三份；子代理剥回父会话）
       workspaceRoot: (sessionId) => toolchainProjects.boundaryRoot(sessionId),
       logger: logger.child('tools'),
       snapshots: filePortSnapshots,
     }),
     office: createNodeOfficePort({
+      allowOutsideReads: true,
       pool: ensureOfficePool(),
       snapshots: filePortSnapshots,
       workspaceRoot: (sessionId) => toolchainProjects.boundaryRoot(sessionId),
@@ -1737,6 +2095,7 @@ async function bootstrap(): Promise<void> {
       centerImageGenService.read(input),
   }
   imageDisplayPort = createImageDisplayPort({
+    allowOutsideReads: true,
     workspaceDirOf: (sessionId) => toolchainProjects.workspaceDir(sessionId),
     boundaryRootOf: (sessionId) => toolchainProjects.boundaryRoot(sessionId),
     ownedDirs: OWNED_IMAGE_SUBDIRS.map((name) => join(userData, name)),
@@ -1863,6 +2222,7 @@ async function bootstrap(): Promise<void> {
     //（`toolchainProjects` 即 file-port / command-runner 用的同一份取值器，子代理剥回父会话）；
     // 推送前先 showChat —— 窗口被隐藏时用户什么也看不到，展示就失去了意义。
     preview: createPreviewPort({
+      allowOutsideReads: true,
       workspaceDirOf: (sessionId) => toolchainProjects.workspaceDir(sessionId),
       boundaryRootOf: (sessionId) => toolchainProjects.boundaryRoot(sessionId),
       urlMode: () => settings!.get().agent.tools.open.urlMode,
@@ -1902,8 +2262,6 @@ async function bootstrap(): Promise<void> {
     visionEnabled: () => visionEnabled(centerSettings.get()),
     viewImage: createViewImagePort({
       io: createNodeImageIo(),
-      // 与 file-port / command-runner **同一个**边界取值器（按会话解析项目根，docs/06 §5.1）
-      guard: { workspaceRoot: (sessionId) => toolchainProjects.boundaryRoot(sessionId) },
       ownedDirs: OWNED_IMAGE_SUBDIRS.map((name) => join(userData, name)),
     }),
     screenshot: createScreenshotPort({
@@ -2067,6 +2425,12 @@ async function bootstrap(): Promise<void> {
     fs: nodeFileSystem,
     logger: logger.child('jobs'),
   })
+  // 7.1.4c-2 副作用追加日志（docs/06 §4.1.1，阶段 03）：`<userData>/jobs/effects/<session>/<job>.jsonl`
+  effectLogStore = createFileEffectLog({
+    dir: join(userData, 'jobs', 'effects'),
+    fs: nodeFileSystem,
+    logger: logger.child('effects'),
+  })
   // 7.1.4d Agent 向用户提问（docs/06 §21）：卡片推送 + 等回执，超时 3 分钟按"未回答"继续。
   //     在这里（工具装配**之前**）建：`ask_user` 的工具实例要注入它的 `ask` 端口。
   //     推送走 ipc 的 `askUser:request` 广播（见 registerIpc 的 deps.askUser），
@@ -2149,6 +2513,7 @@ async function bootstrap(): Promise<void> {
   // 会话级模型覆盖（docs/06 §3）：同步读会话 meta（`SessionStore.modelOverrideOf`）——
   // 覆盖失效 / 未装载一律回落全局档，回落语义与日志都在 `createProviderFactory` 里。
   const providerFactory = createProviderFactory(settings, logger.child('llm'), () => netFetch, {
+    modelProfileTarget: () => modelProfileTarget(process.env['AURORA_MODEL_OUTPUT_PROFILE']),
     // 本机用量账本（docs/14 §4.1）：在 provider 层收真实 usage，连子代理 / 摘要等
     // 不经 AgentHost 事件的内部轮次也能算进去；后台自感知会话单独归入 background。
     onUsage: (usage, meta) => {
@@ -2213,6 +2578,82 @@ async function bootstrap(): Promise<void> {
       }
     },
   }
+  const quietHints = new QuietHintSession({
+    present: (text) => windows?.presentQuietHint(text),
+    clear: () => windows?.clearQuietHint(),
+    hide: () => windows?.hideQuietHint(),
+    setInteractive: (active) => {
+      windows?.setQuietHintInteractive(active)
+    },
+  })
+  quietHintSession = quietHints
+  quietHints.setDurationMs(
+    settings?.snapshot().notifications.quietHintDurationMs ?? QUIET_HINT_DURATION_MS,
+  )
+  offQuietHintSettings = settings?.onChange((next) => {
+    quietHints.setDurationMs(next.notifications.quietHintDurationMs)
+  })
+  const backgroundVision = () => {
+    const current = settings!.snapshot()
+    const selected = resolveFileAwarenessModel(current)
+    const provider = current.llm.providers[selected.providerId]
+    if (provider === undefined || selected.model.trim() === '') return false
+    return resolveModelParams(provider, selected.model).vision === true
+  }
+  tools.register(historyTool(sessions))
+  const personal = new PersonalContext(
+    userData,
+    (hint) => {
+      if (hint !== null) quietHints.show(hint)
+      else quietHints.dismiss()
+    },
+    () => {
+      const current = settings!.snapshot()
+      // 轻声建议是独立的右上角浮层，不依赖侧边提示条启用 / 可见。
+      return (
+        activeAgentRequests.size === 0 &&
+        !isQuietHour(new Date(), current.advanced.quietHours) &&
+        !isQuietHour(new Date(), current.general.edgeBar.quietHours)
+      )
+    },
+    {
+      provider: agentProvider,
+      visionReady: backgroundVision,
+      screenshot: activityScreenshot,
+      maintenanceError: (message) => logger?.warn(message),
+      maintenanceProvider: {
+        create: (options) => providerFactory.create({ ...options, strictProvider: true }),
+      },
+      indexBackground: (includeActivity, summarize, signal, scope) =>
+        fileAwareness?.indexBackground(includeActivity, summarize, signal, scope) ??
+        Promise.resolve(undefined),
+      memories: (query, context) => fileAwareness?.searchActivityMemory(query, context) ?? [],
+      suggestions: (query) => fileAwareness?.pastSuggestions(query) ?? [],
+      remember: (memory, signal) =>
+        fileAwareness?.rememberActivity(memory, signal) ?? Promise.resolve(false),
+      rememberHint: (text) => fileAwareness?.rememberHint(text),
+      history: (query, signal) => searchHistory(sessions!, query, undefined, signal),
+      work: () =>
+        unfinishedWork({
+          summaries: () => sessions!.summaries(),
+          jobs: jobStore!,
+          todos: todoPort!,
+        }),
+      model: () => {
+        const { providerId, model } = resolveFileAwarenessModel(settings!.snapshot())
+        return providerId + ' / ' + model
+      },
+      modelError: () =>
+        hasExplicitFileAwarenessModel(settings!.snapshot())
+          ? fileAwarenessModelError(
+              settings!.snapshot(),
+              (path) => settings!.getSecret(path),
+              fileAwarenessCenterAvailability(),
+            )
+          : '请先选择后台模型',
+    },
+  )
+  personalContext = personal
   const sessionTitles = new SessionTitleService({
     sessions,
     provider: agentProvider,
@@ -2259,6 +2700,11 @@ async function bootstrap(): Promise<void> {
     // （档位 / 项目根 / 免确认模式）。给 getter 而不是值：`confirmTool` 在本行**之后**才创建
     // （装配顺序如此），取值发生在工具执行时，那时它已经就位。
     getConfirmTool: () => confirmTool,
+    // 受限执行环境：执行级守卫随 task 继承到子代理循环，写 / 命令入口即使绕过父表也被拒。
+    toolGuard: (name) =>
+      restrictedExecutionEnabled() && !restrictedToolAllowed(name)
+        ? 'isolation-unavailable'
+        : undefined,
     // 子代理只读上下文（阶段 3 / T3.1）：按父会话 id 现取项目约定 / 工作目录 / 感知 /
     // Skill 清单 / 父会话压缩摘要。`projectInstructions` 在本行之后才声明，闭包只在
     // 子代理真正派生时执行，那时装配已完成；每个片段独立降级，读不到就不注入。
@@ -2535,7 +2981,7 @@ async function bootstrap(): Promise<void> {
     // 会话绑定项目 > 会话空间目录 > 激活模式目录（docs/06 §5.1，v25 起无全局回落）
     resolveRoot: async (sessionId) => {
       await sessions!.projectIdOf(sessionId ?? '')
-      return sessionProjects.boundaryRoot(sessionId)
+      return managedRoot(sessionId) === null ? undefined : sessionProjects.boundaryRoot(sessionId)
     },
     resolveCwd: () => process.cwd(),
     resolveMaxBytes: () => settings!.snapshot().projects.maxAgentsBytes,
@@ -2543,11 +2989,25 @@ async function bootstrap(): Promise<void> {
 
   const kernel = new KernelAgentHost({
     sessions,
+    completion: worktreeVerification.completion(
+      createFileCompletionStore(join(userData, 'jobs', 'completion'), nodeFileSystem),
+    ),
     // 启动自愈（docs/06 §12、step 02 第 6 条）：与 task 子代理共享同一 provider 实例
     // （见上方 agentProvider 注释），常规构造失败时回退到可用条目，不让 Agent 彻底失能。
     provider: agentProvider,
     tools,
     skills: skillBridge,
+    policyGeneration: (sessionId) => commandPolicyRuntime!.generation(sessionId),
+    executionHandle: () => commandPolicyRuntime!.handle(),
+    toolGuard: ({ name, sessionId }) => {
+      const managed = managedRoot(sessionId)
+      if (managed === null || (managed !== undefined && !managedAllowedTools().includes(name))) {
+        return 'workspace-boundary'
+      }
+      return restrictedExecutionEnabled() && !restrictedToolAllowed(name)
+        ? 'isolation-unavailable'
+        : undefined
+    },
     logger: logger.child('agent'),
     traceEnabled: () => settings!.snapshot().advanced.trace.enabled,
     traceSink: (record) => traceWriter?.write(record),
@@ -2556,6 +3016,23 @@ async function bootstrap(): Promise<void> {
     // settingsHint / todoSummary / projectInstructions 走 agent-core 正式通道
     // （docs/06 §17/§18/§5.1）：前者是「Agent 可修改的设置」固定清单，后两者按会话 / 项目
     // 即时读取——空值一律由 buildSystemPrompt 自动省略对应小节。
+    agentMemory: async ({ sessionId, origin, query }) => {
+      if (!personal.organizing || !localTask(sessionId, origin)) return
+      const boundProject = await sessions!.projectIdOf(sessionId)
+      const hasProject = () =>
+        settings!.get().projects.list.some((project) => project.id === boundProject)
+      const scope = hasProject() ? boundProject : undefined
+      return personal.taskPrompt(
+        sessionId,
+        origin,
+        scope,
+        query,
+        async () =>
+          (await sessions!.projectIdOf(sessionId)) === boundProject &&
+          (scope === undefined || hasProject()),
+      )
+    },
+    manualMemory: (context) => personal.prompt(context),
     settingsHint: () => SETTINGS_HINT,
     todoSummary: async (sessionId) => renderTodoList(await todoPort!.read(sessionId)),
     // job 的待办快照（docs/06 §4.1）：与 `todoSummary` 读的是**同一份**会话级清单，
@@ -2573,6 +3050,7 @@ async function bootstrap(): Promise<void> {
     workspaceHint: async (sessionId) => {
       if (sessionId === undefined || sessionId === '') return undefined
       await sessions!.projectIdOf(sessionId)
+      if (managedRoot(sessionId) === null) return undefined
       const dir = sessionProjects.workspaceDir(sessionId)
       return dir.trim() === '' ? undefined : dir
     },
@@ -2601,6 +3079,27 @@ async function bootstrap(): Promise<void> {
     },
     // Job 持久化（docs/06 §4.1，v15）：一次请求 = 一条可查询 / 可续跑的 job。
     jobs: jobStore,
+    // 副作用日志端口（docs/06 §4.1.1，阶段 03）：循环逐条落账与启动恢复核对共用
+    effects: effectLogStore,
+    verifyInterruptedWrite: async (sessionId, snapshotId, callId, digest) => {
+      if (managedRoot(sessionId) === null) return false
+      const root = sessionProjects.boundaryRoot(sessionId)
+      if (!root || !(await fs.stat(root)).isDirectory()) return false
+      const refs = (await ensureSnapshotPort().list({ sessionId })).filter(
+        (item) =>
+          item.id === snapshotId && item.toolCallId === callId && item.sessionId === sessionId,
+      )
+      const snap = refs[0]
+      if (!snap || refs.length !== 1 || snap.sha256 === digest) return false
+      const file = await resolveWithin(snap.path, false, { workspaceRoot: () => root }, sessionId)
+      const info = await fs.lstat(file)
+      if (!info.isFile() || info.size > 8 * 1024 * 1024) return false
+      return (
+        createHash('sha256')
+          .update(await fs.readFile(file))
+          .digest('hex') === digest
+      )
+    },
     // 上限类 getter 走 snapshot()（只读、不深拷贝）：每轮都会读，
     // `get()` 的整份深拷贝在这里是纯浪费（docs/08 §2，2026-10-04 性能轮）。
     // v34：只剩并发度一项可配 —— 轮次上限回到内核常量 `RUNAWAY_MAX_ROUNDS`、
@@ -2627,6 +3126,9 @@ async function bootstrap(): Promise<void> {
     runProfileFor: (context) =>
       composeRunProfiles(
         fileAwarenessRunProfile(context) ?? automationRunProfile(context),
+        localTask(context.sessionId, context.origin)
+          ? undefined
+          : { hiddenTools: ['search_history'] },
         computerUseRunProfile({
           enabled: settings!.get().computerUse.enabled,
           vision: visionEnabledForSession(
@@ -2639,8 +3141,24 @@ async function bootstrap(): Promise<void> {
         // 计划模式（docs/06 §29）：未进入时只摘 submit_plan；进入后 allowedTools 取交集，
         // 只读白名单压过其它档位新增的工具。
         planModeRunProfile({ active: planService?.isActiveSync(context.sessionId) === true }),
+        managedRoot(context.sessionId) === undefined
+          ? undefined
+          : {
+              allowedTools: managedRoot(context.sessionId) === null ? [] : managedAllowedTools(),
+              toolTrimReason: '独立工作区限制文件范围和命令执行端',
+            },
         // 模式级工具组裁剪（docs/06 §5.4，阶段 3）：ClassRoom 摘除 Computer Use 组。
         modeToolGroupProfile(modes.currentId()),
+        // 受限执行环境（内部测试开关）：只保留白名单内的只读工具；
+        // 写盘 / 命令 / 外部执行入口不可见，执行级守卫再拒绝一次。
+        restrictedExecutionEnabled()
+          ? {
+              allowedTools: restrictedAllowedToolNames(),
+              toolTrimReason: restrictedSandboxReady()
+                ? '受限执行环境仅保留只读工具与私有副本隔离命令'
+                : '隔离驱动未就绪，受限执行环境仅保留只读工具',
+            }
+          : undefined,
       ),
   })
   agent = new DesktopAgentHost({
@@ -2678,7 +3196,7 @@ async function bootstrap(): Promise<void> {
   }
   fileAwareness = new FileAwarenessService({
     userData,
-    settings: () => settings!.get(),
+    settings: () => settings!.snapshot(),
     logger: logger.child('file-awareness'),
     extract: (input) =>
       awarenessExtractPool!.extract({
@@ -2702,13 +3220,7 @@ async function bootstrap(): Promise<void> {
         (path) => settings!.getSecret(path),
         fileAwarenessCenterAvailability(),
       ),
-    visionReady: () => {
-      const current = settings!.get()
-      const selected = resolveFileAwarenessModel(current)
-      const provider = current.llm.providers[selected.providerId]
-      if (provider === undefined || selected.model.trim() === '') return false
-      return resolveModelParams(provider, selected.model).vision === true
-    },
+    visionReady: backgroundVision,
     canNotify: () => {
       const current = settings!.get()
       return (
@@ -2818,7 +3330,9 @@ async function bootstrap(): Promise<void> {
    */
   const finalizeTurnChanges = async (sessionId: string, requestId: string): Promise<void> => {
     const toolCalls = takeTurnWriteCalls(requestId)
-    if (toolCalls.length === 0) {
+    const start = worktreeStarts.get(requestId)
+    worktreeStarts.delete(requestId)
+    if (toolCalls.length === 0 && start === undefined) {
       await notifyTaskDone(sessionId, requestId, 0)
       return
     }
@@ -2838,6 +3352,40 @@ async function bootstrap(): Promise<void> {
           homeDir: app.getPath('home'),
         },
       )
+      if (start !== undefined) {
+        const record = await worktrees.check(sessionId)
+        if (record?.id === start.workspaceId) {
+          const callIds = new Set(toolCalls.map((call) => call.id))
+          const snapshots =
+            callIds.size === 0 ? [] : await ensureSnapshotPort().list({ sessionId, limit: 200 })
+          const snapshotPaths = new Set(
+            snapshots
+              .filter(
+                (snapshot) =>
+                  snapshot.toolCallId && callIds.has(snapshot.toolCallId) && !snapshot.truncated,
+              )
+              .map((snapshot) => path.relative(record.root, snapshot.path).replaceAll('\\', '/')),
+          )
+          const check = worktreeVerification.last(record.id)
+          const review = await collectWorktreeReview({
+            record,
+            git: worktreeGit,
+            start: start.content,
+            snapshotPaths,
+            ...(check === undefined ? {} : { check }),
+          })
+          lastWorktreeReview.set(record.id, { start: start.content, snapshotPaths })
+          while (lastWorktreeReview.size > 8)
+            lastWorktreeReview.delete(lastWorktreeReview.keys().next().value!)
+          const listed = new Set(files.map((file) => file.path))
+          files.push(
+            ...review.files
+              .filter((item) => item.attribution !== 'pre-existing' && !listed.has(item.file.path))
+              .map((item) => item.file),
+          )
+          files = files.slice(0, 200)
+        }
+      }
     } catch (error) {
       logger?.warn('轮终改动汇总失败（任务完成提醒照常）', {
         sessionId,
@@ -2868,6 +3416,15 @@ async function bootstrap(): Promise<void> {
     })
   }
 
+  async function organizeTask(jobId: string, requestId: string) {
+    const job = await jobStore!.get(jobId)
+    if (!job || !localTask(job.sessionId, job.origin)) return
+    const messages = await sessions!.get(job.sessionId)
+    const answer = messages
+      .reverse()
+      .find((m) => m.requestId === requestId && m.role === 'assistant' && !m.toolCalls?.length)
+    if (answer) await personal.organize(job, answer.content, sessions!.projectOf(job.sessionId))
+  }
   agentActivityDetach = agent.onEvent((event) => {
     if (event.sessionId.startsWith(FILE_AWARENESS_SESSION_PREFIX)) return
     if (event.type === 'queued') activeAgentRequests.add(event.requestId)
@@ -2880,12 +3437,41 @@ async function bootstrap(): Promise<void> {
       if (event.call.state !== 'running' && TURN_CHANGE_TOOL_NAMES.has(event.call.name)) {
         trackTurnWriteCall(event.requestId, event.call)
       }
+      // 用户确认卡拒绝 process_write 时内核不会调用工具 execute：这里按会话归属释放旧句柄，
+      // 保证「拒绝后写入字节数为 0、句柄正确释放」（T06.5 / X06）。
+      if (
+        event.call.name === 'process_write' &&
+        event.call.state === 'error' &&
+        event.call.outputSummary === '用户拒绝执行'
+      ) {
+        const input = event.call.input as { handle?: unknown } | undefined
+        const handle = typeof input?.handle === 'string' ? input.handle : ''
+        if (handle !== '') {
+          void persistentProcessService
+            ?.stopForSession(parentSessionIdOf(event.sessionId), handle)
+            .catch(() => undefined)
+        }
+      }
     } else if (event.type === 'job') {
-      if (event.job.status === 'done')
+      if (event.job.status !== 'running') {
+        // 任务收尾（完成 / 取消 / 暂停 / 失败）统一停止归属于该会话的后台进程树。
+        void persistentProcessService
+          ?.stopSession(parentSessionIdOf(event.job.sessionId), 'job-terminal')
+          .catch(() => undefined)
+      }
+      if (event.job.status === 'done') {
+        if (personal.organizing)
+          void organizeTask(event.job.id, event.requestId).catch(() =>
+            logger?.warn('Agent 记忆整理失败'),
+          )
         void finalizeTurnChanges(event.job.sessionId, event.requestId)
-      else if (event.job.status !== 'running') turnWriteToolCalls.delete(event.requestId)
+      } else if (event.job.status !== 'running') {
+        turnWriteToolCalls.delete(event.requestId)
+        worktreeStarts.delete(event.requestId)
+      }
     } else if (event.type === 'error') {
       turnWriteToolCalls.delete(event.requestId)
+      worktreeStarts.delete(event.requestId)
     }
     fileAwareness?.setAgentBusy(activeAgentRequests.size > 0)
   })
@@ -3995,8 +4581,314 @@ async function bootstrap(): Promise<void> {
   })
   automationEngine.start()
 
+  const childTasksEnabled = () => worktreeEnabled() && process.env['AURORA_CHILD_TASKS'] === '1'
+  const queueWorkspace = async (id: string) => {
+    if (
+      !childTasksEnabled() ||
+      id.startsWith(CENTER_SESSION_PREFIX) ||
+      agent?.isBusy(id) ||
+      planService?.isActiveSync(id)
+    )
+      return undefined
+    await sessions!.projectIdOf(id)
+    const workspace = await worktrees.check(id)
+    if (!workspace || !worktreeVerification.hasBaseline(workspace.id) || worktrees.isBusy(id))
+      return undefined
+    const unresolved = (await jobStore!.list({ sessionId: id, limit: 0 })).some(
+      (job) => job.pendingReason === 'needs-reconcile',
+    )
+    return unresolved ? undefined : workspace
+  }
+  childTaskService = new ChildTaskService({
+    directory: join(userData, 'jobs', 'child-tasks'),
+    enabled: childTasksEnabled,
+    workspace: async (id) => (await queueWorkspace(id))?.id,
+    dispatch: async ({ scope, task, attemptId, signal: parentSignal, begin, settle }, notes) => {
+      const signal = AbortSignal.any([parentSignal, AbortSignal.timeout(240_000)])
+      const id = scope.sessionId
+      const workspace = await queueWorkspace(id)
+      const policy = commandPolicyRuntime
+      const config = settings!.snapshot()
+      if (!workspace || workspace.id !== task.workspaceId || !policy || !task.prompt)
+        return undefined
+      const globalMode = resolvePermissionMode(config)
+      const mode =
+        globalMode === 'readonly'
+          ? globalMode
+          : ((await sessions!.permissionModeOf(id)) ?? globalMode)
+      const generation = await policy.generation(id)
+      const modelOverride = JSON.stringify(sessions!.modelOverrideOf(id))
+      const stillAuthorized = () =>
+        !signal.aborted &&
+        childTasksEnabled() &&
+        config === settings!.snapshot() &&
+        modelOverride === JSON.stringify(sessions!.modelOverrideOf(id)) &&
+        managedRoot(id) === workspace.root &&
+        planService?.isActiveSync(id) !== true
+      // Managed dispatch uses the same tool definitions as the parent and excludes unrelated bridges.
+      const allowed = new Set(managedAllowedTools())
+      const registry = new ToolRegistry()
+      for (const tool of tools!.list()) {
+        if (
+          allowed.has(tool.name) &&
+          !['ask_user', 'todo_read', 'todo_write'].includes(tool.name) &&
+          (mode !== 'readonly' || tool.sensitivity !== 'confirm') &&
+          (!restrictedExecutionEnabled() || restrictedToolAllowed(tool.name))
+        ) {
+          if (tool.name !== 'run_command') {
+            registry.register(tool)
+            continue
+          }
+          registry.register({
+            ...tool,
+            // Confirmation approves execution inside the managed worktree.
+            execute(input, { approvedByUser: _outsideGrant, ...context }) {
+              return tool.execute(input, context)
+            },
+          })
+        }
+      }
+      const writer = effectLogStore!.openWriter({ sessionId: id, jobId: attemptId })
+      const effects = new EffectLedgerRecorder({
+        sessionId: id,
+        jobId: attemptId,
+        writer,
+        instructionVersion: () => `child-${scope.objectiveVersion}`,
+      })
+      const abortConfirm = () => proactiveScheduler?.rejectSession(id)
+      signal.addEventListener('abort', abortConfirm, { once: true })
+      try {
+        let report: { version: string; text: string } | undefined
+        let trace: AgentTraceCollector | undefined
+        let traceDiagnostics: AgentTraceDiagnostics | undefined
+        const tool = createTaskTool({
+          provider:
+            smokeMode && smokePhase === 'child-tasks' ? childTaskSmokeProvider : agentProvider,
+          profiles: toSubagentProfiles(settings!.get()),
+          tools: registry,
+          context: async () => ({
+            projectInstructions: await projectInstructions(id),
+            workspaceHint: workspace.root,
+          }),
+          toolGuard: () => (stillAuthorized() ? undefined : '子任务授权或工作区已变化'),
+          confirmTool: async (info) => {
+            if (!stillAuthorized() || (await policy.generation(id)) !== generation) return false
+            const decision = await confirmTool?.(info)
+            return stillAuthorized() && (await policy.generation(id)) === generation
+              ? (decision ?? false)
+              : false
+          },
+          managed: {
+            attemptId,
+            effects,
+            policyGeneration: generation,
+            executionHandle: policy.handle(),
+            begin: async (grant, modelParams) => {
+              if (
+                !stillAuthorized() ||
+                (await policy.generation(id)) !== generation ||
+                (await queueWorkspace(id))?.id !== workspace.id
+              )
+                throw new Error('子任务授权或工作区已变化。')
+              await begin(grant)
+              if (!stillAuthorized() || (await policy.generation(id)) !== generation)
+                throw new Error('子任务授权已变化。')
+              if (settings!.snapshot().advanced.trace.enabled) {
+                traceDiagnostics = {
+                  parentJobId: scope.jobId,
+                  objectiveVersion: scope.objectiveVersion,
+                  ...(grant.modelFallback ? { modelFallback: true } : {}),
+                  ...(modelParams.contextWindow ? { modelWindow: modelParams.contextWindow } : {}),
+                  ...(modelParams.maxOutputTokens
+                    ? { outputLimit: modelParams.maxOutputTokens }
+                    : {}),
+                  ...(modelParams.modelProfileVersion
+                    ? { modelProfileVersion: modelParams.modelProfileVersion }
+                    : {}),
+                }
+                trace = new AgentTraceCollector({
+                  requestId: attemptId,
+                  sessionId: id,
+                  origin: 'subagent',
+                  model: grant.model.model,
+                  providerId: grant.model.providerId,
+                  startedAt: new Date().toISOString(),
+                })
+                return trace
+              }
+              return undefined
+            },
+            finish: async (result) => {
+              try {
+                if (!result || result.isError || !stillAuthorized()) return
+                const log = await writer.read()
+                if (!log.recoveryAllowed || Object.values(log.state.steps).some(needsReconcile))
+                  return
+                const version = (await readWorkspaceContent(workspace, worktreeGit)).version
+                report = { version, text: result.subagent?.report ?? result.content }
+              } finally {
+                await settle(report)
+                if (trace && traceDiagnostics) {
+                  const log = await writer.read().catch(() => undefined)
+                  if (log?.recoveryAllowed) {
+                    traceDiagnostics.unresolvedEffects = Object.values(log.state.steps).filter(
+                      needsReconcile,
+                    ).length
+                  }
+                  traceWriter?.write(
+                    trace.finish({
+                      status: signal.aborted ? 'aborted' : report ? 'paused' : 'error',
+                      ...(signal.aborted
+                        ? { pendingReason: 'aborted' }
+                        : traceDiagnostics.unresolvedEffects
+                          ? { pendingReason: 'needs-reconcile' }
+                          : report
+                            ? { pendingReason: 'verification' }
+                            : {}),
+                      diagnostics: traceDiagnostics,
+                    }),
+                  )
+                }
+              }
+            },
+          },
+        })
+        const prompt = notes.length
+          ? `${task.prompt}\n\n追加约束：\n${notes.join('\n')}`
+          : task.prompt
+        await tool.execute(
+          {
+            description: task.label ?? task.id,
+            prompt,
+            ...(task.agent ? { agent: task.agent } : {}),
+          },
+          { sessionId: id, signal },
+        )
+        return report
+      } finally {
+        signal.removeEventListener('abort', abortConfirm)
+        writer.close()
+      }
+    },
+    verify: async (scope, task, signal) => {
+      const workspace = await queueWorkspace(scope.sessionId)
+      if (!workspace || workspace.id !== task.workspaceId || !('report' in task) || !task.report)
+        return undefined
+      const result = await worktreeVerification.verifyVersion(
+        workspace,
+        task.report.version,
+        signal,
+      )
+      return (
+        result && {
+          version: result.version,
+          evidenceIds: [`${result.recipe}:${result.version}:${result.timestamp}`],
+        }
+      )
+    },
+    publish: async (id, content) => {
+      await sessions!.append(id, { role: 'assistant', content })
+      await sessions!.flush()
+    },
+    onError: (error) => logger?.warn('子任务队列操作失败', { error: String(error) }),
+  })
+
   const deps: DesktopDeps = {
     settings,
+    childTasks: (request) => childTaskService!.handle(request),
+    childTasksBusy: (id) => childTaskService?.busy(id) === true,
+    removeChildTasks: (id) => childTaskService!.removeSession(id),
+    workspaceCommand: async (id, text) => {
+      const command = text.trim()
+      if (!/^\/worktree(?:\s|$)/.test(command)) return undefined
+      if (command !== '/worktree' && childTaskService?.busy(id))
+        throw new Error('请等待当前子任务操作结束。')
+      await sessions!.projectIdOf(id)
+      if (command === '/worktree') {
+        const record = worktrees.record(id)
+        return record
+          ? `独立工作区 ${record.state === 'active' ? '已绑定' : '待核对'} ${record.root}`
+          : '当前会话使用原项目。输入 /worktree create 可创建独立工作区。'
+      }
+      if (command === '/worktree create' || command === '/worktree create --committed') {
+        const record = await worktrees.create(id, command.endsWith('--committed'))
+        return `已绑定独立工作区 ${record.root}`
+      }
+      if (command === '/worktree release') {
+        const record = await worktrees.release(id)
+        lastWorktreeReview.delete(record.id)
+        return `已释放绑定，工作树保留在 ${record.root}`
+      }
+      if (command === '/worktree review') {
+        const record = await worktrees.check(id)
+        if (!record) throw new Error('请先创建并核对独立工作区。')
+        const check = worktreeVerification.last(record.id)
+        const review = await collectWorktreeReview({
+          record,
+          git: worktreeGit,
+          ...lastWorktreeReview.get(record.id),
+          ...(check === undefined ? {} : { check }),
+        })
+        const path = await writeWorktreeDraft(join(worktreeDirectory, 'reviews'), record, review)
+        return `已生成交付草稿（${review.files.length} 项变更） ${path}`
+      }
+      const recipe = WORKTREE_RECIPES.find((item) => command === `/worktree check ${item}`)
+      if (recipe !== undefined) {
+        if (agent?.isBusy(id) === true || worktrees.isBusy(id))
+          throw new Error('请等待会话空闲后再检查。')
+        const record = await worktrees.check(id)
+        if (!record) throw new Error('请先创建并核对独立工作区。')
+        const result = await worktreeVerification.freeze(record, recipe)
+        return formatWorktreeCheck(result)
+      }
+      if (command.startsWith(WORKTREE_TASK_PREFIX)) {
+        const record = await worktrees.check(id)
+        if (!record || !worktreeVerification.hasBaseline(record.id))
+          throw new Error('请先用 /worktree check 固定验证基线。')
+        return undefined
+      }
+      throw new Error(
+        '可用操作：/worktree、/worktree create、/worktree check node-test、/worktree task <要求>、/worktree review、/worktree release。',
+      )
+    },
+    checkWorkspace: async (id) => {
+      if (childTaskService?.busy(id)) throw new Error('请等待当前子任务操作结束。')
+      if (worktrees.isBusy(id)) throw new Error('工作区正在切换，请稍后重试。')
+      if (worktrees.record(id)) {
+        await sessions!.projectIdOf(id)
+        if (!(await worktrees.check(id))) throw new Error('独立工作区待核对，请先查看 /worktree。')
+      }
+    },
+    workspaceTurn: async (id) => {
+      const record = managedRoot(id) ? worktrees.record(id) : undefined
+      if (!record || agent?.isBusy(id)) return undefined
+      try {
+        const content = await readWorkspaceContent(record, worktreeGit)
+        if (managedRoot(id) !== record.root || agent?.isBusy(id)) return undefined
+        const requestId = randomUUID()
+        worktreeStarts.set(requestId, { workspaceId: record.id, content })
+        return {
+          requestId,
+          discard: () => {
+            worktreeStarts.delete(requestId)
+          },
+        }
+      } catch {
+        logger?.warn('独立工作区起始摘要不可用', { sessionId: id })
+        return undefined
+      }
+    },
+    commandIsolation: () => {
+      const driver = sandboxDriverStatus()
+      const restricted = restrictedExecutionEnabled()
+      return {
+        restricted,
+        endpointState: driver.state,
+        available: driver.available,
+        runCommandExposed: restricted && restrictedSandboxReady(),
+        detail: driver.detail,
+      }
+    },
     windows,
     modes,
     guides,
@@ -4036,8 +4928,21 @@ async function bootstrap(): Promise<void> {
     hotkey: hotkeys,
     // 写前快照（docs/06 §11.8）：ipc 的 snapshots:* 三条通道用它；配置变了由 ensureSnapshotPort 换实例
     jobs: jobStore,
+    effects: effectLogStore,
+    reconcileJob: kernel.resolveReconcile.bind(kernel),
     // 删除会话时级联清理任务清单（docs/06 §18）：与 todo 工具共用同一个端口实例。
     ...(todoPort === undefined ? {} : { todoCleanup: todoPort }),
+    // 阶段 06 持久后台进程（T06.6）：IPC 按会话读取脱敏摘要 / 用户点停止 / 删除会话级联清理。
+    processes: {
+      list: (sessionId) => [
+        ...(persistentProcessService?.listForSession(sessionId) ?? []),
+        ...captureProcessFixtures(sessionId),
+      ],
+      stop: async (sessionId, handle) =>
+        (await persistentProcessService?.stopForSession(sessionId, handle)) === true,
+      stopSession: async (sessionId) =>
+        await persistentProcessService?.stopSession(sessionId, 'session-cleanup'),
+    },
     // 快照**回滚**路径的项目根边界（P2-07，docs/06 §11.8）：与 file-port / run_command
     // 同一个取值器（别再抄第二份），按快照所属会话现解析
     snapshotGuard: {
@@ -4099,6 +5004,8 @@ async function bootstrap(): Promise<void> {
         }
       },
     },
+    personal,
+    quietHint: quietHints,
     awareness: fileAwareness!,
     mcpStatus: () => mcp?.statuses() ?? [],
     onMcpStatusChanged: (listener) => {
@@ -4339,6 +5246,18 @@ async function bootstrap(): Promise<void> {
   }
   desktopDeps = deps
   disposeIpc = registerIpc(deps)
+  // 启动恢复核对（docs/06 §4.1.1，阶段 03 T03.4）：把上次进程遗留的 running 任务对账后
+  // 转为可见暂停（待核对），不自动续跑；失败只留痕，不阻断启动。
+  await kernel
+    .reconcileInterrupted()
+    .then((summary) => {
+      if (summary.scanned > 0) {
+        logger?.info('启动恢复核对完成', summary)
+      }
+    })
+    .catch((error: unknown) => {
+      logger?.warn('启动恢复核对失败，保留原状态', { error: String(error) })
+    })
   // IPC handler 已注册：现在才允许创建桌面小组件窗口（docs/14 §2.1，2026-10-24）。
   widgetManager?.markReady()
   dialogManager?.markReady()
@@ -4399,6 +5318,27 @@ async function bootstrap(): Promise<void> {
 
   // 8.2.2 游戏模式联动（docs/06 §8.3）：进入游戏时隐藏提示条并挂起文件自感知，
   //       退出后恢复。检测放在单条常驻 PowerShell 子进程里，避免周期性新建进程。
+  let locked = false
+  let sleeping = false
+  let gaming = false
+  const syncActivity = () => personal.sync(locked || sleeping || gaming)
+  powerMonitor.on('lock-screen', () => {
+    locked = true
+    syncActivity()
+  })
+  powerMonitor.on('unlock-screen', () => {
+    locked = false
+    syncActivity()
+  })
+  powerMonitor.on('suspend', () => {
+    sleeping = true
+    syncActivity()
+  })
+  powerMonitor.on('resume', () => {
+    sleeping = false
+    syncActivity()
+  })
+  syncActivity()
   let gameModeEdgeBarWasVisible = false
   gameMode = new GameModeController({
     enabled: () => settings!.get().general.gameMode.enabled,
@@ -4410,12 +5350,16 @@ async function bootstrap(): Promise<void> {
     enter: async () => {
       gameModeEdgeBarWasVisible = windows?.isVisible('edge-bar') === true
       if (gameModeEdgeBarWasVisible) windows?.hide('edge-bar')
+      gaming = true
+      syncActivity()
       await fileAwareness?.suspend()
       logger?.info('检测到游戏，已进入游戏模式', {
         edgeBarWasVisible: gameModeEdgeBarWasVisible,
       })
     },
     exit: async () => {
+      gaming = false
+      syncActivity()
       await fileAwareness?.resume()
       const current = settings!.get()
       const canRestoreEdgeBar =
@@ -4460,7 +5404,7 @@ async function bootstrap(): Promise<void> {
     void runCapture(captureDir.trim())
   } else if (isDev && process.env[SMOKE_FLAG] === '1') {
     // 11. 开发自测（AURORA_SMOKE=1）：在真实渲染进程里跑一遍关键链路后退出
-    void runSmokeTest(userData)
+    void runSmokeTest(userData, agentProvider)
   }
 }
 
@@ -4562,6 +5506,51 @@ async function runCapture(dir: string): Promise<void> {
   // 右栏活动任务挂载时会调 `chat:jobs`，而 `FileJobStore` 首读即缓存（读到空表后再写文件它看不见，
   // 表现为"面板一直显示暂无任务"）。种在这里而不是场景 prepare 里，就是为了抢在那个首读之前。
   await seedJobFixture(app.getPath('userData'))
+  if (jobStore && process.env['AURORA_CAPTURE_ONLY']?.includes('chat-task-verification')) {
+    const job = createJob({
+      sessionId: 'main',
+      origin: 'chat',
+      text: '整理课程资料',
+      maxRounds: 10,
+    })
+    await jobStore.create({
+      ...job,
+      status: 'paused',
+      pendingReason: 'verification',
+      error: '待核验：资料索引',
+    })
+  }
+  if (
+    jobStore &&
+    effectLogStore &&
+    process.env['AURORA_CAPTURE_ONLY']?.includes('chat-task-reconcile')
+  ) {
+    const job = createJob({
+      sessionId: 'main',
+      origin: 'chat',
+      text: '核对中断的文件整理任务',
+      maxRounds: 10,
+    })
+    await jobStore.create({ ...job, status: 'paused', pendingReason: 'needs-reconcile' })
+    const writer = effectLogStore.openWriter({ sessionId: 'main', jobId: job.id })
+    try {
+      for (const [round, tool] of ['write_file', 'notify_user'].entries()) {
+        const ref = {
+          sessionId: 'main',
+          jobId: job.id,
+          instructionVersion: 'instr-1',
+          round,
+          callId: 'check-' + round,
+          attempt: 1,
+          at: new Date().toISOString(),
+        }
+        await writer.append({ ...ref, type: 'intent', semantics: 'opaque', tool })
+        await writer.append({ ...ref, type: 'start' })
+      }
+    } finally {
+      writer.close()
+    }
+  }
   // 自动化夹具（docs/13 §11）：1 份 Normal 定义 + 2 条历史 + 1 个 `auto-` 会话。
   // ⚠️ 与其它夹具不同，这里种完之后必须 **reload 一次**：引擎在 `bootstrap()` 里就已启动、
   // 首读即缓存空表（`AutomationStore.ensureLoaded` 的 in-flight 语义），
@@ -4788,6 +5777,31 @@ async function runCapture(dir: string): Promise<void> {
       : captureOnlyRaw === 'failed'
         ? await failedCaptureFiles(dir)
         : parseCaptureTokens(captureOnlyRaw)
+  const quietHintNativeCheck = (interactive: boolean) => () => {
+    const state = manager.getQuietHintDiagnostics()
+    const target = manager.getQuietHintTargetBounds()
+    const bounds = state.bounds
+    const alignedTopRight =
+      bounds !== undefined &&
+      Math.abs(bounds.x + bounds.width - (target.x + target.width)) <= 2 &&
+      Math.abs(bounds.y - target.y) <= 2 &&
+      Math.abs(bounds.width - target.width) <= 2 &&
+      Math.abs(bounds.height - target.height) <= 2
+    return {
+      pass:
+        state.exists &&
+        state.visible &&
+        state.alwaysOnTop === true &&
+        state.focusable === false &&
+        state.focused === false &&
+        !state.contentProtected &&
+        state.mousePassthrough === !interactive &&
+        alignedTopRight,
+      expectedInteractive: interactive,
+      alignedTopRight,
+      ...state,
+    }
+  }
   const plan = filterCapturePlan(
     [
       // 项目卡已下线（2026-09-30）：项目现场改由 capture.ts 内部的 settingsProjectAct
@@ -4803,6 +5817,49 @@ async function runCapture(dir: string): Promise<void> {
       chatPlanPanelTarget,
       chatComputerUseTarget,
       // 记忆库独立窗口放在性能场景之后：多一个可见渲染窗口会污染 burst 的帧间隔读数。
+      {
+        name: 'agent-memory',
+        file: 'agent-memory-window.png',
+        prepare: async () => {
+          const entries = [
+            { id: 'one', text: '回答时先列结论，再给出可以复现的操作步骤。' },
+            {
+              id: 'two',
+              projectId: '课程资料',
+              text: '整理课件时按科目和上课日期归档，保留原始文件。',
+            },
+            { id: 'three', projectId: 'Aurora', text: '提交前运行类型检查和相关测试。' },
+          ].map((item, i) => ({ ...item, at: new Date(Date.now() - i * 86400000).toISOString() }))
+          await fs.writeFile(join(captureUserData, 'agent-memory.json'), JSON.stringify(entries))
+          await manager.reload('agent-memory', {})
+        },
+        act: "(async()=>{const before=await window.aurora.settings.get();window.__memoryLiquid=before.value.appearance.liquidGlass;await window.aurora.settings.update({appearance:{liquidGlass:true}});document.querySelector('header .aurora-button')?.click();await new Promise(resolve=>setTimeout(resolve,300))})()",
+        check:
+          "(async()=>{const list=document.querySelectorAll('.memory-entry');const row=list[0]?.getBoundingClientRect();const scopes=document.querySelectorAll('.item');scopes[1]?.click();await new Promise(resolve=>setTimeout(resolve,100));document.querySelector('.memory-entry button')?.click();await new Promise(resolve=>setTimeout(resolve,100));const edit=document.querySelector('textarea')?.getBoundingClientRect();await window.aurora.settings.update({appearance:{liquidGlass:window.__memoryLiquid}});return {pass:list.length===3&&!!row&&row.width>240&&scopes.length===3&&document.querySelectorAll('.memory-entry').length===1&&!!edit&&edit.height>40,rows:list.length,scopes:scopes.length}})()",
+        nativeCheck: nativeGlassCheck(manager, 'agent-memory'),
+      },
+      {
+        name: 'activity-review',
+        file: 'activity-review.png',
+        prepare: async () => {
+          const id = 'awareness-capture-review'
+          if (!(await sessions!.get(id)).length) {
+            await sessions!.append(id, {
+              role: 'user',
+              content: '请分析项目周报.docx，提取本周进度和下一步。',
+            })
+            await sessions!.append(id, {
+              role: 'assistant',
+              content: '本周已完成需求评审。下周需要核对交付时间，并补充测试计划。',
+            })
+          }
+          await manager.reload('activity-review', {})
+        },
+        act: '(async()=>{const before=await window.aurora.settings.get();window.__reviewLiquid=before.value.appearance.liquidGlass;await window.aurora.settings.update({appearance:{liquidGlass:true}});await new Promise(resolve=>setTimeout(resolve,300))})()',
+        check:
+          "(async()=>{const row=document.querySelector('.item')?.getBoundingClientRect();const reply=document.querySelector('.reply')?.getBoundingClientRect();const lens=document.querySelector('nav .lens.ready')?.getBoundingClientRect();const allowed=matchMedia('(prefers-reduced-transparency: no-preference) and (prefers-contrast: no-preference) and (forced-colors: none)').matches;await window.aurora.settings.update({appearance:{liquidGlass:window.__reviewLiquid}});return {pass:!!row&&row.width>120&&!!reply&&reply.height>40&&reply.bottom<innerHeight&&(!allowed||!!lens&&lens.width>120),lens:lens?.width}})()",
+        nativeCheck: nativeGlassCheck(manager, 'activity-review'),
+      },
       {
         name: 'memory',
         file: 'memory-window.png',
@@ -4859,6 +5916,49 @@ async function runCapture(dir: string): Promise<void> {
         },
       },
       {
+        name: 'quiet-hint',
+        file: 'quiet-hint.png',
+        query: { preview: '1' },
+        prepare: () => {
+          const current = settings?.get()
+          if (current !== undefined) {
+            settings?.update({
+              notifications: { ...current.notifications, quietHintParticles: true },
+            })
+          }
+          // 走真实会话：建立 activeText（120s 生命周期与可交互状态机全部生效）
+          quietHintSession?.show('要为《电路课程.pptx》补一页总结或演讲备注吗？')
+        },
+        settleMs: 2600,
+        check: QUIET_HINT_IDLE_CHECK,
+        nativeCheck: quietHintNativeCheck(false),
+      },
+      {
+        name: 'quiet-hint',
+        file: 'quiet-hint-hover.png',
+        query: { preview: '1' },
+        prepare: () => {
+          const current = settings?.get()
+          if (current !== undefined) {
+            settings?.update({
+              notifications: { ...current.notifications, quietHintParticles: true },
+            })
+          }
+          quietHintSession?.show('要为《电路课程.pptx》补一页总结或演讲备注吗？')
+        },
+        act: QUIET_HINT_HOVER_ACT,
+        settleMs: 2000,
+        check: QUIET_HINT_HOVER_CHECK,
+        nativeCheck: quietHintNativeCheck(true),
+      },
+      {
+        name: 'settings',
+        file: 'settings-awareness-agent.png',
+        query: { page: 'awareness' },
+        check:
+          "(() => { const row=document.querySelector('.activity-control')?.getBoundingClientRect();const action=document.querySelector('[data-action=organize-background]')?.getBoundingClientRect();return {pass:!!row && row.width>100 && row.height>20 && row.bottom<innerHeight && action?.width>50 && action.height>20 && action.right<innerWidth} })()",
+      },
+      {
         name: 'settings',
         file: 'settings-awareness-records.png',
         query: { page: 'awareness' },
@@ -4888,6 +5988,13 @@ async function runCapture(dir: string): Promise<void> {
         query: { page: 'notifications' },
         act: SETTINGS_NOTIFICATIONS_SMART_ACT,
         check: SETTINGS_NOTIFICATIONS_SMART_CHECK,
+      },
+      {
+        name: 'settings',
+        file: 'settings-notifications-hint.png',
+        query: { page: 'notifications' },
+        act: SETTINGS_NOTIFICATIONS_HINT_ACT,
+        check: SETTINGS_NOTIFICATIONS_HINT_CHECK,
       },
       // 提醒页的「任务完成提醒」区组（v41）：出厂态两个开关都开、非置灰；check 还会
       // 点一次总开关验证子项置灰 / 恢复（最后点回默认态，capture 的 userData 本就是隔离的）。
@@ -5259,7 +6366,113 @@ async function bindSmokeProject(sessionId: string, projectId: string, root: stri
   await sessions.setProject(sessionId, projectId)
 }
 
-async function runSmokeTest(userData: string): Promise<void> {
+async function runCenterRace(target: BrowserWindow, userData: string): Promise<void> {
+  const port = Number(process.env['AURORA_RACE_PORT'])
+  const password = process.env['AURORA_RACE_PASSWORD']
+  delete process.env['AURORA_RACE_PASSWORD']
+  if (
+    !Number.isInteger(port) ||
+    port < 1024 ||
+    port > 65535 ||
+    !password ||
+    !pinnedSmokeWorkspace ||
+    !settings ||
+    !agent ||
+    !jobStore ||
+    !sessions
+  ) {
+    throw new Error('Invalid race workspace')
+  }
+  process.env['AURORA_SMOKE_MAX_ROUNDS'] = '2'
+  settings.mutate((draft) => {
+    draft.center.allowRemoteSession = true
+  })
+  const login = await centerLogin({
+    serverUrl: 'http://127.0.0.1:' + port,
+    username: 'admin',
+    password,
+  })
+  if (!login.ok) throw new Error('Race login failed')
+  const deadline = Date.now() + 65000
+  const wait = async (test: () => boolean) => {
+    while (!test()) {
+      if (Date.now() > deadline) throw new Error('Race barrier timed out')
+      await new Promise((resolve) => setTimeout(resolve, 15))
+    }
+  }
+  let sessionId = '',
+    jobId = '',
+    initial = '',
+    terminal = ''
+  const requests = new Set<string>()
+  let successes = 0,
+    done = 0
+  const off = agent.onEvent((event) => {
+    if (!event.sessionId.startsWith('center-')) return
+    if (!initial && event.type === 'job' && event.job.status === 'paused') {
+      initial = event.requestId
+      sessionId = event.sessionId
+      jobId = event.job.id
+    }
+    if (event.sessionId !== sessionId || event.requestId === initial || !initial) return
+    requests.add(event.requestId)
+    if (event.type === 'job' && event.job.id === jobId) terminal = event.job.status
+    if (event.type === 'tool' && event.call.name === 'list_dir' && event.call.state === 'success')
+      successes++
+    if (event.type === 'done') done++
+  })
+  try {
+    await wait(() => centerConnector?.connectionState().state === 'connected')
+    await fs.writeFile(join(userData, 'connected'), '1')
+    await wait(() => !!jobId)
+    await fs.writeFile(join(userData, 'paused'), '1')
+    const barrier = join(userData, 'barrier')
+    await wait(() => existsSync(barrier))
+    const at = Number(await fs.readFile(barrier, 'utf8'))
+    if (!Number.isSafeInteger(at) || at <= Date.now() || at > Date.now() + 5000)
+      throw new Error('Bad race start')
+    const input = JSON.stringify({ sessionId, jobId })
+    const local = await target.webContents.executeJavaScript(
+      `(async()=>{await new Promise(r=>setTimeout(r,${at}-Date.now()));const time=Date.now();const result=await window.aurora.chat.resumeJob(${input});return {time,code:result.ok?'ok':result.code}})()`,
+    )
+    await wait(() => done > 0)
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    await jobStore.flush()
+    const status = (await jobStore.get(jobId))?.status
+    const history = await sessions.get(sessionId)
+    const users = history.filter((m) => m.role === 'user').length
+    const results = history.filter((m) => m.role === 'tool').length
+    const pass =
+      requests.size === 1 &&
+      successes === 1 &&
+      done === 1 &&
+      terminal === 'done' &&
+      status === 'done' &&
+      users === 1 &&
+      results === 3 &&
+      ['ok', 'E_BUSY', 'E_JOB_STATE'].includes(local.code)
+    await fs.writeFile(
+      join(userData, 'race.json'),
+      JSON.stringify({
+        local,
+        pass,
+        requests: requests.size,
+        successes,
+        done,
+        terminal,
+        status,
+        users,
+        results,
+      }),
+    )
+    await wait(() => existsSync(join(userData, 'observed')))
+    if (!pass) throw new Error('Desktop race assertions failed')
+  } finally {
+    off()
+  }
+}
+
+async function runSmokeTest(userData: string, provider: AgentProviderFactory): Promise<void> {
   // 断言覆盖真实对话链，脚本必须注入 chat 窗口；不能依赖 `getAllWindows()` 的顺序
   //（onboarding / edge-bar 谁先创建会随后续窗口改动漂移）。
   const target = windows?.ensure('chat') ?? BrowserWindow.getAllWindows()[0]
@@ -5277,14 +6490,113 @@ async function runSmokeTest(userData: string): Promise<void> {
     return
   }
 
+  if (smokePhase === 'worktree' || smokePhase === 'child-tasks') {
+    let total = 0
+    let passed = 0
+    const record = (name: string, pass: boolean) => {
+      total++
+      if (pass) passed++
+      logger?.[pass ? 'info' : 'error'](`${SMOKE_RESULT_PREFIX} ${pass ? 'PASS' : 'FAIL'} ${name}`)
+    }
+    try {
+      await runWorktreeSmoke({
+        window: target,
+        workspace: userData,
+        tools: tools!,
+        installProjects: (list) =>
+          settings?.update({ projects: { ...settings.get().projects, list } }),
+        bind: (id, projectId) => sessions!.setProject(id, projectId),
+        sandboxReady: restrictedSandboxReady,
+        record,
+        ...(smokePhase !== 'child-tasks'
+          ? {}
+          : {
+              afterVerification: async (sessionId: string) => {
+                const { agent: agentSettings, advanced } = settings!.get()
+                settings!.update({
+                  advanced: { ...advanced, trace: { enabled: true } },
+                  agent: {
+                    ...agentSettings,
+                    tools: {
+                      ...agentSettings.tools,
+                      terminal: { ...agentSettings.tools.terminal, shell: 'cmd' },
+                    },
+                    subagents: [
+                      {
+                        id: 'smoke-worker',
+                        name: '测试子代理',
+                        description: 'Fixture',
+                        instructions: 'Return the result.',
+                        enabled: true,
+                        builtin: false,
+                        access: 'execute',
+                        model: { providerId: 'unavailable', model: 'original' },
+                      },
+                    ],
+                  },
+                })
+                await runChildTaskSmoke({
+                  window: target,
+                  sessionId,
+                  directory:
+                    process.env['AURORA_CHILD_TASKS_CAPTURE'] ??
+                    join(userData, 'child-task-capture'),
+                  tools: tools!,
+                  record,
+                  activate: () => {
+                    target.show()
+                    windows?.sendTo('chat', IPC.chat.remoteActivate, { sessionId })
+                  },
+                })
+                const deadline = Date.now() + 2000
+                let recorded = false
+                do {
+                  await traceWriter?.close()
+                  const page = await readTracePage(join(userData, 'traces'), true, {})
+                  recorded = page.records.some(
+                    (row) =>
+                      row.source === 'subagent' &&
+                      row.model === 'offline-fallback' &&
+                      row.modelFallback === true &&
+                      Boolean(row.parentJobId) &&
+                      row.rounds >= 2 &&
+                      row.modelWindow === 8192 &&
+                      row.outputLimit === 2048 &&
+                      row.category === 'verification',
+                  )
+                  if (recorded) break
+                  await new Promise((resolve) => setTimeout(resolve, 25))
+                } while (Date.now() < deadline)
+                record('子任务诊断记录实际模型、回退后的预算及父任务 ID', recorded)
+              },
+            }),
+      })
+    } catch (error) {
+      total++
+      logger?.error('Worktree smoke failed', { phase: smokePhase, error: String(error) })
+    } finally {
+      await childTaskService?.shutdown()
+      repoMapPort?.dispose()
+      await sandboxDriver?.dispose()
+      logger?.info(`${SMOKE_RESULT_PREFIX} SUMMARY ${passed}/${total} passed`)
+      await logger?.close()
+      const expected = smokePhase === 'child-tasks' ? 20 : 9
+      app.exit(passed === expected && total === expected ? 0 : 2)
+    }
+    return
+  }
+
   logger?.info('开始开发自测（真实 Electron / preload / IPC）')
 
   // 1. 启本地桩 LLM，并把配置指向它（凭据走 safeStorage 加密路径）
   let stub: StubLlmServer | undefined
+  let activitySilent = false
   let watchDir = ''
   try {
     stub = await startStubLlmServer(logger?.child('smoke-llm'))
     const smokePatch: SettingsPatch = {
+      // Host game detection can pause the isolated memory assertions.
+      general: { ...settings!.get().general, gameMode: { enabled: false } },
       llm: {
         active: 'smoke',
         providers: {
@@ -5320,6 +6632,33 @@ async function runSmokeTest(userData: string): Promise<void> {
     }
     settings?.update(smokePatch as Partial<Settings>)
     settings?.setSecret('llm.providers.smoke.apiKey', STUB_API_KEY)
+    if (smokePhase === 'center-race') {
+      let exitCode = 0
+      try {
+        await runCenterRace(target, userData)
+      } catch (error) {
+        logger?.error('Center race failed', { error: String(error) })
+        exitCode = 2
+      } finally {
+        await stub.close()
+        app.exit(exitCode)
+      }
+      return
+    }
+    const before = settings!.get().fileAwareness
+    settings!.update({
+      fileAwareness: { ...before, backgroundModel: { providerId: 'smoke', model: STUB_MODEL } },
+    })
+    try {
+      const request = activityPrompt([{ app: 'sample', at: Date.now() }], [], '', Date.now())
+      const result = await evaluateActivity(provider, request, AbortSignal.timeout(12000))
+      activitySilent =
+        parseDecision(result).suggestion === null &&
+        stub.chatRequestCount() === 0 &&
+        stub.getRecordedRequests().length === 0
+    } finally {
+      settings!.update({ fileAwareness: before })
+    }
     // 自测断言依赖确定的会话长度：每次运行前清空快速会话
     await sessions?.clear('quick')
     await sessions?.flush()
@@ -5435,6 +6774,7 @@ async function runSmokeTest(userData: string): Promise<void> {
 
   // 2. 主进程侧断言：工具循环真的走了两轮，且第二轮带回了 tool 结果
   //    只统计**对话**请求：分类管线也会打桩服务，不能混在一起数。
+  record('智慧感知：后台模型可选择安静且不占对话计数', activitySilent)
   const chatRequests = stub.chatRequestCount()
   // 基础对话 3 次：第一轮 2 次（工具调用 + 最终回复）、第二轮 1 次（纯文本）；
   // 子代理场景（renderer 侧 9.4）另加 4 次：父对话 2 次（派 task + 收尾）
@@ -5517,6 +6857,24 @@ async function runSmokeTest(userData: string): Promise<void> {
     const [first, second] = conversation
     const promptA = first?.systemPrompt ?? ''
     const promptB = second?.systemPrompt ?? ''
+    record(
+      '全局 Agent 记忆进入后续会话且包含历史检索工具',
+      conversation
+        .slice(2)
+        .some(
+          (item) =>
+            item.systemPrompt.includes('偏好简明回答') &&
+            item.tools.some((t) => t.function?.name === 'search_history'),
+        ),
+    )
+    record(
+      '手写 Markdown 进入首轮，停用后下一轮不再加载',
+      promptA.includes('## AURORA_MANUAL_MEMORY_TEST') &&
+        conversation
+          .slice(2)
+          .some((item) => !item.systemPrompt.includes('AURORA_MANUAL_MEMORY_TEST')),
+      '',
+    )
     const sharedPrefix = commonPrefixLength(promptA, promptB)
     const volatileAt = firstVolatileIndex(promptA)
     // 静态段的末尾：安全规则小节是最后一个静态小节（易变段一律在它之后）
@@ -5661,6 +7019,8 @@ async function runSmokeTest(userData: string): Promise<void> {
     let autoInsideWritten = false
     let autoOutsideNoCard = false
     let autoOutsideWritten = false
+    let autoRead = false
+    let restrictedRead = false
     let confirmBoundaryOk = false
     let confirmBoundaryDetail = '前置不可用'
     let detail = ''
@@ -5702,6 +7062,125 @@ async function runSmokeTest(userData: string): Promise<void> {
         // ② auto 档 + 项目根内：完全权限直接放行（**不产生在途卡片**），且真的写得进去
         settings.update({ agent: { ...agentBefore, permissionMode: 'auto' } })
         syncToolRegistries()
+        if (agent && !restrictedExecutionEnabled()) {
+          const previous = process.env['AURORA_RESTRICTED_EXECUTION']
+          const previousDisable = process.env['AURORA_SANDBOX_DISABLE']
+          const controls = ['run_command', 'write_file', 'edit_file']
+          const initial = controls.every((name) => tools?.get(name) !== undefined)
+          const sessionId = 'smoke-restricted-request'
+          await bindSmokeProject(sessionId, 'p-restricted', projectRoot)
+          const readSentNames = async (marker: string): Promise<string[]> => {
+            const activeAgent = agent
+            if (!activeAgent) throw new Error('agent unavailable')
+            const offset = stub.requests.length
+            await activeAgent.send({ sessionId, text: marker, origin: 'chat' })
+            const deadline = Date.now() + 10000
+            while (activeAgent.isBusy(sessionId) && Date.now() < deadline) {
+              await new Promise((resolve) => setTimeout(resolve, 25))
+            }
+            const sent = stub.requests
+              .slice(offset)
+              .find((r) =>
+                r.body?.messages?.some(
+                  (m) =>
+                    m.role === 'user' &&
+                    typeof m.content === 'string' &&
+                    m.content.includes(marker),
+                ),
+              )
+            return (sent?.body?.tools ?? []).map(
+              (t) => (t as { function?: { name?: string } }).function?.name ?? '',
+            )
+          }
+          let isolatedReady = false
+          let isolatedRefused = false
+          let isolatedRunOk = false
+          let processToolsReady = false
+          let processToolsGone = false
+          try {
+            process.env['AURORA_RESTRICTED_EXECUTION'] = '1'
+            delete process.env['AURORA_SANDBOX_DISABLE']
+            syncToolRegistries()
+            // 先确保驱动预热完成（探针通常已在启动后数秒内完成）。
+            const readyDeadline = Date.now() + 25000
+            while (!restrictedSandboxReady() && Date.now() < readyDeadline) {
+              await new Promise((resolve) => setTimeout(resolve, 100))
+            }
+            syncToolRegistries()
+            const readyDriver = restrictedSandboxReady()
+            const isolatedCommandOk = readyDriver && tools?.get('run_command') !== undefined
+            const writeAbsent =
+              tools?.get('write_file') === undefined && tools?.get('edit_file') === undefined
+            const namesReady = await readSentNames('AURORA_RESTRICTED_READY_PROBE')
+            processToolsReady =
+              readyDriver &&
+              PROCESS_TOOL_NAMES.every((name) => tools?.get(name) !== undefined) &&
+              namesReady.includes('process_start') &&
+              namesReady.includes('process_write')
+            isolatedReady =
+              isolatedCommandOk &&
+              writeAbsent &&
+              namesReady.includes('run_command') &&
+              namesReady.includes('list_dir') &&
+              namesReady.every(restrictedToolAllowed) &&
+              processToolsReady
+
+            if (readyDriver) {
+              const generation = await commandPolicyRuntime?.generation(sessionId)
+              const runTool = tools?.get('run_command')
+              const execResult = await runTool?.execute(
+                { command: 'echo SANDBOX_OK > isolated-proof.txt' },
+                {
+                  sessionId,
+                  origin: 'chat',
+                  confirmation: 'machine',
+                  ...(generation === undefined ? {} : { policyGeneration: generation }),
+                  executionHandle: commandPolicyRuntime?.handle() ?? '',
+                },
+              )
+              isolatedRunOk =
+                execResult !== undefined &&
+                execResult.isError !== true &&
+                !existsSync(join(projectRoot, 'isolated-proof.txt'))
+            }
+
+            // 驱动失活演练：模拟隔离组件不可用，run_command 立即从注册表与出站工具摘除。
+            process.env['AURORA_SANDBOX_DISABLE'] = '1'
+            syncToolRegistries()
+            const goneNow =
+              controls.every((name) => tools?.get(name) === undefined) &&
+              restrictedSandboxReady() === false
+            const namesDown = await readSentNames('AURORA_RESTRICTED_DOWN_PROBE')
+            processToolsGone =
+              PROCESS_TOOL_NAMES.every((name) => tools?.get(name) === undefined) &&
+              PROCESS_TOOL_NAMES.every((name) => !namesDown.includes(name))
+            isolatedRefused =
+              goneNow &&
+              !namesDown.includes('run_command') &&
+              namesDown.includes('list_dir') &&
+              namesDown.every(restrictedToolAllowed) &&
+              processToolsGone
+          } finally {
+            if (previous === undefined) delete process.env['AURORA_RESTRICTED_EXECUTION']
+            else process.env['AURORA_RESTRICTED_EXECUTION'] = previous
+            if (previousDisable === undefined) delete process.env['AURORA_SANDBOX_DISABLE']
+            else process.env['AURORA_SANDBOX_DISABLE'] = previousDisable
+            syncToolRegistries()
+          }
+          const restored =
+            controls.every((name) => tools?.get(name) !== undefined) &&
+            PROCESS_TOOL_NAMES.every((name) => tools?.get(name) === undefined)
+          record(
+            '受限开关按实际隔离驱动裁剪命令入口，驱动失活拒绝、关闭恢复原工具表',
+            initial && isolatedReady && isolatedRefused && isolatedRunOk && restored,
+            `initial=${initial} ready=${isolatedReady} refused=${isolatedRefused} run=${isolatedRunOk} restored=${restored}`,
+          )
+          record(
+            '受限模式随隔离驱动就绪注册持久后台进程工具，驱动失活立即摘除且默认工具表不变',
+            processToolsReady && processToolsGone && restored,
+            `registered=${processToolsReady} removed=${processToolsGone} defaultUnchanged=${restored}`,
+          )
+        }
         const insideDecision = await confirmTool({
           name: 'write_file',
           input: { path: insideFile },
@@ -5742,12 +7221,39 @@ async function runSmokeTest(userData: string): Promise<void> {
             'AURORA_PERMISSION_OUTSIDE',
           )
 
+        const readOutside = (sessionId = 'smoke-permission') =>
+          tools?.get('read_file')?.execute({ path: outsideFile }, { sessionId })
+        autoRead = (await readOutside())?.content.includes('AURORA_PERMISSION_OUTSIDE') === true
+
+        const parent = 'smoke-permission-override'
+        await bindSmokeProject(parent, 'smoke-perm', projectRoot)
+        await sessions!.setPermissionMode(parent, 'readonly')
+        const child = await readOutside(parent + '-sub')
+        record(
+          '只读父会话的子代理可读取项目外文件',
+          child?.content.includes('AURORA_PERMISSION_OUTSIDE') === true,
+          child?.content ?? '',
+        )
+
+        settings.update({ agent: { ...agentBefore, permissionMode: 'readonly' } })
+        syncToolRegistries()
+        const readOnlyResult = await readOutside()
+        record(
+          '只读档可跨项目读取但不能写入',
+          readOnlyResult?.content.includes('AURORA_PERMISSION_OUTSIDE') === true &&
+            !tools?.get('write_file') &&
+            !tools?.get('edit_file'),
+          readOnlyResult?.content ?? '',
+        )
+
         // ②c confirm 档 + 根内指向根外的链接：判定端机器放行，执行端仍由 realpath 拒绝。
         settings.update({
           agent: { ...agentBefore, permissionMode: 'confirm' },
           advanced: { ...advancedBefore, confirmSensitiveTools: true },
         })
         syncToolRegistries()
+        restrictedRead =
+          (await readOutside())?.content.includes('AURORA_PERMISSION_OUTSIDE') === true
         const escapeTargetDir = join(userData, 'smoke-escape-target')
         const escapeLink = join(projectRoot, 'escape-link')
         const escapeProbe = join(escapeTargetDir, 'probe.txt')
@@ -5815,6 +7321,8 @@ async function runSmokeTest(userData: string): Promise<void> {
       autoInsideNoCard && autoInsideWritten && autoOutsideNoCard && autoOutsideWritten,
       detail,
     )
+    record('完全权限可直接读取项目外文件', autoRead, detail)
+    record('确认档可直接读取项目外文件', restrictedRead, detail)
     record(
       'confirm 档根内经指向根外的链接写入仍被 realpath 兜底拒绝',
       confirmBoundaryOk,
@@ -5953,9 +7461,10 @@ async function runSmokeTest(userData: string): Promise<void> {
         const off = host.onEvent((event) => {
           if (event.sessionId !== sessionId || event.type !== 'done') return
           off()
+          clearTimeout(timer)
           resolve()
         })
-        setTimeout(() => {
+        const timer = setTimeout(() => {
           off()
           resolve()
         }, 30_000)
@@ -5976,8 +7485,9 @@ async function runSmokeTest(userData: string): Promise<void> {
 
         // ① 轮次用尽 → paused + pendingReason='max-rounds'
         setMaxRounds(2)
+        const pausedDone = waitDone(jobSession)
         await host.send({ sessionId: jobSession, text: JOB_LOOP_MARKER, origin: 'chat' })
-        await waitDone(jobSession)
+        await pausedDone
         await store.flush()
         const first = (await store.list({ sessionId: jobSession }))[0]
         pausedOk = first?.status === 'paused' && first.pendingReason === 'max-rounds'
@@ -5988,13 +7498,14 @@ async function runSmokeTest(userData: string): Promise<void> {
           (m) => m.role === 'user',
         ).length
         if (first !== undefined) {
+          const resumedDone = waitDone(jobSession)
           await host.send({
             sessionId: jobSession,
             text: first.text,
             origin: 'chat',
             resumeJobId: first.id,
           })
-          await waitDone(jobSession)
+          await resumedDone
           await store.flush()
           const second = await store.get(first.id)
           const userAfter = (await sessionStore.get(jobSession)).filter(
@@ -6004,22 +7515,38 @@ async function runSmokeTest(userData: string): Promise<void> {
           singleUserMessage = userBefore === 1 && userAfter === 1
         }
 
-        // ③ 取消 → aborted（不是 paused）：先等 job 真进入 running 再 abort
+        // Cancel as soon as the durable job is running, before the stub can finish the turn.
         setMaxRounds(undefined)
-        const cancelSend = await host.send({
-          sessionId: 'smoke-job-cancel',
-          text: JOB_LOOP_MARKER,
-          origin: 'chat',
+        const cancelSession = 'smoke-job-cancel'
+        const cancelRequestId = randomUUID()
+        const cancelledDone = waitDone(cancelSession)
+        let abortAccepted = false
+        const offRunning = host.onEvent((event) => {
+          if (
+            event.requestId !== cancelRequestId ||
+            event.type !== 'job' ||
+            event.job.status !== 'running'
+          )
+            return
+          offRunning()
+          queueMicrotask(() => {
+            abortAccepted = host.abort(cancelRequestId)
+          })
         })
-        let runningJob = (await store.list({ sessionId: 'smoke-job-cancel' }))[0]
-        for (let attempt = 0; attempt < 40 && runningJob?.status !== 'running'; attempt += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 50))
-          runningJob = (await store.list({ sessionId: 'smoke-job-cancel' }))[0]
+        try {
+          await host.send({
+            requestId: cancelRequestId,
+            sessionId: cancelSession,
+            text: JOB_LOOP_MARKER,
+            origin: 'chat',
+          })
+          await cancelledDone
+        } finally {
+          offRunning()
         }
-        host.abort(cancelSend.requestId)
-        await waitDone('smoke-job-cancel')
         await store.flush()
-        cancelOk = (await store.list({ sessionId: 'smoke-job-cancel' }))[0]?.status === 'aborted'
+        cancelOk =
+          abortAccepted && (await store.list({ sessionId: cancelSession }))[0]?.status === 'aborted'
 
         jobDetail = `paused=${pausedOk} cursor=${cursorOk} resume=${resumeOk} oneUserMsg=${singleUserMessage} cancel=${cancelOk}`
       } else {
@@ -6352,34 +7879,44 @@ async function runSmokeTest(userData: string): Promise<void> {
     try {
       const host = agent
       const store = jobStore
-      if (host !== undefined && store !== undefined && settings !== undefined) {
+      const sessionStore = sessions
+      if (host !== undefined && store !== undefined && sessionStore !== undefined) {
+        const sessionId = 'smoke-job-restart'
         // 轮次上限压到 2（v34 起走冒烟环境变量，不再是设置项）：让桩服务确定在第 2 轮停下
         process.env['AURORA_SMOKE_MAX_ROUNDS'] = '2'
-        await host.send({ sessionId: 'smoke-job-restart', text: JOB_LOOP_MARKER, origin: 'chat' })
-        await new Promise<void>((resolve) => {
+        const paused = new Promise<void>((resolve) => {
           const off = host.onEvent((event) => {
-            if (event.sessionId !== 'smoke-job-restart' || event.type !== 'done') return
+            if (event.sessionId !== sessionId || event.type !== 'done') return
             off()
+            clearTimeout(timer)
             resolve()
           })
-          setTimeout(() => {
+          const timer = setTimeout(() => {
             off()
             resolve()
           }, 30_000)
         })
-        await store.flush()
-        const job = (await store.list({ sessionId: 'smoke-job-restart' }))[0]
-        // 落盘自检：这是"第二次启动能读到"的前提，必须当场确认文件真的在磁盘上 ——
-        // 只断言内存态的话，跨进程验证会在下一次启动以 `found=0` 的形式失败，且看不出原因。
-        const jobFile = join(userData, 'jobs', 'smoke-job-restart.json')
-        const onDisk = existsSync(jobFile)
-        prepared = job?.status === 'paused' && (job.cursor.nextRound ?? 0) > 0 && onDisk
-        detail = `status=${job?.status ?? '-'} cursor=${job?.cursor.nextRound ?? -1} steps=${job?.stepsDone.length ?? -1} file=${onDisk ? 'yes' : 'NO'}`
-        if (!onDisk) logger?.error('job 未落盘：第二次启动的续跑验证会失败', { jobFile })
-        // 还原被压小的轮次上限：本阶段后面的场景（含第二次启动的续跑）不该带着 maxRounds=2 跑
-        delete process.env['AURORA_SMOKE_MAX_ROUNDS']
+        try {
+          await host.send({ sessionId, text: JOB_LOOP_MARKER, origin: 'chat' })
+          await paused
+          // Smoke exits via app.exit(), so the production quit handler cannot flush either store.
+          await Promise.all([store.flush(), sessionStore.flush()])
+          const job = (await store.list({ sessionId }))[0]
+          const jobOnDisk = existsSync(join(userData, 'jobs', `${sessionId}.json`))
+          const sessionOnDisk = existsSync(join(userData, 'sessions', `${sessionId}.jsonl`))
+          const users = (await sessionStore.get(sessionId)).filter(({ role }) => role === 'user')
+          prepared =
+            job?.status === 'paused' &&
+            job.cursor.nextRound > 0 &&
+            jobOnDisk &&
+            sessionOnDisk &&
+            users.length === 1
+          detail = `status=${job?.status ?? '-'} cursor=${job?.cursor.nextRound ?? -1} steps=${job?.stepsDone.length ?? -1} job=${jobOnDisk} session=${sessionOnDisk} users=${users.length}`
+        } finally {
+          delete process.env['AURORA_SMOKE_MAX_ROUNDS']
+        }
       } else {
-        detail = 'agent / jobStore / settings 不可用'
+        detail = 'agent / jobStore / sessions 不可用'
       }
     } catch (error) {
       detail = `异常：${String(error)}`
@@ -6705,7 +8242,7 @@ async function runSmokeTest(userData: string): Promise<void> {
           // 但拼接前先转义，免得将来换成用户可控路径时这里变成一个注入点。
           command: `Set-Content -LiteralPath '${probeFile.replace(/'/g, "''")}' -Value AURORA_CTRL_OK -Encoding UTF8`,
         },
-        { sessionId: 'smoke' },
+        { sessionId: 'smoke', origin: 'chat', confirmation: 'machine' },
       )
       executed = command !== undefined && command.isError !== true
       commandDetail = command === undefined ? 'run_command 未注册' : command.content.slice(0, 80)
@@ -7571,9 +9108,10 @@ async function runResumePhase(userData: string): Promise<void> {
           const off = host.onEvent((event) => {
             if (event.sessionId !== sessionId || event.type !== 'done') return
             off()
+            clearTimeout(timer)
             resolve()
           })
-          setTimeout(() => {
+          const timer = setTimeout(() => {
             off()
             resolve()
           }, 30_000)
@@ -7585,7 +9123,7 @@ async function runResumePhase(userData: string): Promise<void> {
           resumeJobId: paused.id,
         })
         await done
-        await store.flush()
+        await Promise.all([store.flush(), sessionStore.flush()])
         const after = await store.get(paused.id)
         const usersAfter = (await sessionStore.get(sessionId)).filter(
           (item) => item.role === 'user',
@@ -8013,6 +9551,8 @@ function createSmartReminderSummarizer(
 async function shutdown(): Promise<void> {
   logger?.info('Aurora 退出中')
   disposeIpc?.()
+  await childTaskService?.shutdown()
+  repoMapPort?.dispose()
   // Computer Use 先停：隐藏浮层、释放合成输入、结束会话（宿主 kill 前会 release_all）
   unregisterComputerUseStopHotkey()
   computerUseService?.dispose()
@@ -8022,6 +9562,15 @@ async function shutdown(): Promise<void> {
   browserAgent?.dispose()
   // PTY shell 先收掉：孤儿 conpty 进程会一直挂着，比任何落盘失败都难看
   terminalService?.dispose()
+  // 隔离执行端：停止全部受管进程树、关闭 broker（Job 句柄随进程退出关闭即杀树）。
+  if (processReconcileTimer !== undefined) {
+    clearInterval(processReconcileTimer)
+    processReconcileTimer = undefined
+  }
+  await persistentProcessService?.dispose()
+  persistentProcessService = undefined
+  processPolicyGenerations.clear()
+  await sandboxDriver?.dispose()
   centerConnector?.dispose()
   if (centerCatalogTimer !== undefined) {
     clearInterval(centerCatalogTimer)
@@ -8044,6 +9593,12 @@ async function shutdown(): Promise<void> {
     awarenessGlowHideTimer = undefined
   }
   windows?.hideAwarenessGlow()
+  personalContext?.sync(true)
+  windows?.hideQuietHint()
+  offQuietHintSettings?.()
+  offQuietHintSettings = undefined
+  quietHintSession?.dispose()
+  quietHintSession = undefined
   gameMode?.stop()
   // 主动引导：让在途的敏感工具确认立即失败，不留下悬挂的 Promise
   proactiveScheduler?.dispose()
@@ -8451,6 +10006,8 @@ function syncToolRegistries(): void {
   if (pluginFace !== undefined) pluginToolFaceSnapshot = pluginFace
   // 工具面预算（docs/06 §5.4）：内置 + MCP 注册完再测一次；超限只 warn，不阻断请求
   checkToolFaceBudget()
+  // 受限开关 / 档位 / 驱动状态变化后立即核对并停止已失去授权的后台进程。
+  void reconcileProcessesNow().catch(() => undefined)
 }
 
 /**

@@ -1,9 +1,9 @@
 /**
- * Computer Use 的 Windows 输入宿主脚本（ASCII-only，docs/06 §28）。
+ * Computer Use 的 Windows 输入宿主脚本（docs/06 §28）。
  *
  * 一段常驻 PowerShell 脚本：启动时 Add-Type 编译一次 C# P/Invoke，之后从 stdin 逐行读
  * NDJSON 命令、把结果写到 stdout（`AURORA_CU|` 前缀）。所有用户文字 / 按键 / 标题都走
- * JSON 参数，**不拼进脚本**；脚本本身不含中文，中文文案由 TypeScript 侧映射。
+ * JSON 参数，**不拼进脚本**。
  *
  * 这样做的原因：大脚本塞 `-EncodedCommand` 会超过 Windows 32K 命令行上限，所以主进程把
  * 这段字符串写到 `<userData>/computer-use/win-host.ps1`，再用 `-File` 启动（见 input-host.ts）。

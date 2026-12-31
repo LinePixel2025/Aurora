@@ -570,7 +570,8 @@
     逐行状态点。
   - **输入卡**（见下方「输入框规格」）默认两行，顶部输入、下方选择权限和模型并发送。
     液态玻璃默认关闭。开启后，主聊天输入卡的圆角边缘折射下方消息并呈现随指针移动的高光，中央柔化，模型和思考等级按钮提高文字对比度。
-    流式输出期间暂停折射，使用实色底以减少逐帧重绘；此时消息滚动区也**不再**伸到卡片下方（透镜已隐藏，重叠只会放大逐帧重绘面积），末尾按输入区实高留白只保留非流式态。滚到底时两种布局下最后一条消息位置一致，切换不跳内容。非流式时卡片上方不叠加渐变模糊，「回到最新」停在卡片上方。
+    流式输出期间暂停折射，使用实色底以减少逐帧重绘；此时消息滚动区也**不再**伸到卡片下方（透镜已隐藏，重叠只会放大逐帧重绘面积），末尾按输入区实高留白只保留非流式态。滚到底时两种布局下最后一条消息位置一致，切换不跳内容。非流式时卡片上方不叠加渐变模糊。
+    液态玻璃开启时，「回到最新」独立浮于输入区上方，脱离消息滚动区的边缘遮罩与透明度进场动画，使透镜能采样其下方的消息；流式期间仍保留小透镜。关闭液态玻璃时沿用原滚动区内的胶囊布局。
     权限、模型（含来源）、思考等级、上下文详解和斜杠命令五个浮层与输入卡共用液态玻璃令牌（§5.1.1）。
     滚动时透镜固定在面板边缘，斜杠菜单底部的键位提示保持可见。四个按钮悬停或展开时显示轻高光，完全权限保留警示底色和二次确认。
     「通用 → 个性化」的「液态玻璃（实验性）」同时控制输入卡和这五个浮层，切换即时生效，不依赖窗口毛玻璃或原生 Acrylic。
@@ -785,6 +786,15 @@
       终端是**用户的手动操作面**：不进 AI 工具面、不接确认闸门。IPC：`terminal:create /
 input / resize / kill` + `terminal:data / exit` 推送（on/off 成对）。
       打包：`@lydell/node-pty` 经 electron-builder `asarUnpack` 解出（.node 不能进 asar）。
+      Agent 后台进程（阶段 06 T06.6，仅内部受限开关开启且隔离驱动就绪时存在）放在右栏「任务」页
+      独立「后台进程」区（`data-field="chat.bg-processes"`）：每行 `data-field="chat.bg-process"`
+      带 `data-state`（starting/running/stopping/stopped/exited/failed/lost）与
+      `data-readiness`（pending/ready/timeout/exited-before-ready/unprobed），文案把「运行中」与「已就绪」分开显示
+      （未通过独立探针时明确写「运行中 · 未就绪」），下方一行截断的最后输出摘要（已脱敏与控制序列），
+      活动态行尾提供「停止」按钮（`data-field="chat.bg-process-stop"`，点击调 `process:stop` 后刷新）。
+      终态记录保留在本次应用内用于区分「已停止 / 已退出 / 已丢失」，重启后清空；不显示原始 PID 输入框，
+      不接入用户手动 PTY。订阅 `process:changed`（on/off 成对）即时刷新。定向截图场景
+      `chat-bg-process`（仅 `AURORA_CAPTURE_ONLY` 命中时挂载）断言运行与已就绪可区分、终态可辨识。
     - **「浏览器」tab（`BrowserPanel`，`chat.browser`）**：webview 内置浏览器
       （工具条 `chat.browser-bar`：后退 `chat.browser-back` / 前进 `chat.browser-forward` /
       刷新·加载中变停止 `chat.browser-reload` / 地址栏 / 主页 `chat.browser-home`；
@@ -1410,6 +1420,11 @@ input / resize / kill` + `terminal:data / exit` 推送（on/off 成对）。
   - 设置页那一处入口（`AdvancedPage.vue`，`data-field="agent.permissionMode"`）是**三档单选**、
     同样走"同时写两个字段"的镜像规则；两处交互强度目前略有差异（对话窗对**放宽**更严），
     因为对话窗是随手可点的位置。
+  - 安全区顶部说明段（`data-field="command.isolation"`）读取 `app:getInfo.commandIsolation`，
+    根元素带 `data-isolation-state`（`ready-idle` / `ready-active` / `unavailable-active` /
+    `unavailable-idle`）。文案只陈述当前实际状态：驱动就绪但受限未开 = 命令隔离驱动可用、默认仍为现有权限档；
+    受限开启且就绪 = 命令在私有隔离副本运行、写盘与外部工具仍禁用；受限开启但不可用 = 命令隔离驱动不可用、
+    受限命令保持拒绝；其余 = 当前为原权限档、隔离驱动未就绪。每句 ≤45 汉字、不引用文档编号。
 - **确认卡片**（`SensitiveToolCard.vue`）：三颗按钮 —— 「允许一次」、
   **「本会话都允许」**（`data-action="chat.confirm-always"`，v13：本次放行 + 本会话内同名工具
   不再询问）、「拒绝」。倒计时（≤15s 转错误色）与拒绝路径不变；
@@ -1455,7 +1470,7 @@ input / resize / kill` + `terminal:data / exit` 推送（on/off 成对）。
   - provider 没回传用量时悬停显示「暂无用量数据」，明细里说明原因，**绝不拿字符数换算冒充 token**；
   - 占用 ≥60% 转警示色、≥85% 转错误色（在输入框上就能看出该开新会话了）。
 - **长任务暂停提示（v15）**：`useChat` 收到带 `pendingReason` 的 `done` 事件时，把它译成一句话
-  （v34 起两态：`max-rounds`「已达到轮次上限，已暂停」/ `aborted`「已取消」），以 `tone="warn"` 的 `AppToast` 挂在 composer 下方。
+  （`max-rounds`「已达到轮次上限，已暂停」、`aborted`「已取消」、`needs-reconcile`「需先核对上次操作是否生效」、`verification`「验收未通过，已暂停」，旧客户端按「已暂停」降级），以 `tone="warn"` 的 `AppToast` 挂在 composer 下方。
   **挂在 composer 里而不是消息滚动区**：滚动区的浮层会被自动滚底推走，而这条恰恰是"要你点继续"。
   下一次发送 / 清空 / 切会话时由 `useChat` 复位（`pendingNotice`）；动作入口是右栏「任务」标签页
   暂停项里的「继续」，这条提示只负责把"为什么停了"说清楚。
@@ -2061,6 +2076,22 @@ Markdown 全文预览；顶部提供「打开文件夹」「用系统打开当�
   **v40 起三档差异拉开**（宽度比例 + 档位专属字号 / 内边距 / 行数）：紧凑 0.20（细窄条，
   标题下限 14px、正文下限 12.5px、正文至多 2 行）、标准 0.36（不变）、
   宽大 0.52（标题上限 44px、正文上限 36px、内边距加大、正文至多 4 行）；字号仍随卡宽流体联动。
+- **轻声提醒（2026-12 前端重构，设置 → 提醒页「轻声提醒」区组）**：集中管理右上角轻声建议
+  （独立于「默认提醒方式」四选一，不受 `notifications.channel` 置灰影响）：
+  - **开启轻声提醒**：读写 `awareness.activity()` / `awareness.setActivity(enabled)`，与
+    「智慧感知」页的总开关是同一份 `personal.json.agentSuggestions`，不另建第二份开关；
+    开启前/后均展示当前后台模型，数据边界提示「近期应用与文件名会发给后台模型」。模型未配置
+    导致开启失败时如实报错并提示前往「智慧感知」页配置后台模型。
+  - **停留时长**（`notifications.quietHintDurationMs`，Schema v55）：默认 `120000`（2 分钟），
+    允许 `15000–600000`（15 秒–10 分钟）；预设段 30 秒 / 1 分钟 / 2 分钟 / 5 分钟 + 连续滑杆。
+    悬停卡片暂停计时，移开重新计满；改动立即作用于当前已展示的卡片（`QuietHintSession.setDurationMs`）。
+  - **粒子光尘**（`notifications.quietHintParticles`，Schema v55）：默认开；关闭后不再渲染粒子层，
+    极光与卡片照常显示。
+  - **预览效果**（`data-field="notifications.quietHint.preview"`）：经新 IPC
+    `awareness:previewHint`（`awareness.previewHint()`）调用 `QuietHintSession.preview()` 走真实
+    投递链路展示示例建议；不要求总开关已开启、不改动用户开关状态、不抢焦点。
+  - DOM 锚点：`notifications.hint`（区组）、`notifications.quietHint.enabled` / `.durationMs` /
+    `.particles` / `.preview`；截图场景 `settings-notifications-hint.png`。
 - **系统通知**：分类完成（点击打开对应文件夹）、课前提醒、引导提醒。
 - **流光提醒（2026-10-24，§2.2.3）**：屏幕顶端流光 + 置顶卡片的第三条提醒通道，
   由 Agent 工具 `notify_banner`、插件 `ctx.banner`、`ask_user` 提问三处触发；
@@ -3355,3 +3386,56 @@ Electron `nativeTheme.themeSource` 常态由 `appearance.theme` 决定（v32 起
   **结束即回前台**：任务完成 / 用户停止 / 闲置 / 预算 / 失败都会把主界面带到前台
   （显示 + 从最小化恢复 + 激活，并切回刚完成任务的那条会话）；设置页改配置 / 切模型 /
   锁屏 / 退出不抢焦点（判据唯一一份在 `main/computer-use/foreground.ts`）。
+
+## 智慧感知与手动记忆
+
+设置 → 智慧感知提供本地活动、后台工作与按需展开的文件分析。设置 → 记忆支持 Markdown 编辑、预览、保存与停用。文件分析的提醒仍走右侧提示条（`edge-bar`）。
+
+### 轻声建议：右上角专属弥散极光 · 毛玻璃隐现浮层（独立于侧边提示条）
+
+- **独立内部窗口 `quiet-hint`**：不进 `WINDOW_NAMES`、不写几何、不参与全局缩放；单例复用。位置固定在光标所在显示器 `workArea` 右上角（窗口 432×220，贴工作区右缘与顶缘），与侧边提示条开关 / 可见性完全解耦，但仍受全局与提示条勿扰时段、前台 Agent 空闲、锁屏 / 休眠 / 游戏模式暂停约束。
+- **三段式视觉节奏**（纯 CSS transform / opacity / filter / background-position，不上 Canvas 常驻循环）：
+  1. **专属弥散极光**：`renderer/quiet-hint/QuietHintAurora.vue`（**不复用**流光提醒的 `GlowBand`，避免 432×220 小窗把整屏光带生硬裁断）：三层低饱和光场 —— 柔雾 `qh-aurora-wash`（宽幅径向光谱，中心从卡片四周漫出，四周在窗口边缘前衰减为全透明，14s 轻呼吸 `qh-aurora-breathe`）、流带 `qh-aurora-ribbon`（沿卡片上沿斜向漂移、两端透明的光谱帘幕，大半径高斯模糊，19s 往返 `qh-aurora-flow`）、微光丝 `qh-aurora-crest`（极淡高光褶皱，11s `qh-aurora-crest`）。类名与关键帧统一 `qh-aurora-*`，不与 `banner-glow-*` / `awareness-glow-*` 重名；入场 780ms 淡入 + 1000ms 柔顺上浮，退场 600ms 渐隐并轻微放大。
+  2. **细小白色光点不断浮现又渐隐**：`quietHintParticles` 开启时渲染 12 颗**纯白小光点**（直径 1.8–3.4px、`box-shadow: none` 无亮边 / 无光晕，`z-index` 在卡片之上），从右上角（x 386–424、y 3–17）用互质相位错开起点、以负延迟各自循环（`qh-particle-drift`，`iteration-count: infinite`，每轮 3.8–5.8s，前 58% 沿微弯短路径向左下飘散并淡出、其余时间完全隐身），任意时刻只看到稀疏几颗，不挤成一团也不停留过久。`prefers-reduced-motion: reduce` 下粒子隐藏。
+  3. **建议从极光中若隐若现**：`.quiet-hint-card` 从右上角模糊上浮浮现（`qh-emerge`，760ms 微回弹后收住，`backwards` 填充不残留 transform / filter），正文逐字错峰显影（170ms 起、每字 11ms、480ms 弹簧）。卡片**不写死深紫黑背景**，使用 `theme.css` 主题令牌自动跟随明暗主题与强调色；材质层 `.qh-surface` 用够实的玻璃底（`color-mix(--glass-fallback 78%)` + 顶部极淡高光）+ `backdrop-filter: blur(36px) saturate(185%)` 毛玻璃，文字层 `.qh-content` 始终清晰可读；关闭毛玻璃 / 系统要求不透明时退到 `--bg-raised` 实色。轻声提醒不启用液态玻璃。
+- **悬停操作**：平时只展示标签「轻声建议」与建议内容。指针进入建议卡片矩形时，原生鼠标穿透切为可交互（`setHintInteractive(true)`）并暂停 120s 保留计时；卡片底部平滑展开按钮行，浮现**「执行」**与**「关闭」**。移出卡片立即恢复 `setIgnoreMouseEvents(true, { forward: true })`（透明区与极光区绝不挡点击）并重新计满 120s。
+  - **按钮弹出特效**：按钮行展开时，「执行」与「关闭」按 20ms / 70ms 错峰以柔顺弹簧曲线
+    `cubic-bezier(0.22, 1.18, 0.36, 1)` 从 `scale(0.88)` + 下移 8px + 模糊态弹入；「执行」按钮
+    附带一次斜向光谱流光扫过与柔和强调色光晕，悬停按钮本身有上浮与亮度反馈。移出时快速收回，
+    减少动效模式下退化为纯淡入。
+  - **执行**：调用既有 `awareness:prepareDraft` 把建议带入主对话草稿（文案 `请帮我落实这条建议…`，**不自动发送**，仍由用户在主对话确认后执行；安全边界与旧版一致，不执行模型自由生成的工具指令），成功后收起浮层；按钮 title 明示「带入主对话确认后执行」。
+  - **关闭**：调用 `awareness:dismissHint`，立即进入离场态（卡片退回极光并模糊淡出，`qh-card-leave` 560ms；极光与粒子同步渐隐），680ms 后主进程隐藏原生窗口；关闭前立即恢复鼠标穿透。
+  - 保留上限仍为 **2 分钟**，到期走同一离场链路；新建议到达时取消待执行的隐藏定时器并重新播放入场。无提示音、不朗读、`showInactive()` 不抢焦点、不自动展开侧边栏。
+- **原生与 IPC 契约**：`focusable:false`、`alwaysOnTop('screen-saver')`、`transparent:true`、`skipTaskbar:true`、`hasShadow:false`、**不做内容保护**（远程桌面 / 屏幕共享可见）。IPC：`awareness:hintInteractive`（`setHintInteractive(boolean)`）、`awareness:dismissHint`（`dismissHint()`）与 `awareness:previewHint`（`previewHint()`，设置页预览示例）；既有主→渲染 `awareness:hint` 推 `quiet-hint` 窗（不推 `edge-bar`）。侧边提示条不承载轻声建议卡片与变色通知态。
+- **截图与探针锚点**：`quiet-hint.png`（静置态：专属 `QuietHintAurora` 三层光场与关键帧、细小白色循环光点无亮边、毛玻璃卡片无硬黑底、按钮隐藏、原生鼠标穿透）与 `quiet-hint-hover.png`（悬停态：「执行」「关闭」可见且在卡片内、原生穿透关闭），目标名 `quiet-hint`、query `{ preview: '1' }`，`prepare` 经 `QuietHintSession.show()` 真实投递示例、悬停场景派发合成 `pointermove` 驱动穿透切换（`preview=1` 忽略 `isTrusted` 物理鼠标事件防桌面光标干扰）。字段锚点 `quiet-hint.root` / `aurora` / `card` / `surface` / `text` / `particles` / `actions` / `execute` / `close`；主进程断言窗口可见、置顶、未聚焦、几何右上对齐 `workArea`，不做内容保护。
+
+开启轻声建议前展示后台模型及将发送的数据。智慧感知页显示切换进度和后台记忆入口。后台对话在独立的液态玻璃窗口中按活动判断和文件分析分栏查阅，支持选择记录、查看依据、请求、查询和回复，跟随系统材质降级。设置 → 记忆可查看并删除全局或项目 Agent 记忆。
+
+设置 → 智慧感知可调整后台记忆整理间隔，说明使用后台模型。设置 → 记忆可调整前台整理周期，说明主模型分范围合并及费用，点击「管理记忆」打开独立液态玻璃窗口，按全局和项目筛选、搜索、编辑、确认删除或立即整理，展示上次整理时间。
+
+「设置 → 智慧感知 → 后台记忆」和后台记忆库窗口均提供「一键整理」，说明后台模型用量，运行中禁用重复点击，完成后显示记忆数与摘要数。
+
+## 中断任务核对补充
+
+任务侧栏的需核对项可展开步骤，逐项标记已生效或未执行。无法判断可保留暂停或取消。核对完成后由用户手动继续。
+
+## 项目地图结果（阶段 07）
+
+项目地图复用会话工具结果，列出候选相对路径、行号、命中依据和文件版本。索引不可用时标明文本检索，
+查询范围受限或扫描提前结束时显示对应原因。候选用于定位，后续读取与编辑沿用现有流程。
+
+已绑定项目的桌面会话可以在输入框使用 `/worktree` 查看独立工作区状态。创建时提示源目录的未提交内容是否会被省略，
+释放后显示保留的位置。状态通过原有命令回执展示。
+
+`/worktree review` 生成本地交付草稿，列出 Git 基点、变更来源、未跟踪文件和当前验证结果。
+任务结束时，会话继续通过「本次改动文件」卡展示本轮路径，包含由命令或手动操作产生的未跟踪文件。
+
+## 可恢复子任务（阶段 08）
+
+子任务查看器接入队列时显示等待原因和父级核验状态。子报告进入「待核对」后，父级确认结果才显示「已完成」。现有同步子代理记录继续从原工具卡查看。
+
+「子代理」页面显示当前独立工作区的队列及运行、停止、追加约束和核验入口。右侧查看器显示同一队列的只读状态，保留同步子代理详情。
+
+## 本地任务诊断（阶段 09）
+
+「设置 → 系统 → 任务诊断」可开关采集。按时间和任务状态筛选，列表显示模型、终态、耗时与失败分类，展开查看计数。导出本页时通过系统对话框选择保存位置。关闭采集后仍可查看已有记录，损坏行单列提示。

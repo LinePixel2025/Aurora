@@ -1,0 +1,107 @@
+{
+  "mode": "dev",
+  "executable": "D:\\AICOP\\Projects\\Aurora\\apps\\desktop\\node_modules\\electron\\dist\\electron.exe",
+  "date": "2026-12-28T09:36:02.832Z",
+  "ok": true,
+  "scenarios": [
+    {
+      "name": "restricted-idle",
+      "mode": "dev",
+      "ok": true,
+      "checks": {
+        "idleRestrictedFalse": true,
+        "idleNotExposed": true,
+        "idleDomState": true,
+        "idleDomText": true,
+        "idleDomVisible": true,
+        "substClean": true
+      },
+      "evidence": {
+        "isolatedUserData": true,
+        "idle": {
+          "state": "ready-idle",
+          "ci": {
+            "restricted": false,
+            "endpointState": "ready",
+            "available": true,
+            "runCommandExposed": false,
+            "detail": "AppContainer 隔离驱动正反例通过"
+          },
+          "width": 593,
+          "height": 18
+        },
+        "cleanedProfiles": 0,
+        "substLinesForScenario": [],
+        "substClean": true
+      }
+    },
+    {
+      "name": "restricted-active",
+      "mode": "dev",
+      "ok": true,
+      "checks": {
+        "activeExposed": true,
+        "activeDomState": true,
+        "brokerKilled": true,
+        "refusedAfterDriverLoss": true,
+        "domRefusedAfterDriverLoss": true,
+        "substClean": true
+      },
+      "evidence": {
+        "isolatedUserData": true,
+        "active": {
+          "state": "ready-active",
+          "ci": {
+            "restricted": true,
+            "endpointState": "ready",
+            "available": true,
+            "runCommandExposed": true,
+            "detail": "AppContainer 隔离驱动正反例通过"
+          },
+          "width": 593,
+          "height": 18
+        },
+        "killedBrokerPids": [22472, 22536],
+        "afterBrokerKill": {
+          "state": "unavailable-active",
+          "ci": {
+            "restricted": true,
+            "endpointState": "unavailable",
+            "available": false,
+            "runCommandExposed": false,
+            "detail": "隔离 broker 异常退出：1 "
+          }
+        },
+        "cleanedProfiles": 0,
+        "substLinesForScenario": [],
+        "substClean": true
+      }
+    },
+    {
+      "name": "restricted-unavailable",
+      "mode": "dev",
+      "ok": true,
+      "checks": {
+        "unavailableNotExposed": true,
+        "unavailableDom": true,
+        "substClean": true
+      },
+      "evidence": {
+        "isolatedUserData": true,
+        "unavailable": {
+          "state": "unavailable-active",
+          "ci": {
+            "restricted": true,
+            "endpointState": "unavailable",
+            "available": false,
+            "runCommandExposed": false,
+            "detail": "隔离驱动已被测试开关停用"
+          }
+        },
+        "cleanedProfiles": 0,
+        "substLinesForScenario": [],
+        "substClean": true
+      }
+    }
+  ]
+}

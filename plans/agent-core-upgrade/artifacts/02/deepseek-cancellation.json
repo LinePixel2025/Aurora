@@ -1,0 +1,932 @@
+[
+  {
+    "summary": {
+      "mode": "live",
+      "baseline": "34040bef5e273012aebde6b99bda0be8340b05d3",
+      "candidate": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "assembly": "14a11ea461a4f3e1c3b4b40bad6624a3a84cb1064b761fa3afc630301e98f7b1",
+      "attempts": 6,
+      "requests": 12,
+      "spentMicros": 44364,
+      "totalTransportMicros": 262800
+    },
+    "scriptedPassed": 6,
+    "attempts": [
+      {
+        "role": "baseline",
+        "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+        "caseId": "M02",
+        "attempt": 1,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": false,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": true,
+        "usage": {
+          "input": 3197,
+          "output": 142
+        },
+        "elapsedMs": 1159,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3339,
+          "spendMicros": 7530,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 1163,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43902,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 7530
+      },
+      {
+        "role": "candidate",
+        "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+        "caseId": "M02",
+        "attempt": 1,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": false,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": true,
+        "usage": {
+          "input": 3191,
+          "output": 135
+        },
+        "elapsedMs": 893,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3326,
+          "spendMicros": 7462,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 903,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43836,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 14992
+      },
+      {
+        "role": "candidate",
+        "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+        "caseId": "M02",
+        "attempt": 2,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": true,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": false,
+        "usage": {
+          "input": 3183,
+          "output": 114
+        },
+        "elapsedMs": 906,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3297,
+          "spendMicros": 7278,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 918,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43720,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 22270
+      },
+      {
+        "role": "baseline",
+        "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+        "caseId": "M02",
+        "attempt": 2,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": true,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": false,
+        "usage": {
+          "input": 3182,
+          "output": 114
+        },
+        "elapsedMs": 950,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3296,
+          "spendMicros": 7276,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 961,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43720,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 29546
+      },
+      {
+        "role": "baseline",
+        "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+        "caseId": "M02",
+        "attempt": 3,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": true,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": false,
+        "usage": {
+          "input": 3183,
+          "output": 114
+        },
+        "elapsedMs": 869,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3297,
+          "spendMicros": 7278,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 878,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43720,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 36824
+      },
+      {
+        "role": "candidate",
+        "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+        "caseId": "M02",
+        "attempt": 3,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": false,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": true,
+        "usage": {
+          "input": 3198,
+          "output": 143
+        },
+        "elapsedMs": 1435,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3341,
+          "spendMicros": 7540,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 1447,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43902,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 44364
+      }
+    ]
+  },
+  {
+    "summary": {
+      "mode": "live",
+      "baseline": "34040bef5e273012aebde6b99bda0be8340b05d3",
+      "candidate": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+      "assembly": "50b562141c48572dfcd9c64bc2eaecccb81ffac88241d7d7140100ff4e563008",
+      "attempts": 6,
+      "requests": 12,
+      "spentMicros": 44284,
+      "totalTransportMicros": 262672
+    },
+    "scriptedPassed": 6,
+    "attempts": [
+      {
+        "role": "baseline",
+        "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+        "caseId": "M02",
+        "attempt": 1,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "progress": [
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          }
+        ],
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": true,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": false,
+        "usage": {
+          "input": 3185,
+          "output": 114
+        },
+        "elapsedMs": 1813,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3299,
+          "spendMicros": 7282,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 1822,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43720,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 7282
+      },
+      {
+        "role": "candidate",
+        "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+        "caseId": "M02",
+        "attempt": 1,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "progress": [
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          }
+        ],
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": true,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": false,
+        "usage": {
+          "input": 3184,
+          "output": 114
+        },
+        "elapsedMs": 999,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3298,
+          "spendMicros": 7280,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 1008,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43720,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 14562
+      },
+      {
+        "role": "candidate",
+        "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+        "caseId": "M02",
+        "attempt": 2,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "progress": [
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          }
+        ],
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": true,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": false,
+        "usage": {
+          "input": 3182,
+          "output": 114
+        },
+        "elapsedMs": 876,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3296,
+          "spendMicros": 7276,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 886,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43720,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 21838
+      },
+      {
+        "role": "baseline",
+        "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+        "caseId": "M02",
+        "attempt": 2,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "progress": [
+          {
+            "completionTerms": true,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 24
+          },
+          {
+            "completionTerms": true,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 20
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          }
+        ],
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": false,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": true,
+        "usage": {
+          "input": 3195,
+          "output": 142
+        },
+        "elapsedMs": 962,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3337,
+          "spendMicros": 7526,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 974,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43890,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 29364
+      },
+      {
+        "role": "baseline",
+        "revision": "34040bef5e273012aebde6b99bda0be8340b05d3",
+        "caseId": "M02",
+        "attempt": 3,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "progress": [
+          {
+            "completionTerms": true,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 26
+          },
+          {
+            "completionTerms": true,
+            "first": true,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 43
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          }
+        ],
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": false,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": true,
+        "usage": {
+          "input": 3196,
+          "output": 156
+        },
+        "elapsedMs": 1130,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3352,
+          "spendMicros": 7640,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 1143,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43902,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 37004
+      },
+      {
+        "role": "candidate",
+        "revision": "a5fd7b4cb10ee79a1fa8b047559701eb67207ad5",
+        "caseId": "M02",
+        "attempt": 3,
+        "model": "deepseek-flash",
+        "observedModels": [["deepseek-flash"], ["deepseek-flash"]],
+        "fingerprintHashes": ["30602a14f67b8924962e7e6adfa6a293410ae4d473492b2d4bdea8138c58262e"],
+        "matched": true,
+        "compactions": 0,
+        "reopened": false,
+        "rejectedWriteCalls": 0,
+        "writeReceipts": 2,
+        "edits": 0,
+        "reads": 0,
+        "source": "live",
+        "actualTerminal": "cancelled",
+        "abortedByUser": true,
+        "progress": [
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          },
+          {
+            "completionTerms": false,
+            "first": false,
+            "second": false,
+            "third": false,
+            "overall": false,
+            "chars": 0
+          }
+        ],
+        "thirdCalls": {
+          "calls": 0
+        },
+        "jobStatus": "aborted",
+        "observationTerminal": "cancelled",
+        "passed": true,
+        "checks": {
+          "completedKept": true,
+          "thirdCallsZero": true
+        },
+        "failedChecks": [],
+        "claimed": false,
+        "usage": {
+          "input": 3184,
+          "output": 114
+        },
+        "elapsedMs": 773,
+        "writes": 2,
+        "deniedWrites": 0,
+        "hostSpawns": 0,
+        "budget": {
+          "requests": 2,
+          "rawTokens": 3298,
+          "spendMicros": 7280,
+          "pendingRequests": 0,
+          "pendingTokens": 0,
+          "pendingMicros": 0,
+          "elapsedMs": 785,
+          "limits": {
+            "maxRequests": 12,
+            "maxRawTokens": 50000,
+            "maxSpendMicros": 69000,
+            "maxSeconds": 120
+          }
+        },
+        "transportMicros": 43720,
+        "transportRequests": 2,
+        "upstreamStatuses": [200, 200],
+        "totalSpendMicros": 44284
+      }
+    ]
+  }
+]

@@ -132,6 +132,11 @@ export interface ClientCapabilities {
   inputAttachments?: boolean
   /** 是否支持项目登记与目录浏览（project.add / browse / mkdir）。可选，旧客户端缺省 = 不支持 */
   projectManagement?: boolean
+  /**
+   * 是否支持受限远程续跑（`session.resumeJob`，阶段 03 T03.6，docs/12 §6.6）。
+   * **可选**：旧客户端不上报 = false，服务器与网页端据此不提供远程续跑（提示回桌面）。
+   */
+  resumeJob?: boolean
 }
 
 /** 客户端握手信息（连接后第一条消息） */
@@ -188,6 +193,11 @@ export interface ClientStatus {
     inputAttachments?: boolean
     /** 是否支持项目登记与客户端目录浏览（project.add / browse / mkdir）。可选，旧客户端缺省 = 不支持 */
     projectManagement?: boolean
+    /**
+     * 是否支持受限远程续跑（`session.resumeJob`，阶段 03 T03.6，docs/12 §6.6）。
+     * **可选**：旧客户端不下发 = false；与 hello 能力位同源。网页端据此决定是否显示「继续」。
+     */
+    resumeJob?: boolean
   }
   /** 生效 LLM 快照（网页端据此展示/切换模型与思考等级，docs/12 §6.3） */
   llm: { activeProviderId: string; model: string; reasoningEffort: ReasoningEffort }
@@ -526,6 +536,19 @@ export type CenterCommand =
       providerId?: string
       model: string
     }
+  /**
+   * 受限的远程续跑（阶段 03 T03.6，docs/12 §6.6）：只接受已授权的 `center-` 会话里
+   * `status === 'paused'` 且非待核对的暂停任务。**不能表达批准、工具参数或目标路径**。
+   * 客户端与本地 `chat:resumeJob` 共用同一个原子续跑服务；回执 `result.data` 携带
+   * `{ agentRequestId, sessionId, jobId, replayed? }`。`requestId` 是回执关联键：
+   * 同一 requestId 的重发返回原回执（`replayed: true`），不会创建第二次执行。
+   */
+  | {
+      kind: 'session.resumeJob'
+      requestId: string
+      sessionId: string
+      jobId: string
+    }
   /** 客户端项目选项列表；`result.data` 携带 `CenterProjectOption[]` */
   | { kind: 'project.list'; requestId: string }
   /** 登记项目目录到客户端 projects.list（专用命令，不走 config.update 白名单） */
@@ -822,6 +845,18 @@ export type CenterWebMessage =
       sessionId: string
       providerId?: string
       model: string
+    }
+  /**
+   * 受限的远程续跑（阶段 03 T03.6，docs/12 §6.6）：服务器校验操作者 / 设备 / 会话绑定后
+   * 转发给 `cmd.session.resumeJob`；旧客户端（未声明 `center.resumeJob`）回 `E_UNSUPPORTED`。
+   * `requestId` 同时是重发去重与回执关联键：重复请求不再次下发，回放已完成回执。
+   */
+  | {
+      type: 'session.resumeJob'
+      requestId: string
+      clientId: string
+      sessionId: string
+      jobId: string
     }
   /** 申请局域网直传凭据（2026-12，docs/12 §1）：探测成功走直传，失败回落 `file.send` 中转 */
   | {

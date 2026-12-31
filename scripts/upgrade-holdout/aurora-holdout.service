@@ -1,0 +1,19 @@
+[Unit]
+Description=Aurora holdout receipt service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -IB %h/.local/share/aurora-holdout/service.py serve
+RuntimeDirectory=aurora-holdout
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=96M
+TasksMax=12
+
+[Install]
+WantedBy=default.target
